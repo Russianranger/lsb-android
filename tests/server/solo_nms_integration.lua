@@ -18,15 +18,27 @@ describe('Handheld long-spawn NM persistence', function()
         local middle = GetMobByID(ids.ROSE_GARDEN)
         local final = GetMobByID(ids.VOLUPTUOUS_VILMA)
         if not restart then
-            assert(ph:getLocalVar('timeToGrow') < GetSystemTime(), 'placeholder did not inherit the overdue timestamp')
-            -- Invoke the zone's actual native-backed roam scripts without waiting
-            -- for the player's location to enter the monster's active AI region.
-            xi.zones.Yuhtunga_Jungle.mobs.Overgrown_Rose.onMobRoam(ph)
-            assert(middle:isSpawned() and GetServerVariable(key) == 21, 'Rose Garden did not appear')
-            assert(middle:getLocalVar('timeToGrow') < GetSystemTime(), 'second growth lost the offline time')
-            xi.zones.Yuhtunga_Jungle.mobs.Rose_Garden.onMobRoam(middle)
+            -- Zone-in may have already ticked both overdue actors. Drive the
+            -- native AI only while growth is pending, and read its durable
+            -- intermediate deadline even if Rose Garden has already matured.
+            for _ = 1, 4 do
+                if GetServerVariable(key) == 31 then break end
+                xi.test.world:skipTime(10)
+                xi.test.world:tickEntity(ph)
+                xi.test.world:tickEntity(middle)
+            end
+            local first = GetServerVariable(key .. ':11')
+            local second = GetServerVariable(key .. ':21')
+            assert(first > 0 and second < GetSystemTime() and
+                second >= first + 36000 and second <= first + 37800 + 5,
+                'Rose Garden did not preserve its normal growth interval across the offline day')
             SetServerVariable('[HHTest]RoseFinal', GetServerVariable(key))
         end
+        -- Native despawn leaves both previous stages visible during a 3s fade.
+        xi.test.world:skipTime(5)
+        xi.test.world:tickEntity(ph)
+        xi.test.world:tickEntity(middle)
+        assert(not ph:isSpawned() and not middle:isSpawned(), 'a previous stage remained after its fade')
         assert(final:isSpawned() and GetServerVariable(key) == 31, 'Vilma did not survive maturation/restoration')
     end)
 
