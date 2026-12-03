@@ -27,18 +27,6 @@ auto playerOf(CLuaBaseEntity* entity) -> CCharEntity*
     return entity ? dynamic_cast<CCharEntity*>(entity->GetBaseEntity()) : nullptr;
 }
 
-auto activeMate(CCharEntity& owner) -> CTrustEntity*
-{
-    for (auto* trust : owner.PTrusts)
-    {
-        if (trust->PMaster == &owner && trust->GetLocalVar("HANDHELD_MATE") == owner.id)
-        {
-            return trust;
-        }
-    }
-    return nullptr;
-}
-
 auto equipment(int itemId, int job, int level, int slot) -> const CItemEquipment*
 {
     if (itemId < 1 || itemId >= MAX_ITEMID)
@@ -143,13 +131,26 @@ void configureJobSpells(CTrustEntity& mate)
 }
 
 auto spawnMate(CLuaBaseEntity* player, int templateId, const std::string& name, int job, int level,
-               int subJob, int subLevel, const sol::table& equipmentIds) -> std::optional<CLuaBaseEntity>
+               int subJob, int subLevel, const sol::table& equipmentIds, sol::optional<int> slot) -> std::optional<CLuaBaseEntity>
 {
     auto* owner = playerOf(player);
-    if (!owner || !owner->loc.zone || owner->isDead() || activeMate(*owner) || templateId < 896 || templateId >= MAX_SPELL_ID ||
+    const int rosterSlot = slot.value_or(1);
+    if (!owner || !owner->loc.zone || owner->isDead() || rosterSlot < 1 || rosterSlot > 6 ||
+        owner->PTrusts.size() >= 5 || templateId < 896 || templateId >= MAX_SPELL_ID ||
         !handheld::validProfile(name, job, level, subJob, subLevel))
     {
         return std::nullopt;
+    }
+    for (auto* member : owner->PTrusts)
+    {
+        // A released member still occupies its slot until the client's animation
+        // completes. Different saved mates may use the same stock combat script.
+        const bool personal = member->GetLocalVar("HANDHELD_MATE") == owner->id;
+        if ((personal && member->GetLocalVar("HH_SLOT") == static_cast<uint32>(rosterSlot)) ||
+            (!personal && member->trustID() == static_cast<uint32>(templateId)))
+        {
+            return std::nullopt;
+        }
     }
     if (const auto* party = owner->PParty)
     {
@@ -165,17 +166,26 @@ auto spawnMate(CLuaBaseEntity* player, int templateId, const std::string& name, 
     {
         gear[slot] = equipment(equipmentIds.get_or(slot, 0), job, level, slot);
     }
-    auto configure = [&gear](CTrustEntity& trust)
+    auto configure = [&gear, rosterSlot](CTrustEntity& trust)
     {
         equipMate(trust, gear);
         configureJobSpells(trust);
+        // Base spawn clears local vars. PRESPAWN runs just after that reset and
+        // before the stock Trust's onMobSpawn, so the first script sees its slot.
+        const sol::function tagSlot = sol::make_object(::lua, sol::as_function([rosterSlot](CLuaBaseEntity* mate)
+        {
+            mate->setLocalVar("HH_SLOT", rosterSlot);
+        }));
+        CLuaBaseEntity(&trust).addListener("PRESPAWN", "HANDHELD_SQUAD_SLOT", tagSlot);
     };
     const trustutils::PersonalMate profile{
         name, static_cast<uint8>(job), static_cast<uint8>(level), static_cast<uint8>(subJob), static_cast<uint8>(subLevel), configure
     };
     if (auto* trust = trustutils::SpawnTrust(owner, static_cast<uint32>(templateId), &profile))
     {
-        return CLuaBaseEntity(trust);
+        CLuaBaseEntity entity(trust);
+        entity.removeListener("HANDHELD_SQUAD_SLOT");
+        return entity;
     }
     return std::nullopt;
 }
@@ -186,17 +196,28 @@ bool wasReleased(CLuaBaseEntity* entity)
     return mate && mate->GetLocalVar("HANDHELD_MATE") && mate->released();
 }
 
-bool dismissMate(CLuaBaseEntity* player)
+bool dismissMate(CLuaBaseEntity* player, sol::optional<int> slot)
 {
     auto* owner = playerOf(player);
-    auto* mate  = owner ? activeMate(*owner) : nullptr;
-    if (!mate || mate->released())
+    if (!owner || (slot && (*slot < 1 || *slot > 6)))
     {
         return false;
     }
-    mate->setReleased(true);
-    owner->RemoveTrust(mate);
-    return true;
+    bool removed = false;
+    // RemoveTrust erases its entry immediately. Iterate a snapshot so a
+    // dismissal of the whole squad preserves every ordinary Trust and player.
+    const auto members = owner->PTrusts;
+    for (auto* mate : members)
+    {
+        if (mate->PMaster == owner && mate->GetLocalVar("HANDHELD_MATE") == owner->id && !mate->released() &&
+            (!slot || mate->GetLocalVar("HH_SLOT") == static_cast<uint32>(*slot)))
+        {
+            mate->setReleased(true);
+            owner->RemoveTrust(mate);
+            removed = true;
+        }
+    }
+    return removed;
 }
 } // namespace
 

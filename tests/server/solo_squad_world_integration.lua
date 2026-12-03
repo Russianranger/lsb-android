@@ -13,9 +13,9 @@ local function command(client, text)
 end
 
 describe('Handheld native integration', function()
-    local function active(p)
+    local function active(p, slot)
         for _, mate in ipairs(p:getPartyWithTrusts()) do
-            if mate:isTrust() and mate:getLocalVar('HANDHELD_MATE') == p:getID() then
+            if mate:isTrust() and mate:getLocalVar('HANDHELD_MATE') == p:getID() and (not slot or mate:getLocalVar('HH_SLOT') == slot) then
                 return mate
             end
         end
@@ -133,6 +133,97 @@ describe('Handheld native integration', function()
         owner:gotoZone(xi.zone.WEST_RONFAURE)
         xi.test.world:skipTime(10)
         assert(not active(GetPlayerByID(id)), 'fallen mate returned automatically on zoning')
+    end)
+
+    it('fills five personal seats and recalls only surviving, unreleased squad members', function()
+        local owner = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 12, job = xi.job.WAR })
+        local id = owner:getID()
+        local p = GetPlayerByID(id)
+        for _, name in ipairs({ 'Eve', 'Fae', 'Gil', 'Hal', 'Ian', 'Jen' }) do
+            command(owner, 'squad new ' .. name .. ' WHM 10')
+        end
+        owner:spawnTrust(xi.magic.spell.NAJI)
+        command(owner, 'squad call 1')
+        assert(active(p, 1) and xi.trust.canCast(p, GetSpell(xi.magic.spell.KUPIPI)) ~= 0, 'ordinary duplicate Trust spell became summonable')
+        for slot = 2, 5 do command(owner, 'squad call ' .. slot) end
+        assert(#p:getPartyWithTrusts() == 6 and active(p, 4) and not active(p, 5), 'ordinary Trust did not take a party seat')
+        assert(active(p, 1):getID() ~= active(p, 2):getID() and active(p, 1):getTrustID() == active(p, 2):getTrustID(),
+            'two named WHMs did not get separate native identities')
+        local guest
+        for _, member in ipairs(p:getPartyWithTrusts()) do
+            if member:isTrust() and member:getTrustID() == xi.magic.spell.NAJI then guest = member end
+        end
+        owner.entities:moveTo(guest)
+        owner.actions:trigger(guest)
+        xi.test.world:skipTime(3)
+        xi.test.world:tickEntity(owner)
+        command(owner, 'squad call 5')
+        command(owner, 'squad call 6')
+        assert(#p:getPartyWithTrusts() == 6 and active(p, 5) and not active(p, 6), 'failed to enforce the five personal seats')
+        local rabbit = owner.entities:moveTo('Wild_Rabbit')
+        rabbit:setLevelRange(12, 12)
+        rabbit:respawn()
+        for slot = 1, 5 do active(p, slot):setPos(owner:getXPos(), owner:getYPos(), owner:getZPos()) end
+        owner:claimAndKillMob(rabbit)
+        xi.test.world:skipTime(4)
+        local roster = HandheldSquadRoster(id)
+        local first = roster[1].jobs[xi.job.WHM]
+        assert(first.level > 10 or first.xp > 0, 'active party received no XP')
+        for slot = 2, 5 do
+            local other = roster[slot].jobs[xi.job.WHM]
+            assert(other.level == first.level and other.xp == first.xp, 'XP credited unevenly within the active party')
+        end
+        assert(roster[6].jobs[xi.job.WHM].level == 10 and roster[6].jobs[xi.job.WHM].xp == 0, 'uncalled mate gained XP')
+        command(owner, 'squad dismiss 2')
+        local releasing = active(p, 4)
+        owner.entities:moveTo(releasing)
+        owner.actions:trigger(releasing)
+        assert(p:getCharVar('[HHSquad]Recall') == 135, 'targeted dismiss/release altered unrelated slots')
+        owner:gotoZone(xi.zone.EAST_RONFAURE)
+        xi.test.world:skipTime(10)
+        p = GetPlayerByID(id)
+        assert(#p:getPartyWithTrusts() == 4 and active(p, 1) and active(p, 3) and active(p, 5), 'wrong squad after zoning')
+        command(owner, 'squad dismiss')
+        xi.test.world:skipTime(3)
+        assert(not active(p) and p:getCharVar('[HHSquad]Recall') == 0, 'group dismiss left an active or recalled slot')
+    end)
+
+    it('sends one matching party slot per player and companion to a second client', function()
+        local owner = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 12 })
+        local guest = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 12 })
+        owner.actions:inviteToParty(guest)
+        guest.actions:acceptPartyInvite()
+        -- Normal Trust policy also applies the 120-second delay after a PC joins.
+        xi.test.world:skipTime(125)
+        local p = GetPlayerByID(owner:getID())
+        for slot, name in ipairs({ 'Ada', 'Bea', 'Cee', 'Dee', 'Ena' }) do
+            command(owner, 'squad new ' .. name .. ' WHM')
+            command(owner, 'squad call ' .. slot)
+        end
+        assert(#p:getPartyWithTrusts() == 6 and active(p, 4) and not active(p, 5))
+        local function u32(bytes, i)
+            return bytes[i] + 256 * bytes[i+1] + 65536 * bytes[i+2] + 16777216 * bytes[i+3]
+        end
+        -- GROUP_LIST_REQ asks for the normal full refresh. GROUP_TBL defines
+        -- the slot order; each GROUP_LIST entry must refer to that same actor.
+        guest.packets:clear()
+        local request = ffi.new('uint8_t[8]')
+        guest.packets:send(0x076, request, ffi.sizeof(request))
+        local defined, listed, count = {}, {}, 0
+        for _, packet in ipairs(guest.packets:getIncoming()) do
+            if packet.type == 0x0C8 then
+                for slot = 0, 5 do defined[slot] = u32(packet.data, 8 + 12 * slot) end
+            elseif packet.type == 0x0DD then
+                local slot = packet.data[0x1A]
+                assert(slot < 6 and not listed[slot], 'duplicate or invalid party-list slot')
+                listed[slot] = u32(packet.data, 4)
+                count = count + 1
+            end
+        end
+        assert(count == 6, 'incomplete party snapshot for second player')
+        for slot = 0, 5 do assert(defined[slot] == listed[slot], 'party packet slot disagreement') end
+        for slot = 1, 4 do assert(listed[slot + 1] == active(p, slot):getID(), 'companion appeared in the wrong party slot') end
+        command(owner, 'squad dismiss')
     end)
 
     it('reads native hobby settings and lets the player claim one expanded casket', function()

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from solo_mariadb_fixture import MariaDBFixture
+import solo_venture_fixture
 
 
 def loopback_port():
@@ -16,7 +17,10 @@ def loopback_port():
 
 
 def check(root, logs):
+    import solo_native_gameplay
     from solo_world import prepare_schema
+
+    solo_native_gameplay.prepare(root, logs)
 
     # The map reads the whole world, including its native triggers. Follow the
     # selected source's fresh-install order and register the solo tables last.
@@ -32,13 +36,15 @@ def check(root, logs):
                 UPDATE zone_settings SET zoneip='127.0.0.1', zoneport={map_port};
                 CREATE USER 'map_smoke'@'%' IDENTIFIED BY 'test';
                 GRANT ALL ON solo_test.* TO 'map_smoke'@'%';""")
+        solo_venture_fixture.seed(db)
         env = dict(os.environ, XI_NETWORK_SQL_HOST='127.0.0.1', XI_NETWORK_SQL_PORT=str(db.port),
                    XI_NETWORK_SQL_LOGIN='map_smoke', XI_NETWORK_SQL_PASSWORD='test',
                    XI_NETWORK_SQL_DATABASE='solo_test', XI_NETWORK_ZMQ_IP='127.0.0.1',
                    XI_NETWORK_ZMQ_PORT=str(loopback_port()))
         console = logs / 'solo-map-console.log'
         with tempfile.NamedTemporaryFile(dir=root / 'modules/handheld_squad/lua', suffix='.lua') as probe:
-            probe.write(Path(__file__).with_name('solo_map_startup.lua').read_bytes())
+            for name in ('solo_map_startup.lua', 'solo_ventures_startup.lua'):
+                probe.write(Path(__file__).with_name(name).read_bytes() + b'\n')
             probe.flush()
             with console.open('w') as output:
                 result = subprocess.run([str(root / 'xi_map'), '--ci', '--lazy', '--ip', '127.0.0.1',
@@ -47,8 +53,11 @@ def check(root, logs):
                                         stderr=subprocess.STDOUT, timeout=240)
         text = console.read_text(errors='replace')
         markers = ('Registering module command: !squad', 'Handheld native squad bindings passed',
-                   'The map-server is ready to work', 'CI mode enabled: exiting after successful initialization')
+                   'Handheld native ventures passed', 'The map-server is ready to work', 'CI mode enabled: exiting after successful initialization')
         if result.returncode or any(marker not in text for marker in markers):
             raise AssertionError(f'xi_map exited {result.returncode}, see {console}')
-        return dict(sql_files=len(files), registered_command='!squad', native_bindings=True,
+        solo_venture_fixture.verify(db)
+        env['XI_NETWORK_MAP_PORT'] = str(map_port)
+        gameplay = solo_native_gameplay.run(root, logs, env)
+        return dict(gameplay=gameplay, sql_files=len(files), registered_command='!squad', native_bindings=True,
                     map_ready=True, exit_code=result.returncode)

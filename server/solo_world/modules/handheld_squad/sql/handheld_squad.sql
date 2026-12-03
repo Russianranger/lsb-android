@@ -1,4 +1,4 @@
--- Each character owns up to six saved mates; the map permits one of them to be called.
+-- Each character owns up to six saved mates and may call up to five within the party limit.
 -- These tables have no seed data. Reapplying the migration preserves every roster.
 CREATE TABLE IF NOT EXISTS handheld_squad_mates (
     charid INT UNSIGNED NOT NULL,
@@ -30,5 +30,22 @@ CREATE TABLE IF NOT EXISTS handheld_squad_gear (
     itemid SMALLINT UNSIGNED NOT NULL,
     PRIMARY KEY (charid, slot, job, equip_slot),
     CONSTRAINT handheld_squad_gear_owner FOREIGN KEY (charid, slot)
+        REFERENCES handheld_squad_mates(charid, slot) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One assignment per saved mate. Its original main job, payout and due time
+-- survive a restart or a later change to the venture catalogue.
+CREATE TABLE IF NOT EXISTS handheld_squad_ventures (
+    charid INT UNSIGNED NOT NULL,
+    slot TINYINT UNSIGNED NOT NULL,
+    job TINYINT UNSIGNED NOT NULL,
+    task VARCHAR(16) NOT NULL,
+    ready_at BIGINT UNSIGNED NOT NULL,
+    xp INT UNSIGNED NOT NULL,
+    gil INT UNSIGNED NOT NULL,
+    itemid SMALLINT UNSIGNED NOT NULL,
+    quantity SMALLINT UNSIGNED NOT NULL,
+    PRIMARY KEY (charid, slot),
+    CONSTRAINT handheld_squad_venture_owner FOREIGN KEY (charid, slot)
         REFERENCES handheld_squad_mates(charid, slot) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

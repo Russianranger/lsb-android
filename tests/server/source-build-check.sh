@@ -9,7 +9,7 @@ bash /src/server/bootstrap.sh 2>&1 | tee /artifacts/logs/bootstrap.log
 # Keep successful object compilations across diagnostic runs. Ccache checks the
 # compiler, flags, source and included headers; changed patches still rebuild.
 # This cache is CI-only and never imports server executables into the staging tree.
-apt-get install -y --no-install-recommends ccache
+apt-get install -y --no-install-recommends ccache luajit
 export CCACHE_DIR=/ccache CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=content
 export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
 ccache --zero-stats
@@ -27,4 +27,7 @@ trap finish EXIT
 # Collect independent compiler errors across targets in this diagnostic gate.
 # The Android backend itself retains its normal fail-fast build behavior.
 export MAKEFLAGS=-k
+if [[ ${LSB_PROFILE_ONLY:-0} != 1 ]]; then
+    python3 -m unittest discover -s /src/tests/server -p 'test_solo_*.py'
+fi
 python3 -u /src/tests/server/source_build_integration.py

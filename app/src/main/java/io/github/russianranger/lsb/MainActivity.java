@@ -959,7 +959,7 @@ public final class MainActivity extends Activity {
         soloWorld.setChecked(getSharedPreferences("server",0).getBoolean("solo_world",false));
         soloWorld.setOnCheckedChangeListener((view,on)->getSharedPreferences("server",0).edit().putBoolean("solo_world",on).apply());
         compile.addView(soloWorld);
-        compile.addView(label("Adds solo crafting and gathering, fishing, extra treasure caskets, offline Conquest, a local auction market and one active personal squad mate.",13,MUTED));
+        compile.addView(label("Adds solo crafting, gathering, fishing, extra caskets, offline Conquest, persistent NM timers, local auction pricing, up to five active squad mates and offline Ventures.",13,MUTED));
         compile.addView(label("Build workers",14,TEXT));
         Spinner workers=new Spinner(this);String[] workerLabels=new String[16];for(int i=0;i<workerLabels.length;i++)workerLabels[i]="j"+(i+1)+" · "+(i+1)+" worker"+(i==0?"":"s");
         workers.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,workerLabels));workers.setContentDescription("Build worker count");
@@ -968,6 +968,7 @@ public final class MainActivity extends Activity {
         compile.addView(label("Default j2. More workers use more memory and may heat the device; j1 uses the least memory.",12,MUTED));
         button(compile,"Build fetched source with jemalloc",()->{getSharedPreferences("server",0).edit().putInt("jobs",workers.getSelectedItemPosition()+1).apply();run("Building fetched source with jemalloc",(ctx,p)->ServerRuntime.get(ctx).performBuild("build-source","","","",p));}).setEnabled(sr.toolsCurrent()&&report.exists()&&idle);
         if(earlySoloBuild)compile.addView(label("Rebuild this early solo server to apply the squad startup fix. Then prepare a new copy of your current player data in step 3.",13,ACCENT));
+        if(build.optInt("solo_world",0)==2)compile.addView(label("This is the 0.8.1 solo server. Rebuild and copy your current player data to use multiple active mates, Ventures and the new world features.",13,ACCENT));
         if(!earlySoloBuild&&!built&&buildId.isEmpty()&&"passed".equals(build.optString("state"))&&"jemalloc".equals(build.optString("allocator"))){
             compile.addView(label("A successful build from the previous app version is available. Verify its saved binaries and assign a build ID to reuse it without compiling again.",13,ACCENT));
             button(compile,"Verify and reuse previous successful build",()->run("Verifying previous jemalloc build",(ctx,p)->ServerRuntime.get(ctx).performBuild("adopt-build","","","",p))).setEnabled(sr.toolsCurrent()&&idle);

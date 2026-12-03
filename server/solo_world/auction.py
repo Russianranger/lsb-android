@@ -3,6 +3,9 @@
 run_sql is manager.sql bound to the active game database, with one MariaDB CLI
 session per call. All game mutations and the due marker commit together.
 """
+from pathlib import Path
+
+
 INTERVAL_SECONDS = 300
 ITEMS_PER_TICK = 8
 BUYS_PER_TICK = 8
@@ -36,8 +39,8 @@ SUPPLIES = (
     (4651, 250), (4623, 400), (4620, 4400), (4665, 10000),  # Protect, Paralyna, Raise, Haste
     (4767, 100), (4757, 1450), (4752, 750), (4753, 6600),  # Stone, Blizzard, Fire I-II
 )
-# Increment when item IDs, prices or order change; imported worlds pick up the new offers.
-CATALOG_VERSION = 1
+# Increment when the catalogue, pricing rules, or pinned shop data change.
+CATALOG_VERSION = 2
 
 _STATE = """
 CREATE TABLE IF NOT EXISTS lsb_solo_auction_state (
@@ -52,20 +55,86 @@ CREATE TABLE IF NOT EXISTS lsb_solo_auction_offers (
     position INT UNSIGNED NOT NULL, itemid SMALLINT UNSIGNED PRIMARY KEY,
     ask INT UNSIGNED NOT NULL, revision INT UNSIGNED NOT NULL
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS lsb_solo_auction_npc_prices (
+    itemid SMALLINT UNSIGNED PRIMARY KEY, ceiling INT UNSIGNED,
+    fixed_buyback INT UNSIGNED NOT NULL, guild_curve BOOLEAN NOT NULL
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS lsb_solo_auction_revision (
+    id TINYINT UNSIGNED PRIMARY KEY, revision INT UNSIGNED NOT NULL
+) ENGINE=InnoDB;
 """
+_CURRENT = f"EXISTS (SELECT 1 FROM lsb_solo_auction_revision WHERE id = 1 AND revision = {CATALOG_VERSION})"
+
+# A player who buys provisioner stock cannot profit by selling it to an ordinary
+# vendor (max fame) or a guild at its best attainable buyback price.
+_MIN_ASK = """(1 + GREATEST(COALESCE(p.fixed_buyback, 0),
+                   b.BaseSell * IF(p.guild_curve, 600, 410) DIV 400))"""
 
 
 def prepare(run_sql):
-    """Prepare the market tables on a staged database before xi_search can browse them."""
-    run_sql(_STATE)
+    """Install capped unit prices before search starts, including on copy/import."""
+    if run_sql(f"{_STATE} SELECT {_CURRENT};").strip() == '1':
+        return
+    values = ','.join(f'({i},{item},{price},{CATALOG_VERSION})' for i, (item, price) in enumerate(SUPPLIES))
+    prices = Path(__file__).with_name('npc_prices.sql').read_text()
+    run_sql(f"""
+SET SESSION innodb_lock_wait_timeout = 3;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+START TRANSACTION;
+DELIMITER //
+BEGIN NOT ATOMIC
+    DECLARE locked_id INT;
+    SELECT id INTO locked_id FROM lsb_solo_auction_state WHERE id = 1 FOR UPDATE;
+    IF NOT {_CURRENT} THEN
+        DELETE FROM lsb_solo_auction_npc_prices;
+        {prices}
+        -- Remember the old supply IDs so removed/ineligible stock can be withdrawn
+        -- without scanning unrelated listings or sales history in imported worlds.
+        CREATE TEMPORARY TABLE managed_items (itemid SMALLINT UNSIGNED PRIMARY KEY) ENGINE=MEMORY;
+        INSERT INTO managed_items SELECT itemid FROM lsb_solo_auction_offers;
+        DELETE FROM lsb_solo_auction_offers;
+        INSERT INTO lsb_solo_auction_offers (position,itemid,ask,revision) VALUES {values};
+        INSERT IGNORE INTO managed_items SELECT itemid FROM lsb_solo_auction_offers;
+        UPDATE lsb_solo_auction_offers o JOIN item_basic b ON b.itemid = o.itemid
+            LEFT JOIN lsb_solo_auction_npc_prices p ON p.itemid = o.itemid
+            SET o.ask = LEAST(COALESCE(p.ceiling, 4294967295), GREATEST(o.ask, {_MIN_ASK}));
+        DELETE o FROM lsb_solo_auction_offers o LEFT JOIN item_basic b ON b.itemid = o.itemid
+            LEFT JOIN lsb_solo_auction_npc_prices p ON p.itemid = o.itemid
+            WHERE b.itemid IS NULL OR b.aH = 0 OR (b.flags & 49216) <> 0 OR o.ask < {_MIN_ASK};
+
+        -- xi_search and scheduled stock both read this same, locked catalogue.
+        UPDATE managed_items m STRAIGHT_JOIN auction_house a ON a.itemid = m.itemid
+            JOIN lsb_solo_auction_offers o ON o.itemid = m.itemid
+            JOIN item_basic b ON b.itemid = m.itemid
+            SET a.price = o.ask * IF(a.stack = 1, b.stackSize, 1)
+            WHERE a.buyer_name IS NULL AND a.sale = 0 AND a.seller = 0 AND a.seller_name = '{TRADER}';
+        DELETE a FROM managed_items m STRAIGHT_JOIN auction_house a ON a.itemid = m.itemid
+            LEFT JOIN lsb_solo_auction_offers o ON o.itemid = m.itemid
+            WHERE a.buyer_name IS NULL AND a.sale = 0 AND a.seller = 0 AND a.seller_name = '{TRADER}'
+                AND o.itemid IS NULL;
+        INSERT INTO lsb_solo_auction_revision (id,revision) VALUES (1,{CATALOG_VERSION})
+            ON DUPLICATE KEY UPDATE revision = VALUES(revision);
+    END IF;
+END//
+DELIMITER ;
+COMMIT;
+""")
 
 
 def tick(run_sql):
     """Supply at most 16 listings and buy at most 8 eligible auctions, once per interval."""
-    offers = ','.join(f'({index},{item},{price},{CATALOG_VERSION})' for index, (item, price) in enumerate(SUPPLIES))
+    output = _tick(run_sql)
+    if output.startswith('upgrade'):
+        prepare(run_sql)
+        output = _tick(run_sql)
+    status, listed, bought = output.strip().split('\t')
+    return {'status': status, 'listed': int(listed), 'bought': int(bought)}
+
+
+def _tick(run_sql):
     # Temporary tables last only for this CLI invocation. The rotating primary-key
     # scan handles old listings fairly, even when another supplier imports a large history.
-    output = run_sql(f"""
+    return run_sql(f"""
 SET SESSION innodb_lock_wait_timeout = 3;
 {_STATE}
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
@@ -78,7 +147,9 @@ BEGIN NOT ATOMIC
     DECLARE added, bought INT DEFAULT 0;
     SELECT last_tick, next_supply, last_listing INTO previous_tick, first_supply, previous_listing
         FROM lsb_solo_auction_state WHERE id = 1 FOR UPDATE;
-    IF previous_tick <= epoch AND epoch < previous_tick + {INTERVAL_SECONDS} THEN
+    IF NOT {_CURRENT} THEN
+        SELECT 'upgrade', 0, 0;
+    ELSEIF previous_tick <= epoch AND epoch < previous_tick + {INTERVAL_SECONDS} THEN
         SELECT 'idle', 0, 0;
     ELSE
         -- LSB creates a delivery-box payment via its auction_house_buy trigger.
@@ -91,10 +162,6 @@ BEGIN NOT ATOMIC
                 AND TABLE_NAME IN ('auction_house','auction_house_items','delivery_box') AND ENGINE = 'InnoDB') <> 3 THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Unsupported auction or delivery tables/triggers';
         END IF;
-        IF (SELECT COUNT(*) FROM lsb_solo_auction_offers WHERE revision = {CATALOG_VERSION}) <> {len(SUPPLIES)} THEN
-            DELETE FROM lsb_solo_auction_offers;
-            INSERT INTO lsb_solo_auction_offers (position,itemid,ask,revision) VALUES {offers};
-        END IF;
         CREATE TEMPORARY TABLE candidates (id INT UNSIGNED PRIMARY KEY) ENGINE=MEMORY;
         INSERT INTO candidates SELECT id FROM auction_house WHERE id > previous_listing
             ORDER BY id LIMIT {SCAN_WINDOW};
@@ -106,10 +173,12 @@ BEGIN NOT ATOMIC
             STRAIGHT_JOIN auction_house a ON a.id = c.id
             JOIN item_basic b ON b.itemid = a.itemid
             LEFT JOIN lsb_solo_auction_offers o ON o.itemid = b.itemid
+            LEFT JOIN lsb_solo_auction_npc_prices p ON p.itemid = b.itemid
             WHERE a.seller <> 0 AND a.sale = 0 AND a.buyer_name IS NULL AND a.price > 0
                 AND a.date + {INTERVAL_SECONDS} <= epoch
                 AND b.aH > 0 AND (b.flags & 16448) = 0
-                AND a.price <= GREATEST(b.BaseSell + 1, COALESCE(o.ask, GREATEST(50, 3 * b.BaseSell)))
+                AND a.price <= LEAST(COALESCE(p.ceiling, 4294967295),
+                    COALESCE(o.ask, GREATEST(50, 3 * b.BaseSell)))
                     * IF(a.stack = 1, b.stackSize, 1)
             ORDER BY a.id LIMIT {BUYS_PER_TICK};
         -- If the bounded purchase batch filled before finishing the older window,
@@ -146,8 +215,6 @@ END//
 DELIMITER ;
 COMMIT;
 """)
-    status, listed, bought = output.strip().split('\t')
-    return {'status': status, 'listed': int(listed), 'bought': int(bought)}
 
 
 def disable(run_sql):

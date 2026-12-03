@@ -248,6 +248,7 @@ def main():
                 report[label] = probe.check(STAGING, ARTIFACTS / 'logs')
             except Exception as error:
                 errors[label] = str(error)
+                (ARTIFACTS / 'logs' / f'{label}-failure.log').write_text(traceback.format_exc())
         try:
             report['profile_service'] = profile_source_integration.check(
                 STAGING, ARTIFACTS / 'logs', WORK / 'profile-service', backend)

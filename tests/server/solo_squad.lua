@@ -2,6 +2,7 @@
 -- interfaces substituted. The independent SQL test uses real InnoDB.
 local command, gameIn, spawned
 local mates, recall, timers = {}, 0, {}
+local present = {}
 local lastMessage
 local rosterReads = 0
 local map = { party = {}, exp = nil, mog = false, fighting = false, level = 75, jobUnlocks = true }
@@ -21,7 +22,8 @@ xi = { objType={ TRUST=3 }, module={ registerCommand=function(name, value) asser
        effect=strict({FLASH=1,HASTE=2,PROTECT=3,MARCH=4,REGEN=5,HELIX=6,LIGHT_ARTS=7,DARK_ARTS=8,ADDENDUM_WHITE=9,ADDENDUM_BLACK=10}),
        magic={spell=strict({CURE=1,FLASH=112,HASTE=57,STONE=159,STUN=252}),spellFamily=strict({CURE=1,PROTECT=2,MARCH=3,REGEN=4,STONE=5})} }
 function GetSpell(id) return { getID = function() return id end } end
-xi.trust.canCast = function(_, spell, variant)
+xi.trust.canCast = function(_, spell, variant, personal)
+    assert(personal == true)
     if spell:getID() == 923 then assert(variant == 1012) end
     if spell:getID() == 945 then
         assert(variant == 1013)
@@ -61,13 +63,17 @@ function HandheldCanCastSpell(mate, id)
     end
     return id~=611
 end
-function DismissHandheldMate() spawned=nil end
+function DismissHandheldMate(_, slot)
+    if slot then present[slot]=nil else present={} end
+    spawned=select(2, next(present))
+end
 
 local player = { vars = {} }
 function GetPlayerByID(id) if id == 9 then return player end end
 function player:setLocalVar(k,v) self.vars[k]=v end
 function player:getLocalVar(k) return self.vars[k] or 0 end
 function player:getID() return 9 end
+function player:getZoneID() return 101 end
 function player:printToPlayer(message) lastMessage=message end
 function player:getMainLvl() return map.level end
 function player:hasJob(job) return job==0 or map.jobUnlocks end
@@ -79,7 +85,7 @@ function player:checkSoloPartyAlliance() return 0 end
 function player:getPartyWithTrusts()
     local party={player}
     for _, v in ipairs(map.party) do party[#party+1]=v end
-    if spawned then party[#party+1]=spawned end
+    for _, member in pairs(present) do party[#party+1]=member end
     return party
 end
 function player:getObjType() return 1 end
@@ -87,13 +93,13 @@ function player:getCharVar() return recall end
 function player:setCharVar(_, v) recall=v end
 function player:getEquipID(slot) return slot==4 and 100 or 200 end
 function player:removeListener(name) assert(name=='HANDHELD_SQUAD_XP'); map.exp=nil end
-function player:addListener(event, _, fn) assert(event=='EXPERIENCE_POINTS');map.exp=fn end
+function player:addListener(event, _, fn) assert(event=='EXPERIENCE_POINTS' and not map.exp);map.exp=fn end
 function player:timer(ms, callback) timers[#timers+1]=callback; assert(ms>0) end
 
 local nextId=800
-function SpawnHandheldMate(_, template, name, job, level, sub, subLevel, outfit)
-    assert(type(template)=='number' and not spawned and job<=20 and level<=75)
-    local vars = { HANDHELD_MATE=9 }
+function SpawnHandheldMate(_, template, name, job, level, sub, subLevel, outfit, slot)
+    assert(type(template)=='number' and not present[slot] and job<=20 and level<=75)
+    local vars = { HANDHELD_MATE=9, HH_SLOT=slot }
     nextId=nextId+1
     local id=nextId
     spawned = { template=template, outfit=outfit, gambits={}, dead=false, distance=5,
@@ -113,11 +119,15 @@ function SpawnHandheldMate(_, template, name, job, level, sub, subLevel, outfit)
     if job == xi.job.SCH then
         spawned:addGambit(ai.t.TARGET, { ai.c.ALWAYS, 0 }, { ai.r.MA, ai.s.SPECIFIC, xi.magic.spell.STUN })
     end
+    present[slot]=spawned
     return spawned
 end
 dofile(assert(arg[1], 'pass module path'))
 local function run(...) command(player, ...) end
 local function has(text) assert(lastMessage:find(text,1,true), lastMessage) end
+local function unload()
+    spawned, present, map.exp, player.vars = nil, {}, nil, {}
+end
 gameIn(player,false,false)
 assert(not map.exp and #timers==0 and rosterReads==0)
 run('new','Ana','WHM','13'); has('Starting level')
@@ -138,12 +148,12 @@ map.trustBlocked=true
 run('call','1');has('summoning rules');assert(not spawned and not map.exp)
 map.trustBlocked=false
 run('call','1'); assert(spawned and spawned.outfit[4]==100 and #spawned.gambits>0 and recall==1 and map.exp)
-run('call','2'); has('Only one')
+run('call','1'); has('already')
 run('job','1','PLD'); has('Dismiss')
 local mob={getZoneID=function() return 101 end}
 map.exp(player,nil,200); spawned.distance=102; map.exp(player,mob,200); spawned.distance=3
 map.exp(player,mob,200); assert(gains==1 and mates[1].jobs[3].xp==200)
-spawned=nil; map.exp=nil; map.mog=true
+unload(); map.mog=true
 gameIn(player,false,true); assert(#timers==0 and recall==1)
 map.mog=false; map.trustBlocked=true
 gameIn(player,false,true); table.remove(timers)(player); assert(not spawned and not map.exp)
@@ -208,22 +218,64 @@ run('dismiss');run('sub','2','none')
 for _, policy in ipairs({'auto','tank','damage','healer','support'}) do
     run('job','2','BLM');run('role','2',policy);run('call','2');run('dismiss')
 end
-run('call','1'); spawned=nil;map.exp=nil
+run('call','1');unload()
 gameIn(player,false,false); assert(not spawned and recall==0 and #timers==0)
 run('call','1');assert(mates[1].jobs[3].xp==200)
 spawned.getMaster=function() return nil end
-spawned:death();spawned=nil;gameIn(player,false,true)
+spawned:death();unload();gameIn(player,false,true)
 assert(#timers==0 and not spawned)
 assert(recall==0 and not map.exp)
 run('release','6','Wrong');assert(mates[6])
 run('release','6','Fox');assert(not mates[6]);run('new','Kit','WAR');assert(mates[6].name=='Kit')
-spawned=nil;run('call','1')
+run('call','1')
 -- The client reports a release before its two-second animation finishes.
 local old=spawned;old:handheld_mate_release()
 assert(spawned==old and recall==0 and not map.exp)
-spawned=nil;gameIn(player,false,true)
+unload();gameIn(player,false,true)
 assert(#timers==0 and recall==0 and not spawned)
 run('call','2')
 old:handheld_mate_release();assert(recall==2 and map.exp)
 assert(not spawned.despawn)
+run('dismiss')
+
+-- Companions with the same model remain distinct. A real party member and
+-- a normal Trust both take a seat and never receive the companions' XP.
+run('job','2','WHM')
+mates[2].jobs[3]={level=6,xp=0}
+map.party={player, { getObjType=function() return xi.objType.TRUST end, getLocalVar=function() return 0 end }}
+run('call','2');run('call','1');run('call','3')
+assert(recall==213 and present[2]~=present[1] and present[2].template==present[1].template)
+run('call','4');has('room');assert(not present[4])
+local oldXp=mates[1].jobs[3].xp
+map.exp(player,mob,40)
+assert(mates[1].jobs[3].xp==oldXp+40 and mates[2].jobs[3].xp==40 and mates[3].jobs[2].xp==40)
+present[2].distance=110;present[3].dead=true
+map.exp(player,mob,40);assert(mates[1].jobs[3].xp==oldXp+80 and mates[2].jobs[3].xp==40 and mates[3].jobs[2].xp==40)
+present[2].distance=5
+present[3]:death();present[3]=nil
+assert(recall==21 and map.exp and xi.handheldSquad.isCalled(player,2))
+local released=present[1];released.released=true;released:handheld_mate_release()
+map.exp(player,mob,40)
+assert(recall==2 and mates[1].jobs[3].xp==oldXp+80 and mates[2].jobs[3].xp==80 and map.exp)
+assert(xi.handheldSquad.isCalled(player,1)) -- still in the release animation
+present[1]=nil;run('call','1')
+released:handheld_mate_release();assert(recall==21)
+
+map.party={}
+run('call','5');run('call','4');run('call','6');assert(recall==21546)
+run('call','3');has('room');assert(not present[3])
+unload();gameIn(player,false,true)
+assert(xi.handheldSquad.isCalled(player,5))
+run('dismiss','5');assert(recall==2146 and not xi.handheldSquad.isCalled(player,5))
+table.remove(timers)(player)
+assert(recall==2146 and present[2] and present[1] and present[4] and present[6] and not present[5] and map.exp)
+run('dismiss','1');assert(recall==246 and map.exp and not present[1])
+run('dismiss','9');has('Use !squad dismiss');assert(recall==246)
+run('dismiss','all');assert(not next(present) and recall==0 and not map.exp)
+
+xi.handheldSquad.ventureAway=function(_, slot) return slot == 3 end
+run('call','3');has('away');run('job','3','WAR');has('away');run('release','3','Cat');has('away')
+local routed=false
+xi.handheldSquad.ventureCommand=function(p,op,slot,task) routed=p==player and op=='start' and slot=='3' and task=='patrol' end
+run('venture','start','3','patrol');assert(routed)
 print('handheld squad command, job/role, XP, zoning, and cold-login fixtures passed')

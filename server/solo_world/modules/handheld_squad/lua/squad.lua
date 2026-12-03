@@ -21,6 +21,8 @@ end
 
 local recallVar = '[HHSquad]Recall'
 local listener = 'HANDHELD_SQUAD_XP'
+local callSerial = 0
+xi.handheldSquad = xi.handheldSquad or {}
 
 local function say(player, message)
     player:printToPlayer('[Squad] ' .. message)
@@ -30,12 +32,36 @@ local function progress(mate, job)
     return mate.jobs[job] or { level = 1, xp = 0, needed = nil }
 end
 
-local function activeMate(player)
+local function ownMate(player, member)
+    return member:getObjType() == xi.objType.TRUST and member:getLocalVar('HANDHELD_MATE') == player:getID()
+end
+
+local function activeMate(player, slot)
     for _, member in pairs(player:getPartyWithTrusts()) do
-        if member:getObjType() == xi.objType.TRUST and member:getLocalVar('HANDHELD_MATE') == player:getID() then
+        if ownMate(player, member) and member:getLocalVar('HH_SLOT') == slot then
             return member
         end
     end
+end
+
+-- Each digit is one unique slot in party order. A pre-upgrade single-slot
+-- value already has this format. Six slots fit in an ordinary integer charvar.
+local function recallOrder(player)
+    local value = player:getCharVar(recallVar)
+    return value == 0 and '' or tostring(value)
+end
+
+local function forgetSlot(player, slot)
+    local order, removed = recallOrder(player):gsub(tostring(slot), '')
+    if removed > 0 then player:setCharVar(recallVar, tonumber(order) or 0) end
+end
+
+xi.handheldSquad.isCalled = function(player, slot)
+    return activeMate(player, slot) ~= nil or recallOrder(player):find(tostring(slot), 1, true) ~= nil
+end
+
+local function away(player, slot)
+    return xi.handheldSquad.ventureAway and xi.handheldSquad.ventureAway(player, slot)
 end
 
 local function unlocked(player, job)
@@ -48,16 +74,24 @@ local function gainExperience(player, mob, gain)
     if not mob or not gain or gain <= 0 then
         return
     end
-    local mate = activeMate(player)
-    if not mate or not mate:isAlive() or mate:getLocalVar('HH_LEVEL') >= 75 or
-        mate:getZoneID() ~= mob:getZoneID() or mate:checkDistance(mob) >= 100 then
-        return
+    for _, mate in pairs(player:getPartyWithTrusts()) do
+        if ownMate(player, mate) and mate:isAlive() and not HandheldMateWasReleased(mate) and mate:getLocalVar('HH_LEVEL') < 75 and
+            mate:getZoneID() == mob:getZoneID() and mate:checkDistance(mob) < 100 then
+            local level = HandheldSquadGainXp(player:getID(), mate:getLocalVar('HH_SLOT'), mate:getMainJob(), gain)
+            if level > mate:getLocalVar('HH_LEVEL') then
+                mate:setLocalVar('HH_LEVEL', level)
+                say(player, string.format('%s reached %s %d. Their new stats apply on the next call.', mate:getPacketName(), jobs[mate:getMainJob()], level))
+            end
+        end
     end
-    local level = HandheldSquadGainXp(player:getID(), mate:getLocalVar('HH_SLOT'), mate:getMainJob(), gain)
-    if level > mate:getLocalVar('HH_LEVEL') then
-        mate:setLocalVar('HH_LEVEL', level)
-        say(player, string.format('%s reached %s %d. Their new stats apply on the next call.', mate:getPacketName(), jobs[mate:getMainJob()], level))
+end
+
+local function removeIdleListener(player)
+    for slot = 1, 6 do
+        if player:getLocalVar('HH_CALL' .. slot) ~= 0 then return end
     end
+    player:removeListener(listener)
+    player:setLocalVar('HH_XP_LISTENER', 0)
 end
 
 local function healing(mate, threshold)
@@ -181,6 +215,7 @@ local function applyRole(mate, job, sub, role)
 end
 
 local function callMate(player, slot, mate)
+    if away(player, slot) then return false, 'This mate is away on a venture.' end
     if not player:isAlive() or player:inMogHouse() or player:hasEnmity() then
         return false, 'Call your mate outside the Mog House while alive and free of enmity.'
     end
@@ -188,15 +223,18 @@ local function callMate(player, slot, mate)
     if player:checkSoloPartyAlliance() == 2 or (leader and leader:getID() ~= player:getID()) or #player:getPartyWithTrusts() >= 6 then
         return false, 'Call as party leader or solo, with room in your party.'
     end
-    if activeMate(player) then
-        return false, 'Only one personal mate can be out. Use !squad dismiss first.'
+    if activeMate(player, slot) then
+        return false, 'This mate is already in your party or is leaving it.'
     end
+    local order = recallOrder(player)
+    local remembered = order:find(tostring(slot), 1, true)
+    if not remembered and #order >= 5 then return false, 'Five mates are already selected. Use !squad dismiss SLOT first.' end
     -- This check is shared with normal FFXI Trust spells. It includes the area's
     -- Trust flag, battlefield and key-item rules, party size and recent joins.
     -- Recruiting an independent companion doesn't grant or consume a Trust spell.
     local template = templates[mate.main]
     local spell = GetSpell(template)
-    if not spell or xi.trust.canCast(player, spell, alternate[template]) ~= 0 then
+    if not spell or xi.trust.canCast(player, spell, alternate[template], true) ~= 0 then
         return false, 'Normal Trust summoning rules prevent a call here or at this time.'
     end
     local ownLevel = progress(mate, mate.main).level
@@ -211,22 +249,25 @@ local function callMate(player, slot, mate)
     for index, id in pairs(mate.gear) do
         if HandheldCanEquip(id, mate.main, level, index) then outfit[index] = id end
     end
-    local trust = SpawnHandheldMate(player, template, mate.name, mate.main, level, sub, subLevel, outfit)
+    local trust = SpawnHandheldMate(player, template, mate.name, mate.main, level, sub, subLevel, outfit, slot)
     if not trust then return false, 'The map could not call this mate here.' end
-    trust:setLocalVar('HH_SLOT', slot)
     trust:setLocalVar('HH_LEVEL', ownLevel)
     applyRole(trust, mate.main, sub, mate.role)
-    player:removeListener(listener)
-    player:addListener('EXPERIENCE_POINTS', listener, gainExperience)
-    player:setCharVar(recallVar, slot)
-    player:setLocalVar('HH_ENTITY', trust:getID())
+    if player:getLocalVar('HH_XP_LISTENER') == 0 then
+        player:addListener('EXPERIENCE_POINTS', listener, gainExperience)
+        player:setLocalVar('HH_XP_LISTENER', 1)
+    end
+    if not remembered then player:setCharVar(recallVar, tonumber(order .. slot)) end
+    callSerial = callSerial % 2147483647 + 1
+    local token = callSerial
+    player:setLocalVar('HH_CALL' .. slot, token)
     local function forget(entity)
         -- A dead Trust detaches from its master before the engine emits DEATH.
         local owner = entity:getMaster() or GetPlayerByID(entity:getLocalVar('HANDHELD_MATE'))
-        if owner and owner:getLocalVar('HH_ENTITY') == entity:getID() then
-            owner:setLocalVar('HH_ENTITY', 0)
-            owner:setCharVar(recallVar, 0)
-            owner:removeListener(listener)
+        if owner and owner:getZoneID() == entity:getZoneID() and owner:getLocalVar('HH_CALL' .. slot) == token then
+            owner:setLocalVar('HH_CALL' .. slot, 0)
+            forgetSlot(owner, slot)
+            removeIdleListener(owner)
         end
     end
     trust:addListener('DEATH', 'HANDHELD_SQUAD_FALL', forget)
@@ -241,21 +282,35 @@ local function describe(player, slot, mate)
 end
 
 local function help(player)
-    say(player, '!squad new NAME JOB [level] | list | call SLOT | dismiss. Save six mates, call one.')
+    say(player, '!squad new NAME JOB [level] | list | call SLOT | dismiss [SLOT]. Save six mates, call up to five.')
     say(player, '!squad job SLOT JOB | sub SLOT JOB/none | role SLOT auto/tank/damage/healer/support.')
     say(player, '!squad equip SLOT copies eligible worn gear. !squad gear SLOT shows it. !squad levels SLOT lists trained jobs.')
     say(player, '!squad release SLOT NAME permanently removes a saved mate and frees their slot.')
+    if xi.handheldSquad.ventureCommand then say(player, '!squad venture status | start SLOT TASK | claim SLOT.') end
 end
 
 local function command(player, action, arg, value, extra)
     action = string.lower(action or '')
     if action == 'help' then return help(player) end
+    if action == 'venture' and xi.handheldSquad.ventureCommand then
+        return xi.handheldSquad.ventureCommand(player, arg, value, extra)
+    end
     if action == 'dismiss' then
+        if arg and arg ~= '' and arg:lower() ~= 'all' then
+            local slot = tonumber(arg)
+            if not slot or slot ~= math.floor(slot) or slot < 1 or slot > 6 then return say(player, 'Use !squad dismiss [SLOT].') end
+            if not xi.handheldSquad.isCalled(player, slot) then return say(player, 'This mate is not called.') end
+            forgetSlot(player, slot)
+            player:setLocalVar('HH_CALL' .. slot, 0)
+            DismissHandheldMate(player, slot)
+            removeIdleListener(player)
+            return say(player, string.format('Dismissed personal mate in slot %d.', slot))
+        end
         player:setCharVar(recallVar, 0)
-        player:setLocalVar('HH_ENTITY', 0)
-        player:removeListener(listener)
+        for slot = 1, 6 do player:setLocalVar('HH_CALL' .. slot, 0) end
         DismissHandheldMate(player)
-        return say(player, 'Your personal mate has been dismissed.')
+        removeIdleListener(player)
+        return say(player, 'Your personal mates have been dismissed.')
     end
     local roster = HandheldSquadRoster(player:getID())
     if action == '' or action == 'list' then
@@ -304,8 +359,8 @@ local function command(player, action, arg, value, extra)
         for i = 1, #parts, 5 do say(player, table.concat(parts, ', ', i, math.min(i + 4, #parts))) end
         return
     end
-    local active = activeMate(player)
-    if active and active:getLocalVar('HH_SLOT') == slot then return say(player, 'Dismiss this mate before changing their setup.') end
+    if xi.handheldSquad.isCalled(player, slot) then return say(player, 'Dismiss this mate before changing their setup.') end
+    if away(player, slot) then return say(player, 'This mate is away on a venture.') end
     if action == 'release' then
         if not value or value:lower() ~= mate.name:lower() then
             return say(player, 'To permanently remove this mate and their progress, enter !squad release ' .. slot .. ' ' .. mate.name .. '.')
@@ -313,7 +368,6 @@ local function command(player, action, arg, value, extra)
         if not HandheldSquadRelease(player:getID(), slot, mate.name) then
             return say(player, 'The mate could not be removed.')
         end
-        if player:getCharVar(recallVar) == slot then player:setCharVar(recallVar, 0) end
         return say(player, mate.name .. ' has left your saved squad.')
     elseif action == 'equip' then
         local gear, count = {}, 0
@@ -359,17 +413,25 @@ xi.module.registerCommand('squad', { cmdprops = { permission = 0, parameters = '
 
 module:addOverride('xi.player.onGameIn', function(player, firstLogin, zoning)
     super(player, firstLogin, zoning)
-    local slot = player:getCharVar(recallVar)
-    if slot == 0 then return end
+    local order = recallOrder(player)
+    if order == '' then return end
     if not zoning then
         player:setCharVar(recallVar, 0)
     elseif not player:inMogHouse() then
         player:timer(7000, function(owner)
-            if owner:getCharVar(recallVar) ~= slot or activeMate(owner) then return end
-            local mate = HandheldSquadRoster(owner:getID())[slot]
-            if mate then
-                local _, message = callMate(owner, slot, mate)
-                say(owner, message)
+            local wanted = recallOrder(owner)
+            if wanted == '' then return end
+            local roster = HandheldSquadRoster(owner:getID())
+            for digit in order:gmatch('[1-6]') do
+                local slot = tonumber(digit)
+                if wanted:find(digit, 1, true) and not activeMate(owner, slot) then
+                    if roster[slot] then
+                        local _, message = callMate(owner, slot, roster[slot])
+                        say(owner, message)
+                    else
+                        forgetSlot(owner, slot)
+                    end
+                end
             end
         end)
     end

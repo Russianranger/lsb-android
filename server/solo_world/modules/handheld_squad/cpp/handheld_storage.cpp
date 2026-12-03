@@ -5,6 +5,7 @@
 #include "map/utils/charutils.h"
 #include "map/utils/moduleutils.h"
 #include "handheld_mate_rules.h"
+#include "handheld_squad_db.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -107,8 +108,13 @@ bool createMate(uint32 owner, uint8 slot, const std::string& name, uint8 job, ui
 
 bool releaseMate(uint32 owner, uint8 slot, const std::string& name)
 {
-    const auto result = db::preparedStmt("DELETE FROM handheld_squad_mates WHERE charid=? AND slot=? AND name=?", owner, slot, name);
-    return result && result->rowsAffected() == 1;
+    bool removed = false;
+    const bool ok = handheld::withHomeMate(owner, slot, [&](uint8)
+    {
+        const auto result = db::preparedStmt("DELETE FROM handheld_squad_mates WHERE charid=? AND slot=? AND name=?", owner, slot, name);
+        removed = result && result->rowsAffected() == 1;
+    });
+    return ok && removed;
 }
 
 bool setProfile(uint32 owner, uint8 slot, uint8 main, uint8 sub, const std::string& role)
@@ -117,15 +123,21 @@ bool setProfile(uint32 owner, uint8 slot, uint8 main, uint8 sub, const std::stri
     {
         return false;
     }
-    return db::preparedStmt("UPDATE handheld_squad_mates SET main_job=?, sub_job=?, role=? WHERE charid=? AND slot=?",
-                            main, sub, role, owner, slot) != nullptr;
+    return handheld::withHomeMate(owner, slot, [&](uint8)
+    {
+        if (!db::preparedStmt("UPDATE handheld_squad_mates SET main_job=?, sub_job=?, role=? WHERE charid=? AND slot=?",
+                              main, sub, role, owner, slot))
+        {
+            throw std::runtime_error("Could not save squad profile");
+        }
+    });
 }
 
 // Copy *only eligible, currently equipped* base item IDs supplied by the command.
 // Replace the outfit in a transaction; an empty outfit deliberately clears it.
 bool setGear(uint32 owner, uint8 slot, uint8 job, const sol::table& items)
 {
-    return db::transaction([&]()
+    return handheld::withHomeMate(owner, slot, [&](uint8)
     {
         if (!db::preparedStmt("DELETE FROM handheld_squad_gear WHERE charid=? AND slot=? AND job=?", owner, slot, job))
         {
@@ -145,27 +157,58 @@ bool setGear(uint32 owner, uint8 slot, uint8 job, const sol::table& items)
 
 uint8 gainXp(uint32 owner, uint8 slot, uint8 job, uint32 gain)
 {
+    return handheld::awardMateXp(owner, slot, job, gain, false);
+}
+}
+
+bool handheld::withHomeMate(uint32 owner, uint8 slot, FnRef<void(uint8) const> work)
+{
+    bool available = false;
+    const bool committed = db::transaction([&]()
+    {
+        const auto mate = db::preparedStmt("SELECT main_job FROM handheld_squad_mates WHERE charid=? AND slot=? FOR UPDATE", owner, slot);
+        if (!mate || !mate->next())
+        {
+            return;
+        }
+        // Dispatches serialize on the existing mate row. Reading an empty
+        // venture slot without a gap lock lets unrelated owners dispatch together.
+        const auto venture = db::preparedStmt("SELECT slot FROM handheld_squad_ventures WHERE charid=? AND slot=?", owner, slot);
+        if (venture && !venture->next())
+        {
+            work(mate->get<uint8>("main_job"));
+            available = true;
+        }
+    });
+    return available && committed;
+}
+
+uint8 handheld::awardMateXp(uint32 owner, uint8 slot, uint8 job, uint32 gain, bool ventureClaim)
+{
     if (gain == 0 || slot < 1 || slot > 6 || job < 1 || job > handheld::lastEraJob)
     {
         return 0;
     }
     static const uint32 cap = xpToReach(MaxLevel);
     const auto updated = db::preparedStmt(
-        "INSERT INTO handheld_squad_jobs (charid, slot, job, total_xp) VALUES (?, ?, ?, ?) "
+        "INSERT INTO handheld_squad_jobs (charid, slot, job, total_xp) "
+        "SELECT m.charid,m.slot,?,? FROM handheld_squad_mates m WHERE m.charid=? AND m.slot=? "
+        "AND (? OR NOT EXISTS (SELECT 1 FROM handheld_squad_ventures v WHERE v.charid=m.charid AND v.slot=m.slot)) "
         "ON DUPLICATE KEY UPDATE total_xp=LEAST(total_xp+VALUES(total_xp), ?)",
-        owner, slot, job, std::min(gain, cap), cap);
+        job, std::min(gain, cap), owner, slot, ventureClaim, cap);
     if (!updated)
     {
         return 0;
     }
-    const auto result = db::preparedStmt("SELECT total_xp FROM handheld_squad_jobs WHERE charid=? AND slot=? AND job=?", owner, slot, job);
+    const auto result = db::preparedStmt("SELECT total_xp FROM handheld_squad_jobs WHERE charid=? AND slot=? AND job=? "
+                                         "AND (? OR NOT EXISTS (SELECT 1 FROM handheld_squad_ventures WHERE charid=? AND slot=?))",
+                                         owner, slot, job, ventureClaim, owner, slot);
     if (!result || !result->next())
     {
         return 0;
     }
     uint32 xp = result->get<uint32>("total_xp");
     return levelFromTotal(xp);
-}
 }
 
 class HandheldSquadStorage : public CPPModule

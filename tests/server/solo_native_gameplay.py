@@ -1,0 +1,80 @@
+"""Run the stock map/world test engine with the modules and a real player database."""
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+import urllib.request
+
+from meshes import COMPATIBILITY, REPOSITORIES
+
+
+FIXTURES = {
+    'solo_squad_world_integration.lua': 'systems/handheld_squad_live.lua',
+    'solo_gathering_integration.lua': 'systems/handheld_solo_gathering.lua',
+    'solo_nms_integration.lua': 'systems/handheld_solo_nms.lua',
+    'solo_ventures_integration.lua': 'systems/handheld_ventures.lua',
+    'solo_charreq_integration.lua': 'packets/c2s/handheld_charreq.lua',
+}
+ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
+         'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm')
+
+
+def prepare(root, logs):
+    # Production links module translation units into xi_map. Link them into the
+    # CI-only executable as well so static registrars and Lua bindings are live.
+    sources = sorted((root / 'modules/handheld_squad/cpp').glob('*.cpp'))
+    with (root / 'src/test/CMakeLists.txt').open('a') as cmake:
+        cmake.write('\ntarget_sources(xi_test PRIVATE\n')
+        for source in sources:
+            cmake.write(f'    "${{CMAKE_SOURCE_DIR}}/{source.relative_to(root)}"\n')
+        cmake.write(')\n')
+    with (logs / 'solo-test-build.log').open('w') as output:
+        subprocess.run(['cmake', '--build', 'build', '--parallel', '2', '--target', 'xi_test'],
+                       cwd=root, stdout=output, stderr=subprocess.STDOUT, check=True, timeout=2400)
+    # Source archives omit gitlinks. Fetch just the pinned zones exercised here.
+    for kind, ext in [('navmeshes', '.nav'), ('ximeshes', '.ximesh')]:
+        directory = root / kind
+        directory.mkdir(exist_ok=True)
+        revision = COMPATIBILITY[0]['pins'][kind]
+        for zone in ZONES:
+            path = directory / (zone + ext)
+            url = f'https://raw.githubusercontent.com/{REPOSITORIES[kind]}/{revision}/{path.name}'
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(url, timeout=120) as response, path.open('wb') as output:
+                        shutil.copyfileobj(response, output)
+                    break
+                except OSError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(2 ** attempt)
+
+
+def run(root, logs, env):
+    expected = {}
+    for source, destination in FIXTURES.items():
+        fixture = Path(__file__).with_name(source)
+        shutil.copyfile(fixture, root / 'scripts/tests' / destination)
+        expected[Path(destination).name] = len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
+    nm = 'handheld_solo_nms.lua'
+    return {
+        'gameplay': _run_engine(root, logs, env, 'handheld_', 'solo-gameplay', expected),
+        'nm_restart': _run_engine(root, logs, dict(env, HH_NM_RESTART_PROBE='1'),
+                                  'handheld_solo_nms', 'solo-nm-reopen', {nm: expected[nm]}),
+    }
+
+
+def _run_engine(root, logs, env, pattern, name, expected):
+    report = logs / (name + '.json')
+    with (logs / (name + '.log')).open('w') as output:
+        subprocess.run([str(root / 'xi_test'), '--file', pattern, '--keep-going', '--verbose',
+                        '--output', str(report)], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                       stdout=output, stderr=subprocess.STDOUT, timeout=600, check=True)
+    results = json.loads(report.read_text())['results']
+    for name, count in expected.items():
+        cases = [test for test in results['tests'] if Path(test['filePath']).name == name]
+        if not count or len(cases) != count or any(test['status'] != 'passed' for test in cases):
+            raise AssertionError(f'Incomplete native gameplay results for {name}: {cases}')
+    return results['summary']
