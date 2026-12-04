@@ -5,11 +5,13 @@ on:
     paths:
       - 'server/**'
       - 'tests/server/**'
+      - 'app/src/main/java/io/github/russianranger/lsb/SquadMenuClient.java'
       - '.github/workflows/server-source.yml'
   pull_request:
     paths:
       - 'server/**'
       - 'tests/server/**'
+      - 'app/src/main/java/io/github/russianranger/lsb/SquadMenuClient.java'
       - '.github/workflows/server-source.yml'
   workflow_dispatch:
 

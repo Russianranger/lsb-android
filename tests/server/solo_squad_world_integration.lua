@@ -133,6 +133,8 @@ describe('Handheld native integration', function()
         rabbit:setUnkillable(true)
         owner:setHP(math.max(2, math.floor(owner:getMaxHP() / 8)))
         owner.actions:engage(rabbit)
+        -- Keep the roaming rabbit in melee range for the owner's first swing.
+        rabbit:updateEnmity(p)
         for _ = 1, 20 do
             xi.test.world:tickEntity(owner)
             xi.test.world:tickEntity(mate)
@@ -141,8 +143,8 @@ describe('Handheld native integration', function()
                 break
             end
         end
-        assert(cure, 'summoned WHM did not complete a Cure on its injured owner during combat')
         rabbit:setUnkillable(false)
+        assert(cure, 'summoned WHM did not complete a Cure on its injured owner during combat')
         owner:claimAndKillMob(rabbit)
         xi.test.world:skipTime(4)
         assert(not rabbit:isAlive(), 'engaged target survived')
