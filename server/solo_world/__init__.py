@@ -6,7 +6,7 @@ from pathlib import Path
 
 from . import settings
 
-FORMAT = 3
+FORMAT = 4
 MODULES = ("handheld_solo", "handheld_squad")
 ASSETS = Path(__file__).resolve().parent
 

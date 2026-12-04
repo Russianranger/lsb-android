@@ -10,6 +10,10 @@ bash /src/server/bootstrap.sh 2>&1 | tee /artifacts/logs/bootstrap.log
 # compiler, flags, source and included headers; changed patches still rebuild.
 # This cache is CI-only and never imports server executables into the staging tree.
 apt-get install -y --no-install-recommends ccache luajit
+if [[ "${LSB_PROFILE_ONLY:-0}" != 1 ]]; then
+    # Host-side client for the native squad menu acceptance test.
+    apt-get install -y --no-install-recommends default-jdk-headless libandroid-json-java
+fi
 export CCACHE_DIR=/ccache CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=content
 export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
 ccache --zero-stats

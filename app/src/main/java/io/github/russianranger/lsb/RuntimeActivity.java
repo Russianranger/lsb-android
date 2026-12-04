@@ -27,6 +27,7 @@ public final class RuntimeActivity extends Activity {
     private String displayError="";
     private boolean failureShown;
     private ControllerInput controller;
+    private SquadmatesDialog squadDialog;
     private String padSession="";
     private final Runnable padTick=new Runnable(){public void run(){
         if(!viewing)return;
@@ -74,13 +75,23 @@ public final class RuntimeActivity extends Activity {
     private void showMenu(){
         ArrayList<String> actions=new ArrayList<>(Arrays.asList("Back to launcher","Keyboard","Send Esc","Controller mapping",Fullscreen.enabled(this)?"Exit fullscreen":"Enter fullscreen","Client status","Stop client"));
         if(updatingClient())actions.add("Refresh display");
+        if(RuntimeService.squadMenu(this)!=null)actions.add(1,"Squadmates");
         new AlertDialog.Builder(this).setTitle("FFXI").setItems(actions.toArray(new String[0]),(d,which)->{
-            switch(which){case 0:finish();break;case 1:keyboard();break;case 2:tapKey(0xff1b);break;
-                case 3:startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Controller"));break;
-                case 4:Fullscreen.set(this,!Fullscreen.enabled(this));applyFullscreen();break;
-                case 5:new AlertDialog.Builder(this).setTitle("Client status").setMessage(statusText()).setPositiveButton("Close",null).show();break;
-                case 6:startForegroundService(new android.content.Intent(this,RuntimeService.class).setAction("stop"));finish();break;
-                case 7:refreshDisplay();break;}
+            switch(actions.get(which)) {
+                case "Back to launcher": finish(); break;
+                case "Squadmates":
+                    SquadMenuClient squad = RuntimeService.squadMenu(this);
+                    if (squad == null) { Toast.makeText(this,"The local squad server stopped. Reopen the game menu after signing in.",Toast.LENGTH_LONG).show(); break; }
+                    squadDialog = new SquadmatesDialog(this, squad);
+                    squadDialog.show(); break;
+                case "Keyboard": keyboard(); break;
+                case "Send Esc": tapKey(0xff1b); break;
+                case "Controller mapping": startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Controller")); break;
+                case "Exit fullscreen": case "Enter fullscreen": Fullscreen.set(this,!Fullscreen.enabled(this));applyFullscreen();break;
+                case "Client status": new AlertDialog.Builder(this).setTitle("Client status").setMessage(statusText()).setPositiveButton("Close",null).show(); break;
+                case "Stop client": startForegroundService(new android.content.Intent(this,RuntimeService.class).setAction("stop"));finish(); break;
+                case "Refresh display": refreshDisplay(); break;
+            }
         }).show();
     }
     private boolean updatingClient(){
@@ -102,7 +113,7 @@ public final class RuntimeActivity extends Activity {
     }
     private void button(LinearLayout row,String label,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());row.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
     @Override protected void onResume(){super.onResume();applyFullscreen();viewing=true;connect();ui.post(refresh);ui.post(padTick);}
-    @Override protected void onPause(){viewing=false;ui.removeCallbacks(refresh);ui.removeCallbacks(padTick);controller.close();closeNative();releaseAndClose();super.onPause();}
+    @Override protected void onPause(){if(squadDialog!=null){squadDialog.close();squadDialog=null;}viewing=false;ui.removeCallbacks(refresh);ui.removeCallbacks(padTick);controller.close();closeNative();releaseAndClose();super.onPause();}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)applyFullscreen();else if(controller!=null)controller.close();}
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(hasWindowFocus()&&controller!=null&&controller.motion(e))return true;return super.dispatchGenericMotionEvent(e);}
     @Override protected void onDestroy(){closeNative();releaseAndClose();input.shutdown();super.onDestroy();}

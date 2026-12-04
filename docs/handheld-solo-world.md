@@ -4,11 +4,17 @@ The optional solo build runs inside the managed LandSandBoat server. One FFXI cl
 
 ## Update an existing world
 
-1. Install the signed 0.8.2 APK over the standard LSB Android app. Finish the current session and stop the client and managed server. Installing the APK alone leaves the active server selected.
+1. Install the signed 0.8.3 APK over the standard LSB Android app. Finish the current session and stop the client and managed server. Installing the APK alone leaves the active server selected.
 2. Open the **Build** tab. If the selected source already shows LandSandBoat commit `6d5a5137024e21602e37032f6e55a682971329be`, reuse it. Otherwise choose **Fetch supported solo source**. Fetching source and missing build dependencies requires connectivity during preparation.
-3. In step 2, check **Build with handheld solo features** and tap **Build fetched source with jemalloc**. Rebuild even if you already play on 0.8.1. The battlefield fix and expanded squad require the new map server. Wait for the completed build to show **Handheld solo features included**.
+3. In step 2, check **Build with handheld solo features** and tap **Build fetched source with jemalloc**. If you already play on 0.8.2, this one-time rebuild adds the Squadmates menu connection to your map server. Wait for the completed build to show **Handheld solo features included**.
 4. In step 3, choose **Keep current player data · copy and update**, then **Prepare database and stage this build**. Check the character count, database, and expected client in step 4. Check and deploy that staged pair, then start the managed server.
 5. Sign in with your existing character. If you return to the previous deployment, its database contains the progress made before this switch. Each deployment keeps its own database.
+
+## Use the Squadmates menu
+
+Sign into your managed solo world, then open the top-right **☰ Game menu → Squadmates**. Choose **Create squadmate**, type a name (3–15 letters), pick an available job and confirm. The server assigns the first free slot. For example, creating Mira as a White Mage produces a **Summon Mira WHM** button in that slot. The starting level defaults to 1. You can choose a higher starting level up to your own main-job level or 12, whichever is lower.
+
+Select a saved mate to summon them. Once they join your party, the same slot offers **Dismiss**. Mates on Ventures show their away status. Up to five mates can accompany a solo character, and all six saved slots are available for selection. The current character's roster, including mates originally created in chat, is loaded from the local map server when the panel opens.
 
 ## Playing
 

@@ -289,6 +289,35 @@ local function help(player)
     if xi.handheldSquad.ventureCommand then say(player, '!squad venture status | start SLOT TASK | claim SLOT.') end
 end
 
+local function recruit(player, roster, name, jobName, level)
+    local job = jobIds[string.upper(jobName)]
+    if not name:match('^[A-Za-z]+$') or #name < 3 or #name > 15 or not unlocked(player, job) then
+        return false, 'Use 3-15 letters and an unlocked job through SCH.'
+    end
+    if not level or level ~= math.floor(level) or level < 1 or level > math.min(12, player:getMainLvl()) then
+        return false, 'Starting level must be between 1 and your level, up to 12.'
+    end
+    local free
+    for i = 1, 6 do
+        if roster[i] and roster[i].name:lower() == name:lower() then return false, 'That name is already on your roster.' end
+        if not free and not roster[i] then free = i end
+    end
+    if not free then return false, 'All six saved slots are occupied.' end
+    if not HandheldSquadCreate(player:getID(), free, name, job, level) then return false, 'The mate could not be saved.' end
+    -- A replacement can have the same name, job, and slot as a released mate.
+    player:getData().handheldSquadMenu = nil
+    return true, 'Saved ' .. name .. '.', free
+end
+
+local function dismissSlot(player, slot)
+    if not xi.handheldSquad.isCalled(player, slot) then return false, 'This mate is not called.' end
+    forgetSlot(player, slot)
+    player:setLocalVar('HH_CALL' .. slot, 0)
+    DismissHandheldMate(player, slot)
+    removeIdleListener(player)
+    return true, string.format('Dismissed personal mate in slot %d.', slot)
+end
+
 local function command(player, action, arg, value, extra)
     action = string.lower(action or '')
     if action == 'help' then return help(player) end
@@ -299,12 +328,8 @@ local function command(player, action, arg, value, extra)
         if arg and arg ~= '' and arg:lower() ~= 'all' then
             local slot = tonumber(arg)
             if not slot or slot ~= math.floor(slot) or slot < 1 or slot > 6 then return say(player, 'Use !squad dismiss [SLOT].') end
-            if not xi.handheldSquad.isCalled(player, slot) then return say(player, 'This mate is not called.') end
-            forgetSlot(player, slot)
-            player:setLocalVar('HH_CALL' .. slot, 0)
-            DismissHandheldMate(player, slot)
-            removeIdleListener(player)
-            return say(player, string.format('Dismissed personal mate in slot %d.', slot))
+            local _, message = dismissSlot(player, slot)
+            return say(player, message)
         end
         player:setCharVar(recallVar, 0)
         for slot = 1, 6 do player:setLocalVar('HH_CALL' .. slot, 0) end
@@ -321,22 +346,10 @@ local function command(player, action, arg, value, extra)
         return
     end
     if action == 'new' then
-        local name, job = arg or '', jobIds[string.upper(value or '')]
         local level = (not extra or extra == '') and 1 or tonumber(extra)
-        if not name:match('^[A-Za-z]+$') or #name < 3 or #name > 15 or not unlocked(player, job) then
-            return say(player, 'Use !squad new NAME JOB [level]. Use 3-15 letters and an unlocked job through SCH.')
-        end
-        if not level or level ~= math.floor(level) or level < 1 or level > math.min(12, player:getMainLvl()) then
-            return say(player, 'Starting level must be between 1 and your level, up to 12.')
-        end
-        local free
-        for i = 1, 6 do
-            if roster[i] and roster[i].name:lower() == name:lower() then return say(player, 'That name is already on your roster.') end
-            if not free and not roster[i] then free = i end
-        end
-        if not free then return say(player, 'All six saved slots are occupied.') end
-        if not HandheldSquadCreate(player:getID(), free, name, job, level) then return say(player, 'The mate could not be saved.') end
-        return say(player, string.format('Saved %s. Use !squad call %d.', name, free))
+        local ok, message, slot = recruit(player, roster, arg or '', value or '', level)
+        if ok then message = message .. string.format(' Use !squad call %d.', slot) end
+        return say(player, message)
     end
     local slot = (not arg or arg == '') and 1 or tonumber(arg)
     local mate = slot and roster[slot]
@@ -368,6 +381,7 @@ local function command(player, action, arg, value, extra)
         if not HandheldSquadRelease(player:getID(), slot, mate.name) then
             return say(player, 'The mate could not be removed.')
         end
+        player:getData().handheldSquadMenu = nil
         return say(player, mate.name .. ' has left your saved squad.')
     elseif action == 'equip' then
         local gear, count = {}, 0
@@ -410,6 +424,89 @@ local function command(player, action, arg, value, extra)
 end
 
 xi.module.registerCommand('squad', { cmdprops = { permission = 0, parameters = 'ssss' }, onTrigger = command })
+
+-- Revisions cover inputs to the menu actions. XP can change during combat
+-- without invalidating a tap. The transport also binds requests to the launch
+-- session; the per-entity cache disappears when that character leaves the map.
+local menuSerial = 0
+local function menuSnapshot(player, roster)
+    local jobsAllowed, slots, actors = {}, {}, {}
+    for id, name in ipairs(jobs) do
+        if unlocked(player, id) then jobsAllowed[#jobsAllowed + 1] = name end
+    end
+    for _, member in pairs(player:getPartyWithTrusts()) do
+        if ownMate(player, member) then actors[member:getLocalVar('HH_SLOT')] = member end
+    end
+    local level = player:getMainLvl()
+    local order = recallOrder(player)
+    local assignments = HandheldVentures(player:getID())
+    local fields = { player:getZoneID(), level, order, table.concat(jobsAllowed, ',') }
+    for slot = 1, 6 do
+        local mate = roster[slot]
+        if mate then
+            local state = 'ready'
+            if actors[slot] then
+                state = (HandheldMateWasReleased(actors[slot]) or not actors[slot]:isAlive()) and 'leaving' or 'active'
+            elseif assignments[slot] then
+                state = 'away'
+            elseif order:find(tostring(slot), 1, true) then
+                state = 'pending'
+            end
+            local trained = progress(mate, mate.main)
+            slots[#slots + 1] = {
+                slot = slot, name = mate.name, mainJob = jobs[mate.main], subJob = jobs[mate.sub] or '',
+                role = mate.role, level = trained.level, xp = trained.xp, needed = trained.needed or mate.initialXpNeeded, state = state,
+            }
+            fields[#fields + 1] = table.concat({ slot, mate.name, mate.main, mate.sub, mate.role, state,
+                player:getLocalVar('HH_CALL' .. slot) }, ',')
+        end
+    end
+    local key = table.concat(fields, '|')
+    local data = player:getData()
+    if not data.handheldSquadMenu or data.handheldSquadMenu.key ~= key then
+        menuSerial = menuSerial + 1
+        data.handheldSquadMenu = { key = key, revision = string.format('%d-%d', player:getID(), menuSerial) }
+    end
+    return {
+        character = { id = player:getID(), name = player:getName(), level = level },
+        revision = data.handheldSquadMenu.revision, jobs = jobsAllowed, slots = slots, maxStartLevel = math.min(level, 12),
+    }
+end
+
+-- Called on the map thread with the authenticated live character. Ordinary
+-- chat and this menu share the same recruitment, Trust and dismissal paths.
+xi.handheldSquad.menuRequest = function(player, action, args)
+    local roster = HandheldSquadRoster(player:getID())
+    local snapshot = menuSnapshot(player, roster)
+    if action == 'list' then return { ok = true, message = '', roster = snapshot } end
+    if type(args) ~= 'table' or args.revision ~= snapshot.revision then
+        return { ok = false, message = 'Your squad changed. Check the refreshed roster and try again.', roster = snapshot }
+    end
+    local ok, message = false, 'Unknown squad action.'
+    if action == 'new' then
+        local level = args.level
+        if level == nil then level = 1 end
+        if type(args.name) == 'string' and type(args.job) == 'string' and type(level) == 'number' then
+            ok, message = recruit(player, roster, args.name, args.job, level)
+        else
+            message = 'Choose a name, job and starting level.'
+        end
+    elseif action == 'call' or action == 'dismiss' then
+        local slot = args.slot
+        if type(slot) ~= 'number' or not roster[slot] then
+            message = 'Choose an occupied squad slot.'
+        elseif action == 'call' then
+            ok, message = callMate(player, slot, roster[slot])
+        else
+            ok, message = dismissSlot(player, slot)
+        end
+    end
+    if ok then
+        player:getData().handheldSquadMenu = nil
+        snapshot = menuSnapshot(player, HandheldSquadRoster(player:getID()))
+    end
+    return { ok = ok, message = message, roster = snapshot }
+end
 
 module:addOverride('xi.player.onGameIn', function(player, firstLogin, zoning)
     super(player, firstLogin, zoning)

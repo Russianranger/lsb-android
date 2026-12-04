@@ -8,6 +8,7 @@ import tempfile
 
 from solo_mariadb_fixture import MariaDBFixture
 import solo_venture_fixture
+import solo_menu_wire
 
 
 def loopback_port():
@@ -59,5 +60,6 @@ def check(root, logs):
         solo_venture_fixture.verify(db)
         env['XI_NETWORK_MAP_PORT'] = str(map_port)
         gameplay = solo_native_gameplay.run(root, logs, env)
-        return dict(gameplay=gameplay, sql_files=len(files), registered_command='!squad', native_bindings=True,
+        wire = solo_menu_wire.run(root, logs, env, db)
+        return dict(gameplay=gameplay, android_squad_menu=wire, sql_files=len(files), registered_command='!squad', native_bindings=True,
                     map_ready=True, exit_code=result.returncode)

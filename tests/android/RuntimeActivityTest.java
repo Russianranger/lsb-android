@@ -58,6 +58,32 @@ public class RuntimeActivityTest {
         android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         assertNotNull(dialog);android.widget.ListView list=dialog.getListView();assertNotNull(list);list.performItemClick(null,index,index);shadowOf(Looper.getMainLooper()).idle();
     }
+    @Test public void gameMenuOpensSquadOnlyWithLiveSupportedLocalLaunch() throws Exception {
+        open(); RuntimeActivity viewer = activity.get(); ServerRuntime server = ServerRuntime.get(viewer);
+        File store = new File(server.run,"squad-ui"); SquadMenuClient client = new SquadMenuClient(store,"account");
+        client.begin(); ClientRuntime.write(new File(store,"capability.json"),"{\"protocol\":1,\"pid\":123}");
+        Field launch = field(RuntimeService.class,"squadSession"), process = field(ServerRuntime.class,"process");
+        Object previous = process.get(server);
+        java.lang.reflect.Method menu = RuntimeActivity.class.getDeclaredMethod("showMenu"); menu.setAccessible(true);
+        try {
+            launch.set(null,null); menu.invoke(viewer);
+            android.app.AlertDialog game = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("Keyboard",game.getListView().getItemAtPosition(1)); game.dismiss();
+            launch.set(null,client); menu.invoke(viewer); game = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("Keyboard",game.getListView().getItemAtPosition(1)); game.dismiss();
+            process.set(server,new Process(){
+                public java.io.OutputStream getOutputStream(){return null;} public java.io.InputStream getInputStream(){return null;}
+                public java.io.InputStream getErrorStream(){return null;} public int waitFor(){return 0;}
+                public int exitValue(){throw new IllegalThreadStateException();} public void destroy(){} public boolean isAlive(){return true;}
+            });
+            ClientRuntime.write(new File(server.run,"status.json"),"{\"phase\":\"running\"}");
+            menu.invoke(viewer); game = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("Squadmates",game.getListView().getItemAtPosition(1));
+            game.getListView().performItemClick(null,1,1); shadowOf(Looper.getMainLooper()).idle();
+            android.app.AlertDialog panel = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+            assertEquals("Create squadmate",panel.getButton(android.content.DialogInterface.BUTTON_POSITIVE).getText()); panel.dismiss();
+        } finally { launch.set(null,null); process.set(server,previous); client.close(); }
+    }
     @Test public void fullscreenMenuPersistsWithoutReconnectingAndOverlayUpdatesOnlyWhenChanged()throws Exception{
         android.content.SharedPreferences prefs=RuntimeEnvironment.getApplication().getSharedPreferences("runtime",0);
         prefs.edit().putBoolean("fullscreen",false).putString("display_profile","windowed720").commit();open();

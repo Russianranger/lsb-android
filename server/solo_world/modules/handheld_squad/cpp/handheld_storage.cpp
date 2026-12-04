@@ -58,6 +58,7 @@ sol::table roster(uint32 owner)
         row["main"] = mates->get<uint8>("main_job");
         row["sub"] = mates->get<uint8>("sub_job");
         row["role"] = mates->get<std::string>("role");
+        row["initialXpNeeded"] = charutils::GetExpNEXTLevel(1);
         row["jobs"] = ::lua.create_table();
         row["gear"] = ::lua.create_table();
         out[slot] = row;

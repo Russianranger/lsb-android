@@ -1,0 +1,377 @@
+// Local Android squad-menu requests run on the map thread with a live player.
+#include "common/database.h"
+#include "common/lua.h"
+#include "common/timer.h"
+#include "map/entities/char_entity.h"
+#include "map/lua/lua_base_entity.h"
+#include "map/utils/moduleutils.h"
+#include "map/utils/zoneutils.h"
+
+#include <nlohmann/json.hpp>
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fcntl.h>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace
+{
+using Json = nlohmann::json;
+using namespace std::chrono_literals;
+constexpr size_t MaxRequestBytes = 4096;
+
+std::string textField(const Json& src, const char* key)
+{
+    auto it = src.find(key);
+    return it != src.end() && it->is_string() ? it->get<std::string>() : "";
+}
+
+bool isToken(const std::string& s)
+{
+    return s.size() == 32 && s.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::string newToken()
+{
+    std::random_device rng;
+    constexpr char digits[] = "0123456789abcdef";
+    std::string result;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto bits = rng();
+        for (int j = 0; j < 8; ++j)
+        {
+            result.push_back(digits[bits & 15]);
+            bits >>= 4;
+        }
+    }
+    return result;
+}
+
+// The Android producer publishes with rename. Never follow symlinks, read a
+// pipe or parse an unbounded document, even if a previous install left junk.
+Json readObject(int directory, const char* name)
+{
+    const int fd = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return nullptr;
+    struct stat st{};
+    std::array<char, MaxRequestBytes + 1> data{};
+    ssize_t used = 0;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= static_cast<off_t>(MaxRequestBytes))
+    {
+        while (used < static_cast<ssize_t>(data.size()))
+        {
+            const ssize_t n = read(fd, data.data() + used, data.size() - used);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            used += n;
+        }
+    }
+    close(fd);
+    if (used != st.st_size || used == 0 || used > static_cast<ssize_t>(MaxRequestBytes)) return nullptr;
+    // Only flat envelopes, one nested args object and short primitive values are expected.
+    bool tooDeep = false;
+    auto result = Json::parse(data.begin(), data.begin() + used, [&](int depth, Json::parse_event_t, Json&)
+    {
+        if (depth > 4) tooDeep = true;
+        return !tooDeep;
+    }, false);
+    return !tooDeep && result.is_object() ? result : Json(nullptr);
+}
+
+bool publish(int directory, const char* name, const Json& value)
+{
+    auto bytes = value.dump();
+    constexpr char tmp[] = "map-reply.tmp";
+    unlinkat(directory, tmp, 0);
+    int fd = openat(directory, tmp, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    size_t used = 0;
+    while (used < bytes.size())
+    {
+        ssize_t n = write(fd, bytes.data() + used, bytes.size() - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        used += static_cast<size_t>(n);
+    }
+    bool closed = close(fd) == 0;
+    if (closed && used == bytes.size() && renameat(directory, tmp, directory, name) == 0) return true;
+    unlinkat(directory, tmp, 0);
+    return false;
+}
+
+// Decode only the menu's primitive argument types. Nested objects, non-integral
+// numbers and out-of-range slot/level inputs are not meaningful for these actions.
+bool makeArgs(const Json& input, sol::table& args)
+{
+    if (!input.is_object() || input.size() > 6) return false;
+    for (auto& [key, value] : input.items())
+    {
+        if (key == "slot" || key == "level")
+        {
+            if (!value.is_number_integer() || value < 0 || value > 99) return false;
+            args[key] = value.get<int>();
+        }
+        else if (key == "revision" || key == "name" || key == "job")
+        {
+            if (!value.is_string()) return false;
+            args[key] = value.get<std::string>();
+        }
+        else return false;
+    }
+    return true;
+}
+
+// Lua has a single table type. The menu contract explicitly marks slots and
+// jobs as arrays so an empty roster reaches Android as [] as well.
+Json toJson(const sol::object& object, const std::string& key = "", int depth = 0)
+{
+    if (depth > 5) throw std::runtime_error("Unexpected squad menu response");
+    switch (object.get_type())
+    {
+        case sol::type::string: return object.as<std::string>();
+        case sol::type::boolean: return object.as<bool>();
+        case sol::type::number: return object.as<int64_t>();
+        case sol::type::table:
+        {
+            auto t = object.as<sol::table>();
+            if (key == "slots" || key == "jobs")
+            {
+                auto array = Json::array();
+                for (size_t i = 1; i <= t.size(); ++i) array.push_back(toJson(t.get<sol::object>(i), "", depth + 1));
+                return array;
+            }
+            auto out = Json::object();
+            for (const auto& [k, v] : t)
+            {
+                auto field = k.as<std::string>();
+                out[field] = toJson(v, field, depth + 1);
+            }
+            return out;
+        }
+        default: throw std::runtime_error("Unexpected squad menu response");
+    }
+}
+
+bool isLiveLocalPlayer(CCharEntity* player)
+{
+    if (!player || !player->loc.zone || player->requestedZoneChange || player->isLinkDead) return false;
+    const auto* live = player->PSession;
+    return live && live->PChar.get() == player && live->charID == player->id && live->accountID != 0 &&
+        !live->shuttingDown && !live->forceLinkDead && (ntohl(live->client_ipp.getIP()) >> 24) == 127;
+}
+
+int64_t unixNow()
+{
+    return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+}
+
+struct Receipt
+{
+    Json request;
+    Json response;
+    int64_t expires;
+};
+
+class HandheldMenu final : public CPPModule
+{
+public:
+    void OnInit() override
+    {
+        const char* overrideDir = std::getenv("XI_HANDHELD_MENU_DIR");
+        const char* path = overrideDir ? overrideDir : "/server-run/squad-ui";
+        // Unmanaged upstream and test servers usually have no /server-run.
+        if (mkdir(path, 0700) != 0 && errno != EEXIST) return;
+        directory_ = open(path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_RDONLY);
+        if (directory_ < 0) return;
+        unlinkat(directory_, "request.json", 0);
+        unlinkat(directory_, "response.json", 0);
+        unlinkat(directory_, "handling.json", 0);
+        watcher_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (watcher_ >= 0 && inotify_add_watch(watcher_, path, IN_MOVED_TO) < 0)
+        {
+            close(watcher_);
+            watcher_ = -1;
+        }
+        publish(directory_, "capability.json", { { "protocol", 1 }, { "pid", getpid() } });
+    }
+
+    void OnZoneTick(CZone*) override { pump(); }
+    void OnTimeServerTick() override { pump(); }
+    void OnCharZoneOut(CCharEntity* player) override { invalidate(player); }
+    void OnCharZoneIn(CCharEntity* player) override
+    {
+        invalidate(player);
+        // A fresh launch cannot adopt a previously connected character, even if
+        // it supplied the same account. Only a new authenticated login may bind
+        // the launch file. Normal zone changes retain that original binding.
+        if (directory_ < 0 || player->arrivedByZoning) return;
+        if (owner_ == player->id) owner_ = 0;
+        if (!isLiveLocalPlayer(player)) return;
+        auto session = readObject(directory_, "session.json");
+        auto nonce = textField(session, "session");
+        auto login = textField(session, "account");
+        if (!isToken(nonce) || login.empty() || login.size() > 16) return;
+        const auto rows = db::preparedStmt(
+            "SELECT a.id FROM accounts a JOIN accounts_sessions s ON s.accid=a.id "
+            "JOIN chars c ON c.charid=s.charid AND c.accid=a.id "
+            "WHERE a.login=? AND a.id=? AND s.charid=? LIMIT 1", login, player->PSession->accountID, player->id);
+        if (!rows || !rows->next()) return;
+        launch_ = std::move(nonce);
+        login_ = std::move(login);
+        owner_ = player->id;
+        accountId_ = player->PSession->accountID;
+        context_.clear();
+    }
+
+private:
+    void invalidate(CCharEntity* player)
+    {
+        if (player->id == owner_) context_.clear();
+    }
+
+    bool pending() const
+    {
+        if (watcher_ < 0) return true; // A PRoot/kernel without watches probes at most once per second.
+        alignas(inotify_event) std::array<char, 4096> events;
+        ssize_t count = read(watcher_, events.data(), events.size());
+        for (ssize_t i = 0; i + static_cast<ssize_t>(sizeof(inotify_event)) <= count;)
+        {
+            auto* ev = reinterpret_cast<const inotify_event*>(events.data() + i);
+            if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && std::strcmp(ev->name, "request.json") == 0)) return true;
+            i += static_cast<ssize_t>(sizeof(inotify_event) + ev->len);
+        }
+        return false;
+    }
+
+    void pump()
+    {
+        if (directory_ < 0) return;
+        auto now = timer::now();
+        if (now < nextPoll_) return;
+        nextPoll_ = now + (watcher_ >= 0 ? 250ms : 1000ms);
+        if (!pending() || renameat(directory_, "request.json", directory_, "handling.json") != 0) return;
+        auto q = readObject(directory_, "handling.json");
+        unlinkat(directory_, "handling.json", 0);
+        if (!q.is_object()) return;
+        const auto id = textField(q, "id");
+        const auto session = textField(q, "session");
+        if (!isToken(id) || !isToken(session)) return;
+        Json reply{ { "id", id }, { "session", session }, { "context", "" }, { "ok", false } };
+        bool started = false;
+        try
+        {
+            dispatch(q, reply, started);
+        }
+        catch (const std::exception&)
+        {
+            // The action could already have completed in Lua. Cache this answer
+            // as well so a lost reply never calls the gameplay operation again.
+            reply["ok"] = false;
+            reply["message"] = "The map could not return a squad result. Refresh the roster.";
+        }
+        if (started)
+        {
+            receipts_.push_back({q, reply, q["expires"].get<int64_t>()});
+        }
+        publish(directory_, "response.json", reply);
+    }
+
+    void dispatch(const Json& q, Json& reply, bool& started)
+    {
+        const auto now = unixNow();
+        auto expiry = q.find("expires");
+        if (expiry == q.end() || !expiry->is_number_integer() || *expiry <= now || *expiry > now + 12)
+        {
+            reply["message"] = "This squad request expired. Refresh the roster.";
+            return;
+        }
+        auto session = readObject(directory_, "session.json");
+        const auto launch = textField(session, "session");
+        if (launch.empty() || launch != textField(q, "session"))
+        {
+            reply["message"] = "This game session has ended. Reopen Squad in the active local game.";
+            return;
+        }
+        auto* player = owner_ != 0 && launch_ == launch && login_ == textField(session, "account")
+            ? zoneutils::GetChar(owner_) : nullptr;
+        if (!isLiveLocalPlayer(player) || player->PSession->accountID != accountId_)
+        {
+            reply["message"] = "Enter a zone with the signed-in local character, then refresh Squad.";
+            return;
+        }
+        const auto context = textField(q, "context");
+        const auto action = textField(q, "action");
+        const auto id = textField(q, "id");
+        std::erase_if(receipts_, [&](const Receipt& receipt) { return receipt.expires <= now; });
+        for (const auto& receipt : receipts_)
+        {
+            if (textField(receipt.request, "id") != id || textField(receipt.request, "session") != launch) continue;
+            if (receipt.request == q && !context_.empty() && textField(receipt.response, "context") == context_)
+                reply = receipt.response;
+            else
+                reply["message"] = "This squad request is stale. Refresh the roster.";
+            return;
+        }
+        if (action != "list" && action != "new" && action != "call" && action != "dismiss")
+        {
+            reply["message"] = "This version cannot perform that squad action.";
+            return;
+        }
+        if (!(action == "list" && context.empty()) && (context_.empty() || context != context_))
+        {
+            reply["message"] = "Your character, zone or menu changed. Refresh Squad.";
+            return;
+        }
+        auto args = ::lua.create_table();
+        auto arg = q.find("args");
+        if (arg == q.end() || !makeArgs(*arg, args))
+        {
+            reply["message"] = "The squad request contains invalid arguments.";
+            return;
+        }
+        // The app may end/switch the game while this explicit request is resolving.
+        if (unixNow() >= expiry->get<int64_t>() || readObject(directory_, "session.json") != session)
+        {
+            reply["message"] = "The local game session changed. Reopen Squad.";
+            return;
+        }
+        if (action == "list" && context.empty()) context_ = newToken();
+        reply["context"] = context_;
+        // At most 4 requests/sec and a 12-second maximum lease: 64 receipts cover
+        // the entire replay window without evicting an unexpired mutation.
+        if (receipts_.size() >= 64)
+        {
+            reply["message"] = "Squad is busy. Refresh in a moment.";
+            return;
+        }
+        started = true;
+        sol::protected_function menu = ::lua["xi"]["handheldSquad"]["menuRequest"];
+        auto result = menu(CLuaBaseEntity(player), action, args);
+        if (!result.valid()) throw std::runtime_error("Menu unavailable");
+        auto body = toJson(result.get<sol::object>());
+        reply["ok"] = body.at("ok").get<bool>();
+        reply["message"] = body.at("message").get<std::string>();
+        if (body.contains("roster")) reply["roster"] = body["roster"];
+    }
+
+    int directory_ = -1;
+    int watcher_ = -1;
+    timer::time_point nextPoll_{};
+    uint32 owner_ = 0;
+    uint32 accountId_ = 0;
+    std::string login_;
+    std::string launch_;
+    std::string context_;
+    std::deque<Receipt> receipts_;
+};
+}
+REGISTER_CPP_MODULE(HandheldMenu);

@@ -1,0 +1,34 @@
+diff --git a/src/test/lua/lua_simulation.cpp b/src/test/lua/lua_simulation.cpp
+index d8c4a710..f61d1094 100644
+--- a/src/test/lua/lua_simulation.cpp
++++ b/src/test/lua/lua_simulation.cpp
+@@ -620,7 +620,11 @@ auto CLuaSimulation::spawnPlayer(sol::optional<sol::table> params) -> CLuaClient
+
+     ShowInfoFmt("Created test character ID: {} in zone: {}", testChar->charId(), zoneId);
+
+-    testChar->setIpp(IPP(testChar->charId(), 12345));
++    // Only explicitly local simulated clients use the handheld's actual peer address.
++    const bool local = params.has_value() && params.value().get_or("loopback", false);
++    const auto peer  = local ? IPP(str2ip("127.0.0.1"), static_cast<uint16>(1024 + testChar->charId() % 60000))
++                             : IPP(testChar->charId(), 12345);
++    testChar->setIpp(peer);
+     uint8      key3[20]{};
+     const auto rset = db::preparedStmt("INSERT INTO accounts_sessions(accid,charid,session_key,server_addr,server_port,client_addr,version_mismatch) "
+                                        "VALUES(?,?,?,?,?,?,?)",
+@@ -629,7 +633,7 @@ auto CLuaSimulation::spawnPlayer(sol::optional<sol::table> params) -> CLuaClient
+                                        key3,
+                                        0,
+                                        0,
+-                                       testChar->charId(),
++                                       peer.getIP(),
+                                        0);
+     if (!rset)
+     {
+@@ -638,6 +642,7 @@ auto CLuaSimulation::spawnPlayer(sol::optional<sol::table> params) -> CLuaClient
+     }
+
+     auto* session             = engine_->networking().sessions().createSession(testChar->ipp());
++    session->accountID        = testChar->accountId(); // Assigned by map networking on a normal login.
+     session->client_packet_id = 0;
+     session->server_packet_id = 0;
+     testChar->setSession(session);

@@ -68,7 +68,9 @@ function DismissHandheldMate(_, slot)
     spawned=select(2, next(present))
 end
 
-local player = { vars = {} }
+local player = { vars = {}, data = {} }
+function player:getData() return self.data end
+function player:getName() return 'Owner' end
 function GetPlayerByID(id) if id == 9 then return player end end
 function player:setLocalVar(k,v) self.vars[k]=v end
 function player:getLocalVar(k) return self.vars[k] or 0 end
@@ -278,4 +280,54 @@ run('call','3');has('away');run('job','3','WAR');has('away');run('release','3','
 local routed=false
 xi.handheldSquad.ventureCommand=function(p,op,slot,task) routed=p==player and op=='start' and slot=='3' and task=='patrol' end
 run('venture','start','3','patrol');assert(routed)
-print('handheld squad command, job/role, XP, zoning, and cold-login fixtures passed')
+
+-- The touch menu consumes typed arguments. No synthetic chat or message
+-- scraping is involved. A second list is harmless; an older mutation is not.
+mates, recall, present = {}, 0, {}
+map.level, map.jobUnlocks = 9, false
+local ventures = {}
+function HandheldVentures(owner) assert(owner == 9); return ventures end
+xi.handheldSquad.ventureAway = function(_, slot) return ventures[slot] ~= nil end
+local menu = xi.handheldSquad.menuRequest
+local first = menu(player, 'list', {}).roster
+assert(first.character.name == 'Owner' and first.character.id == 9 and first.maxStartLevel == 9)
+assert(#first.slots == 0 and #first.jobs == 6 and menu(player, 'list', {}).roster.revision == first.revision)
+local bad = {
+    { name='Mary Jane', job='WHM' }, { name='Ab', job='WHM' }, { name='Jane', job='SCH' },
+    { name='Jane', job='WAR', level=10 }, { name='Jane', job='WAR', level=1.5 },
+    { name='Jane', job='WAR', level='1' }, { name=true, job='THF' },
+}
+for _, args in ipairs(bad) do
+    args.revision = first.revision
+    assert(not menu(player, 'new', args).ok and not next(mates))
+end
+local save = { revision=first.revision, name='Mira', job='whm' }
+local created = menu(player, 'new', save)
+assert(created.ok and created.roster.slots[1].level == 1 and created.roster.slots[1].mainJob == 'WHM')
+assert(not menu(player, 'new', save).ok and not mates[2])
+local tap = { revision=created.roster.revision, slot=1 }
+map.trustBlocked = true
+assert(not menu(player, 'call', tap).ok and not present[1])
+map.trustBlocked = false
+local called = menu(player, 'call', tap)
+assert(called.ok and called.roster.slots[1].state == 'active' and not menu(player, 'call', tap).ok)
+run('dismiss', '1')
+run('call', '1')
+assert(not menu(player, 'dismiss', {revision=called.roster.revision, slot=1}).ok and present[1])
+present[1].released = true
+assert(menu(player, 'list', {}).roster.slots[1].state == 'leaving')
+present = {}
+local pending = menu(player, 'list', {}).roster
+assert(pending.slots[1].state == 'pending')
+local dismissed = menu(player, 'dismiss', { revision=pending.revision, slot=1 })
+assert(dismissed.ok and dismissed.roster.slots[1].state == 'ready' and recall == 0)
+ventures[1] = { task='forage', seconds=0 }
+local awayRoster = menu(player, 'list', {}).roster
+assert(awayRoster.slots[1].state == 'away' and not menu(player, 'call', { revision=awayRoster.revision, slot=1 }).ok)
+ventures = {}
+local old = menu(player, 'list', {}).roster
+run('release', '1', 'Mira')
+run('new', 'Mira', 'WHM')
+assert(not menu(player, 'call', { revision=old.revision, slot=1 }).ok and not present[1])
+assert(not menu(player, 'release', { revision=menu(player, 'list', {}).roster.revision, slot=1 }).ok and mates[1])
+print('handheld squad command, typed menu, job/role, XP, zoning, and cold-login fixtures passed')

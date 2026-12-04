@@ -11,6 +11,25 @@ public final class RuntimeService extends Service {
     private PowerManager.WakeLock wake;
     private static LoginRequest pendingLogin;
     private static String pendingToken;
+    private static volatile SquadMenuClient squadSession;
+
+    static SquadMenuClient squadMenu(Context context) {
+        SquadMenuClient current = squadSession;
+        return current != null && ServerRuntime.get(context).ready() && current.supported() ? current : null;
+    }
+    private void startSquadSession(LoginRequest login) {
+        String account = login.localAccount();
+        if (account == null) return;
+        ServerRuntime server = ServerRuntime.get(this);
+        try {
+            org.json.JSONObject build = server.deployment().optJSONObject("build");
+            if (build != null && build.optInt("solo_world") >= 4) {
+                SquadMenuClient session = new SquadMenuClient(new java.io.File(server.run, "squad-ui"), account);
+                session.begin();
+                squadSession = session;
+            }
+        } catch (Exception ignored) { /* External and older deployments can still play. */ }
+    }
     static synchronized String queueLogin(LoginRequest request){
         clearLogin();pendingLogin=request;pendingToken=java.util.UUID.randomUUID().toString();final String ticket=pendingToken;
         new Handler(Looper.getMainLooper()).postDelayed(()->{synchronized(RuntimeService.class){if(ticket.equals(pendingToken))clearLogin();}},30000);
@@ -65,10 +84,12 @@ public final class RuntimeService extends Service {
                         },30*60*1000L);
                     }
                 }
+                if (login != null && (!play || managed)) startSquadSession(login);
                 rt.run(renderer,sound,action,login,displayProfile,startupTrace);
             }
             catch(Exception e){rt.operationFailed=true;rt.status=cancelled||Thread.currentThread().isInterrupted()?(play?"Play cancelled. The managed server can be stopped from Server.":"Runtime cancelled."):String.valueOf(e.getMessage());if("launch".equals(action))rt.launchError=rt.status;WorkService.append(this,"Runtime: "+e.getClass().getSimpleName()+": "+rt.status);}
-            finally{OperationProgress.client.finish(this,cancelled||Thread.currentThread().isInterrupted()?"Cancelled":!rt.launchError.isEmpty()||rt.operationFailed?"Needs attention":"Completed",rt.status);rt.releasePlay();if(login!=null)login.close();Thread.interrupted();new Handler(Looper.getMainLooper()).post(()->{if(wake!=null&&wake.isHeld())wake.release();worker=null;WorkService.generation++;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});}
+            finally{SquadMenuClient squad=squadSession;squadSession=null;if(squad!=null)squad.close();
+                OperationProgress.client.finish(this,cancelled||Thread.currentThread().isInterrupted()?"Cancelled":!rt.launchError.isEmpty()||rt.operationFailed?"Needs attention":"Completed",rt.status);rt.releasePlay();if(login!=null)login.close();Thread.interrupted();new Handler(Looper.getMainLooper()).post(()->{if(wake!=null&&wake.isHeld())wake.release();worker=null;WorkService.generation++;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});}
         },"lsb-windows");worker.start();return START_NOT_STICKY;
     }
     @Override public void onDestroy(){

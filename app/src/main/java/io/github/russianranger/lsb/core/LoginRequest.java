@@ -17,6 +17,11 @@ public final class LoginRequest implements AutoCloseable {
         if(value==null||value.isEmpty()||value.length()>128)throw new IllegalArgumentException("Enter account and password (1–128 characters each)");
         for(int i=0;i<value.length();i++)if(value.charAt(i)<32||value.charAt(i)>126)throw new IllegalArgumentException("This loader login supports ASCII account/password characters without line breaks");
     }
+    /** Identify the local account selected at launch, independently of Remember login. */
+    public synchronized String localAccount() {
+        if (closed || !("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host))) return null;
+        return new String(user);
+    }
     public synchronized void send(OutputStream out)throws IOException {
         if(closed)throw new IOException("Login details expired; enter them again");
         try{

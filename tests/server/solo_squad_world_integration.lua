@@ -21,6 +21,79 @@ describe('Handheld native integration', function()
         end
     end
 
+    it('recruits, calls and dismisses from the typed menu using the actual roster and Trust', function()
+        local client = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 10, job = xi.job.WAR })
+        local p = GetPlayerByID(client:getID())
+        local menu = xi.handheldSquad.menuRequest
+        local first = menu(p, 'list', {})
+        assert(first.ok and first.roster.character.id == p:getID() and first.roster.character.name == p:getName())
+        assert(first.roster.maxStartLevel == 10 and #first.roster.slots == 0)
+        local eligible = {}
+        for _, job in ipairs(first.roster.jobs) do eligible[job] = true end
+        assert(eligible.WHM and not eligible.GEO, 'invalid recruitment options for the character')
+
+        local invalid = menu(p, 'new', { revision = first.roster.revision, name = 'Mira', job = 'WHM', level = 11 })
+        assert(not invalid.ok and #invalid.message > 0 and not HandheldSquadRoster(p:getID())[1], 'menu bypassed the starting level limit')
+        local empty = menu(p, 'list', {}).roster
+        local saved = menu(p, 'new', { revision = empty.revision, name = 'Mira', job = 'WHM', level = 10 })
+        assert(saved.ok, saved.message)
+        local row = saved.roster.slots[1]
+        assert(row.slot == 1 and row.name == 'Mira' and row.mainJob == 'WHM' and row.role == 'auto')
+        assert(row.level == 10 and row.xp == 0 and row.needed > 0 and row.state == 'ready')
+        assert(HandheldSquadRoster(p:getID())[1].jobs[xi.job.WHM].level == row.level)
+        local repeated = menu(p, 'new', { revision = empty.revision, name = 'Erin', job = 'WHM', level = 10 })
+        assert(not repeated.ok and not HandheldSquadRoster(p:getID())[2], 'old recruitment form wrote a second row')
+
+        local beforeCall = menu(p, 'list', {}).roster
+        local joined = menu(p, 'call', { revision = beforeCall.revision, slot = row.slot })
+        assert(joined.ok, joined.message)
+        assert(joined.roster.slots[1].state == 'active' and active(p, 1):getPacketName() == 'Mira')
+        local stale = menu(p, 'dismiss', { revision = beforeCall.revision, slot = row.slot })
+        assert(not stale.ok and active(p, 1), 'a stale dismissal removed the newly called mate')
+        local beforeDismiss = menu(p, 'list', {}).roster
+        local left = menu(p, 'dismiss', { revision = beforeDismiss.revision, slot = row.slot })
+        assert(left.ok, left.message)
+        xi.test.world:skipTime(3)
+        assert(not active(p, 1) and p:getCharVar('[HHSquad]Recall') == 0)
+        assert(menu(p, 'list', {}).roster.slots[1].state == 'ready')
+
+        command(client, 'venture start 1 forage')
+        local away = menu(p, 'list', {}).roster
+        assert(away.slots[1].state == 'away' and HandheldVentures(p:getID())[1].task == 'forage')
+        local denied = menu(p, 'call', { revision = away.revision, slot = 1 })
+        assert(not denied.ok and not active(p, 1), 'menu called a mate who is away on a venture')
+    end)
+
+    it('rejects menu actions from another character or an earlier occupant of the same slot', function()
+        local owner = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 10 })
+        local other = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 10 })
+        local p, stranger = GetPlayerByID(owner:getID()), GetPlayerByID(other:getID())
+        command(owner, 'squad new Mira WHM')
+        command(other, 'squad new Mira WHM')
+        local menu = xi.handheldSquad.menuRequest
+        local original = menu(p, 'list', {}).roster
+        local foreign = menu(stranger, 'call', { revision = original.revision, slot = 1 })
+        assert(not foreign.ok and not active(stranger, 1), 'another character could reuse the roster revision')
+
+        -- Replace the mate through normal player commands. The new occupant has identical visible attributes.
+        command(owner, 'squad release 1 Mira')
+        assert(not HandheldSquadRoster(p:getID())[1])
+        command(owner, 'squad new Mira WHM')
+        assert(HandheldSquadRoster(p:getID())[1].name == 'Mira')
+        local replaced = menu(p, 'call', { revision = original.revision, slot = 1 })
+        assert(not replaced.ok and not active(p, 1), 'an old request targeted a replacement mate')
+        local current = menu(p, 'list', {}).roster
+        local accepted = menu(p, 'call', { revision = current.revision, slot = 1 })
+        assert(accepted.ok and active(p, 1) and not active(stranger, 1), 'fresh request did not call the replacement')
+
+        command(owner, 'squad dismiss 1')
+        xi.test.world:skipTime(3)
+        command(owner, 'squad call 1')
+        assert(active(p, 1))
+        local staleDismiss = menu(p, 'dismiss', { revision = accepted.roster.revision, slot = 1 })
+        assert(not staleDismiss.ok and active(p, 1), 'an old dismissal removed a newly summoned instance')
+    end)
+
     it('persists a WHM, fights, zones, releases with the normal menu, and recalls', function()
         local owner = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 12, job = xi.job.WAR })
         local id = owner:getID()
