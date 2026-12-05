@@ -86,7 +86,7 @@ public final class RuntimeActivity extends Activity {
                     squadDialog.show(); break;
                 case "Keyboard": keyboard(); break;
                 case "Send Esc": tapKey(0xff1b); break;
-                case "Controller mapping": startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Controller")); break;
+                case "Controller mapping": startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Settings").putExtra("settings_group","controller").putExtra("from_game",true)); break;
                 case "Exit fullscreen": case "Enter fullscreen": Fullscreen.set(this,!Fullscreen.enabled(this));applyFullscreen();break;
                 case "Client status": new AlertDialog.Builder(this).setTitle("Client status").setMessage(statusText()).setPositiveButton("Close",null).show(); break;
                 case "Stop client": startForegroundService(new android.content.Intent(this,RuntimeService.class).setAction("stop"));finish(); break;

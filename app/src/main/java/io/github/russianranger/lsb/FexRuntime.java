@@ -65,7 +65,7 @@ final class FexRuntime {
         throw new IOException("Too many FEX download redirects");
     }
     File prefix(File source,String generation,SafeZip.Progress progress)throws Exception {
-        if(!installed())throw new IOException("Install FEX on the Runtime tab first");
+        if(!installed())throw new IOException("Install the FEX runtime from Tools first");
         if(!generation.matches("probe|[0-9a-f-]{36}"))throw new IOException("Invalid FEX prefix identity");
         File destination=new File(home,"prefixes/"+hash+"/"+generation),marker=new File(destination,"lsb-runtime-engine.json");
         String identity=new JSONObject().put("engine","fex").put("runtime",hash).toString();

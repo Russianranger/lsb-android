@@ -30,7 +30,8 @@ final class ServerRuntime {
         final long epoch;final boolean running;final String text,latest;
         LogSnapshot(long epoch,boolean running,String text,String latest){this.epoch=epoch;this.running=running;this.text=text;this.latest=latest;}
     }
-    volatile String status="Import your existing server and SQL backup to begin.";
+    static final String IDLE_STATUS="Server stopped.";
+    volatile String status=IDLE_STATUS;
     private static final String BASE="https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04.1-base-arm64.tar.gz";
     private static final String BASE_SHA="5a1906794ced63a71a8119c3f211ef5f0bbe0a243001b4bbd41fdf80c5b219fd";
     private ServerRuntime(Context c){this(c,ProcessBuilder::start);}

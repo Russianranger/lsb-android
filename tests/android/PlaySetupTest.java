@@ -73,10 +73,12 @@ public class PlaySetupTest {
         org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();
         try{
             View content=(View)field(c.get(),"content");assertNotNull(text(content,"Quick login"));
+            assertNull(text(content,"offline-password"));
+            capture(content,400,"play-quick-login-narrow.png");
+            text(content,"Change").performClick();
             assertTrue(((CheckBox)text(content,"Remember account and password for quick login")).isChecked());
             EditText password=(EditText)text(content,"offline-password");assertNotNull(password);assertFalse(password.isSaveEnabled());
             assertTrue(password.getTransformationMethod() instanceof android.text.method.PasswordTransformationMethod);
-            capture(content,400,"play-quick-login-narrow.png");
             text(content,"Forget saved login").performClick();
             assertFalse(SavedLogin.matches(context,"127.0.0.1"));assertNull(text((View)field(c.get(),"content"),"offline-password"));
         }finally{c.pause().stop().destroy();}
@@ -85,12 +87,32 @@ public class PlaySetupTest {
         readyClient();context.getSharedPreferences("setup",0).edit().putString("mode","external").commit();SavedLogin.save(context,"127.0.0.1","offline-account","offline-password");
         org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();
         try{
-            View content=(View)field(c.get(),"content");EditText address=(EditText)text(content,"127.0.0.1");
-            address.setText("");address.setText("other.example");
-            assertNull(text(content,"offline-password"));assertNull(text(content,"offline-account"));assertNotNull(text(content,"Play"));
-            assertFalse(((CheckBox)text(content,"Remember account and password for quick login")).isChecked());
+            View play=(View)field(c.get(),"content");
+            text(play,"Connection and login settings").performClick();
+            View settings=(View)field(c.get(),"content");
+            EditText address=settings.findViewWithTag("host");
+            assertNotNull(address);address.setText("other.example");text(settings,"Save connection").performClick();
+            text(c.get().getWindow().getDecorView(),"Play").performClick();
+            play=(View)field(c.get(),"content");
+            assertNull(text(play,"offline-password"));assertNull(text(play,"offline-account"));assertNull(text(play,"Quick login"));
+            assertFalse(((CheckBox)text(play,"Remember account and password for quick login")).isChecked());
             assertTrue(SavedLogin.matches(context,"127.0.0.1"));
-            address.setText("127.0.0.1");assertNotNull(text(content,"offline-password"));assertNotNull(text(content,"Quick login"));
+        }finally{c.pause().stop().destroy();}
+    }
+    @Test public void quickLoginQueuesOriginalHostBoundAccountAndManagedPlayWithoutShowingPassword()throws Exception{
+        readyClient();readyServer();SetupGuide.restored(context);SavedLogin.save(context,"127.0.0.1","offline-account","offline-password");
+        org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();
+        try{
+            View content=(View)field(c.get(),"content");
+            assertNull(text(content,"offline-password"));text(content,"Quick login").performClick();
+            Intent intent=Shadows.shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();assertNotNull(intent);
+            assertEquals("launch",intent.getStringExtra("operation"));assertTrue(intent.getBooleanExtra("managed_server",false));assertTrue(intent.getBooleanExtra("play_flow",false));
+            assertFalse(intent.getExtras().toString().contains("offline-password"));
+            Method take=RuntimeService.class.getDeclaredMethod("takeLogin",String.class);take.setAccessible(true);
+            LoginRequest login=(LoginRequest)take.invoke(null,intent.getStringExtra("login_ticket"));
+            assertNotNull(login);assertEquals("127.0.0.1",login.host);
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();login.send(bytes);
+            assertEquals("LSBLOGIN1\n127.0.0.1\noffline-account\noffline-password\n",bytes.toString("US-ASCII"));
         }finally{c.pause().stop().destroy();}
     }
     private void readyServer()throws Exception{
