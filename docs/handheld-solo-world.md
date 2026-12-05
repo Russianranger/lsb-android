@@ -4,11 +4,17 @@ The optional solo build runs inside the managed LandSandBoat server. One FFXI cl
 
 ## Update an existing world
 
-1. Install the signed 0.8.3 APK over the standard LSB Android app. Finish the current session and stop the client and managed server. Installing the APK alone leaves the active server selected.
-2. Open the **Build** tab. If the selected source already shows LandSandBoat commit `6d5a5137024e21602e37032f6e55a682971329be`, reuse it. Otherwise choose **Fetch supported solo source**. Fetching source and missing build dependencies requires connectivity during preparation.
-3. In step 2, check **Build with handheld solo features** and tap **Build fetched source with jemalloc**. If you already play on 0.8.2, this one-time rebuild adds the Squadmates menu connection to your map server. Wait for the completed build to show **Handheld solo features included**.
-4. In step 3, choose **Keep current player data · copy and update**, then **Prepare database and stage this build**. Check the character count, database, and expected client in step 4. Check and deploy that staged pair, then start the managed server.
-5. Sign in with your existing character. If you return to the previous deployment, its database contains the progress made before this switch. Each deployment keeps its own database.
+### From a working 0.8.3 solo world
+
+Finish your session and stop the client and managed server. Install the signed **LSB-Android-0.8.4.apk** over your existing app, then open **Play → Quick login** as usual. The launcher uses your existing deployment, characters and squadmates. You can skip all five Build steps. [Download the signed APK](https://github.com/Russianranger/lsb-android/releases/download/v0.8.4/LSB-Android-0.8.4.apk)
+
+### Add the Squadmates menu to an older deployment
+
+1. Finish your session, stop the client and managed server, and install the signed 0.8.4 APK over the standard LSB Android app.
+2. Open **Build**. In step 1, reuse LandSandBoat commit `6d5a5137024e21602e37032f6e55a682971329be` if it is already selected. Otherwise choose **Fetch supported solo source**. Fetching source and missing build dependencies requires connectivity during preparation.
+3. In step 2, tap **Change build defaults** and enable **Build with handheld solo features**. Return to step 2 and tap **Build fetched source with jemalloc**. This one-time rebuild adds the Squadmates menu connection to an older map server, including the 0.8.2 solo server. Wait for **Handheld solo features included**.
+4. In step 3, choose **Keep current player data · copy and update**, then **Prepare database and stage this build**. Review the character count, database and expected client in step 4, then tap **Check staged build and database**.
+5. In step 5, tap **Deploy checked build and database**, confirm the staged pair, then start the managed server and sign in with your existing character. Each deployment keeps its own database. Returning to the previous deployment restores the progress recorded there.
 
 ## Use the Squadmates menu
 
