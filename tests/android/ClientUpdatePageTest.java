@@ -123,11 +123,24 @@ public class ClientUpdatePageTest {
         Method draw=MainActivity.class.getDeclaredMethod(method);draw.setAccessible(true);draw.invoke(activity);
         content.addView(tiles);activity.setContentView(content);layout(tiles,920);return tiles;
     }
+    private View updaterSettings() {
+        LauncherSettings.State selection = new LauncherSettings.State();
+        selection.open("client-updates", "updater-engine");
+        LauncherSettings settings = new LauncherSettings(activity, selection);
+        activity.setContentView(settings);
+        layout(settings, 920);
+        return settings;
+    }
     private FantasyTiles preparationCard(String method,String selected)throws Exception {
         LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);
         FantasyTiles tiles=new FantasyTiles(activity,selected,value->{});set(activity,"content",content);set(activity,"tiles",tiles);
         Method draw=MainActivity.class.getDeclaredMethod(method,ClientStore.class);draw.setAccessible(true);draw.invoke(activity,imported);
         content.addView(tiles);activity.setContentView(content);layout(tiles,920);return tiles;
+    }
+    private View updateSettings() {
+        LinearLayout panel=new LinearLayout(activity);
+        ClientSettingsEditors.client(activity).editor.accept(panel);
+        return panel;
     }
     private static void layout(View view,int width) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -183,23 +196,45 @@ public class ClientUpdatePageTest {
 
     @Test public void missingPreparedClientDisablesUpdateAndBackupBrowserRemainsDiscoverable()throws Exception {
         View update=card("clientUpdateCard","Client update · PlayOnline");
+        assertNull(text(update,"Updater runtime acceleration"));assertNotNull(text(update,"Updater settings"));
         assertFalse(button(update,"Prepare update and open PlayOnline").isEnabled());assertFalse(button(update,"Verify completed update").isEnabled());assertFalse(button(update,"Activate verified update").isEnabled());
-        View backup=card("clientPage","Backup and recovery");button(backup,"Manage backups and storage").performClick();
+        View backup=preparationCard("backupActionsCard","Backup and recovery");button(backup,"Manage backups and storage").performClick();
         Intent launch=Shadows.shadowOf(activity).getNextStartedActivity();assertNotNull(launch);assertEquals(BackupBrowserActivity.class.getName(),launch.getComponent().getClassName());assertUnchanged();
     }
     @Test public void updaterAccelerationIsSeparateFromGameplayAndPreservesChoice()throws Exception {
-        View update=card("clientUpdateCard","Client update · PlayOnline");
-        CheckBox acceleration=(CheckBox)text(update,"Updater runtime acceleration");
+        View update=updaterSettings();
+        Switch acceleration=(Switch)text(update,"Updater runtime acceleration");
         assertNotNull(acceleration);assertTrue(acceleration.isChecked());assertUnchanged();
         acceleration.performClick();
         assertFalse(context.getSharedPreferences("runtime",0).getBoolean("updater_syscall_filter",true));
         assertTrue(context.getSharedPreferences("runtime",0).getBoolean("proot_acceleration",false));
         Map<String,Object> expected=new HashMap<>(runtimeSettings);expected.put("updater_syscall_filter",false);
         assertEquals(expected,context.getSharedPreferences("runtime",0).getAll());
-        update=card("clientUpdateCard","Client update · PlayOnline");
-        assertFalse(((CheckBox)text(update,"Updater runtime acceleration")).isChecked());
-        runtime.starting=true;update=card("clientUpdateCard","Client update · PlayOnline");
+        update=updaterSettings();
+        assertFalse(((Switch)text(update,"Updater runtime acceleration")).isChecked());
+        runtime.starting=true;update=updaterSettings();
         assertFalse(text(update,"Updater runtime acceleration").isEnabled());runtime.starting=false;
+    }
+    @Test public void updaterEngineAndImportPreservationUseIndependentStores()throws Exception {
+        SharedPreferences preparation=context.getSharedPreferences("preparation",0);
+        preparation.edit().remove("preserve_on_import").commit();
+        try {
+            View settings=updaterSettings();
+            Spinner engine=settings.findViewWithTag("updater-engine");
+            assertEquals(0,engine.getSelectedItemPosition());
+            engine.setSelection(1);
+            layout(settings,920);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals("box64",context.getSharedPreferences("runtime",0).getString("updater_engine",""));
+            assertTrue(context.getSharedPreferences("runtime",0).getBoolean("fex",false));
+            engine.setSelection(0);
+            layout(settings,920);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertFalse(context.getSharedPreferences("runtime",0).contains("updater_engine"));
+            Switch preserve=settings.findViewWithTag("preserve-import");
+            assertTrue(preserve.isChecked());preserve.performClick();
+            assertFalse(preparation.getBoolean("preserve_on_import",true));
+            assertFalse(((Switch)updaterSettings().findViewWithTag("preserve-import")).isChecked());
+            assertUnchanged();
+        } finally {preparation.edit().remove("preserve_on_import").commit();}
     }
     @Test public void startRequiresExplicitCopyConfirmationAndDispatchesUpdaterWithoutChangingSettings()throws Exception {
         activeClient();View update=card("clientUpdateCard","Client update · PlayOnline");
@@ -210,23 +245,23 @@ public class ClientUpdatePageTest {
         dialog=confirmation(update,"Prepare update and open PlayOnline","ROM/0/0.dat");respond(dialog,AlertDialog.BUTTON_POSITIVE);assertRuntimeAction("update-client");
     }
     @Test public void updaterHardwareGraphicsPreservesIndependentChoiceAndLocksWhileBusy()throws Exception {
-        View update=card("clientUpdateCard","Client update · PlayOnline");
-        CheckBox graphics=(CheckBox)text(update,"Hardware PlayOnline graphics");
+        View update=updaterSettings();
+        Switch graphics=(Switch)text(update,"Hardware PlayOnline graphics");
         assertNotNull(graphics);assertTrue(graphics.isChecked());assertTrue(graphics.isEnabled());assertUnchanged();
         graphics.performClick();
         Map<String,Object> expected=new HashMap<>(runtimeSettings);expected.put("updater_hardware_graphics",false);
         assertEquals(expected,context.getSharedPreferences("runtime",0).getAll());
-        update=card("clientUpdateCard","Client update · PlayOnline");
-        assertFalse(((CheckBox)text(update,"Hardware PlayOnline graphics")).isChecked());
-        assertTrue(((CheckBox)text(update,"Updater runtime acceleration")).isChecked());
-        runtime.starting=true;update=card("clientUpdateCard","Client update · PlayOnline");
+        update=updaterSettings();
+        assertFalse(((Switch)text(update,"Hardware PlayOnline graphics")).isChecked());
+        assertTrue(((Switch)text(update,"Updater runtime acceleration")).isChecked());
+        runtime.starting=true;update=updaterSettings();
         assertFalse(text(update,"Hardware PlayOnline graphics").isEnabled());runtime.starting=false;
-        WorkService.busy=true;update=card("clientUpdateCard","Client update · PlayOnline");
+        WorkService.busy=true;update=updaterSettings();
         assertFalse(text(update,"Hardware PlayOnline graphics").isEnabled());WorkService.busy=false;
-        set(server,"active",true);update=card("clientUpdateCard","Client update · PlayOnline");
+        set(server,"active",true);update=updaterSettings();
         assertFalse(text(update,"Hardware PlayOnline graphics").isEnabled());set(server,"active",false);
-        update=card("clientUpdateCard","Client update · PlayOnline");
-        graphics=(CheckBox)text(update,"Hardware PlayOnline graphics");
+        update=updaterSettings();
+        graphics=(Switch)text(update,"Hardware PlayOnline graphics");
         assertFalse(graphics.isChecked());assertTrue(graphics.isEnabled());
         assertEquals(expected,context.getSharedPreferences("runtime",0).getAll());
         assertEquals(serverSettings,context.getSharedPreferences("server",0).getAll());
@@ -236,7 +271,7 @@ public class ClientUpdatePageTest {
         View initialization=preparationCard("initializationCard","Prepare PlayOnline and FFXI");
         assertFalse(button(initialization,"Retry client initialization").isEnabled());assertNull(text(initialization,"Select prerequisite installer (.exe)"));assertNull(text(initialization,"Run prerequisite and retry checks"));
         assertFalse(button(initialization,"Discard staged preparation").isEnabled());assertTrue(contains(initialization,"Continue it from Client update · PlayOnline"));
-        View diagnostics=preparationCard("loginCard","Capture & diagnostics");
+        View diagnostics=card("launcherRepairsCard","Launcher repairs");
         assertFalse(button(diagnostics,"Select launcher prerequisite (.exe)").isEnabled());assertFalse(button(diagnostics,"Repair launcher prerequisites").isEnabled());
         View update=card("clientUpdateCard","Client update · PlayOnline");
         assertTrue(button(update,"Open or resume PlayOnline update").isEnabled());assertTrue(button(update,"Verify completed update").isEnabled());assertFalse(button(update,"Activate verified update").isEnabled());

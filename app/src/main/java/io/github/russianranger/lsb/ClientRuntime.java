@@ -324,7 +324,7 @@ final class ClientRuntime {
     static String updaterEngine(String preference,boolean gameplayFex,boolean installed)throws IOException {
         if(preference==null)return gameplayFex&&installed?"fex":"box64";
         if(!preference.equals("box64")&&!preference.equals("fex"))throw new IOException("Choose a supported PlayOnline runtime");
-        if(preference.equals("fex")&&!installed)throw new IOException("Install FEX on the Runtime tab before selecting it for PlayOnline");
+        if(preference.equals("fex")&&!installed)throw new IOException("Install the FEX runtime from Tools before using it for PlayOnline");
         return preference;
     }
     void run(String renderer,boolean sound,String action,LoginRequest login,String displayProfile,boolean startupTrace)throws Exception {
@@ -359,7 +359,7 @@ final class ClientRuntime {
             if(!Arrays.asList("turnip26","turnip24","software").contains(renderer))throw new IOException("Unsupported renderer");
             reapOrphans();
             new PreparedLoaderUpdate(prepared()).recover(text->status=text);
-            if(useFex){selectedFex=fex();if(!selectedFex.installed())throw new IOException("Install FEX on the Runtime tab first");}
+            if(useFex){selectedFex=fex();if(!selectedFex.installed())throw new IOException("Install the FEX runtime from Tools first");}
             TarExtractor.remove(run);TarExtractor.remove(tmp);run.mkdirs();tmp.mkdirs();prefix.mkdirs();assets();
             nativePerformance.flush(2000);retainSessionHistory();
             synchronized(performance){synchronized(nativePerformance){

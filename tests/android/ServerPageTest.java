@@ -28,6 +28,11 @@ public class ServerPageTest {
         if(v instanceof TextView&&((TextView)v).getText().toString().startsWith(prefix))return (TextView)v;
         if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){TextView found=text(((ViewGroup)v).getChildAt(i),prefix);if(found!=null)return found;}return null;
     }
+    private static Button action(View view,String name){
+        if(view instanceof Button&&name.contentEquals(((Button)view).getText()))return (Button)view;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){Button child=action(((ViewGroup)view).getChildAt(i),name);if(child!=null)return child;}
+        return null;
+    }
     private static EditText field(View v,String description){
         if(v instanceof EditText&&description.contentEquals(v.getContentDescription()))return (EditText)v;
         if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){EditText found=field(((ViewGroup)v).getChildAt(i),description);if(found!=null)return found;}return null;
@@ -41,12 +46,19 @@ public class ServerPageTest {
         if(description.equals(view.getContentDescription()))return view;
         if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++){View found=described(((ViewGroup)view).getChildAt(i),description);if(found!=null)return found;}return null;
     }
+    private static View content(MainActivity a)throws Exception{return (View)member(a,"content");}
+    private static View selectStep(MainActivity a,int step)throws Exception {
+        java.util.ArrayList<View> matches=new java.util.ArrayList<>();
+        content(a).findViewsWithText(matches,"Step "+step+",",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals("one step selector",1,matches.size());assertTrue(matches.get(0).isEnabled());matches.get(0).performClick();
+        assertEquals(step,member(a,"buildStep"));return content(a);
+    }
     private static JSONObject source(String snapshot,String commit)throws Exception{return new JSONObject().put("snapshot_id",snapshot).put("repository","Russianranger/LSB-server").put("ref","test").put("commit",commit).put("origin","Russianranger/LSB-server @ "+commit).put("expected_client","30260904_1");}
     private static void writeSource(Context context,JSONObject identity)throws Exception{
         File directory=new File(MainActivity.storage(context),"server/current");FilesEx.text(new File(directory,"source-report.txt"),"Source: "+identity.optString("origin")+"\nExpected client: 30260904_1\n");
         FilesEx.text(new File(directory,"source-identity.json"),identity.toString());
     }
-    @Test public void advancedServerAccelerationDefaultsOnPreservesChoiceAndLocksDuringWork()throws Exception{
+    @Test public void centralServerAccelerationDefaultsOnPreservesChoiceAndLocksDuringWork()throws Exception{
         Context ctx=RuntimeEnvironment.getApplication();Field singleton=ServerRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
         ServerRuntime sr=ServerRuntime.get(ctx);FilesEx.delete(sr.home);SharedPreferences server=ctx.getSharedPreferences("server",0),client=ctx.getSharedPreferences("runtime",0);
         server.edit().clear().commit();client.edit().putBoolean("proot_acceleration",true).commit();Map<String,?> before=client.getAll();
@@ -54,12 +66,12 @@ public class ServerPageTest {
         try{
             for(int state=0;state<4;state++){
                 setMember(sr,"active",state==2);WorkService.busy=state==3;
-                org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Advanced")).setup();
+                org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Server")).setup();
                 try{
-                    FantasyTiles tiles=(FantasyTiles)member(controller.get(),"tiles");text(tiles,"◇  Server runtime settings").performClick();
-                    CheckBox acceleration=(CheckBox)text(tiles,"Server runtime acceleration");assertNotNull(acceleration);
-                    assertEquals(state==0,acceleration.isChecked());assertEquals(state<2,acceleration.isEnabled());assertNotNull(text(tiles,"Last server start: acceleration confirmed"));
-                    if(state==0){assertFalse(server.contains("proot_acceleration"));acceleration.performClick();assertFalse(server.getBoolean("proot_acceleration",true));capture(tiles,400,"server-runtime-settings-narrow.png");}
+                    MainActivity a=controller.get();text(content(a),"Server settings").performClick();
+                    View settings=content(a);Switch acceleration=settings.findViewWithTag("proot_acceleration");assertNotNull(acceleration);
+                    assertEquals(state==0,acceleration.isChecked());assertEquals(state<2,acceleration.isEnabled());assertNotNull(text(settings,"Last server start · Acceleration confirmed"));
+                    if(state==0){assertFalse(server.contains("proot_acceleration"));acceleration.performClick();assertFalse(server.getBoolean("proot_acceleration",true));capture(settings,400,"server-runtime-settings-narrow.png");}
                     assertEquals(before,client.getAll());
                 }finally{controller.pause().stop().destroy();Shadows.shadowOf(Looper.getMainLooper()).idle();}
             }
@@ -88,9 +100,14 @@ public class ServerPageTest {
             controller.pause();assertEquals("",password.getText().toString());assertEquals("",confirm.getText().toString());controller.resume();
             text(tiles,"◇  Database backup & restore").performClick();assertNull(text(tiles,"Restore imported database"));assertNotNull(text(tiles,"Restore previous server + database"));
             text(tiles,"◇  Database checkpoints").performClick();assertTrue(text(tiles,"Save database checkpoint").isEnabled());assertFalse(text(tiles,"Restore selected database checkpoint").isEnabled());
-            Spinner retention=(Spinner)described(tiles,"Database checkpoint retention");assertEquals(4,retention.getCount());assertEquals(2,retention.getSelectedItemPosition());
+            assertNull(described(tiles,"Database checkpoint retention"));assertNotNull(text(tiles,"Keep the newest 5 checkpoints"));
+            text(tiles,"Change checkpoint retention").performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Spinner retention=content(controller.get()).findViewWithTag("checkpoint_keep");assertEquals(4,retention.getCount());assertEquals(2,retention.getSelectedItemPosition());
+            retention.setSelection(1);Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(3,ctx.getSharedPreferences("server",0).getInt("checkpoint_keep",5));controller.get().onBackPressed();Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("Server",member(controller.get(),"tab"));tiles=(FantasyTiles)member(controller.get(),"tiles");
+            assertNotNull(text(tiles,"Keep the newest 3 checkpoints"));
             capture(tiles,920,"database-checkpoints-wide.png");capture(tiles,400,"database-checkpoints-narrow.png");
-            text(tiles,"◇  Database backup & restore").performClick();text(tiles,"Prepare a replacement database on Build").performClick();assertEquals("Build",member(controller.get(),"tab"));assertNotNull(text((View)member(controller.get(),"content"),"Build workspace"));
+            text(tiles,"◇  Database backup & restore").performClick();text(tiles,"Prepare a replacement database on Build").performClick();assertEquals("Build",member(controller.get(),"tab"));assertEquals(3,member(controller.get(),"buildStep"));
             assertEquals(before,prefs.getAll());
         }finally{controller.pause().stop().destroy();FilesEx.delete(sr.home);prefs.edit().clear().commit();ctx.getSharedPreferences("server",0).edit().clear().commit();singleton.set(null,null);Shadows.shadowOf(Looper.getMainLooper()).idle();}
     }
@@ -105,13 +122,18 @@ public class ServerPageTest {
                 WorkService.busy=busy;
                 org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Build")).setup();
                 try{
-                    View content=(View)member(controller.get(),"content");
-                    assertNotNull(text(content,"FETCHED SOURCE"));assertNotNull(text(content,"Live build progress"));
-                    assertEquals(toolsCurrent&&!busy,text(content,"Build fetched source with jemalloc").isEnabled());
-                    assertFalse(text(content,"Prepare database and stage this build").isEnabled());assertFalse(text(content,"Check staged build and database").isEnabled());assertFalse(text(content,"Deploy checked build and database").isEnabled());
-                    Spinner workers=(Spinner)described(content,"Build worker count");assertEquals(16,workers.getCount());assertEquals(!busy,workers.isEnabled());
-                    if(!busy){workers.setSelection(15);Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(16,ctx.getSharedPreferences("server",0).getInt("jobs",0));}
+                    MainActivity a=controller.get();View content=content(a);
+                    assertEquals(2,member(a,"buildStep"));assertNotNull(text(content,"Live build progress"));assertNotNull(text(content,"Workspace artifacts"));
+                    assertEquals(toolsCurrent&&!busy,text(content,"Build fetched source with jemalloc").isEnabled());assertNull(described(content,"Build workers"));
                     if(!toolsCurrent&&!busy){assertTrue(text(content,"Update server runtime and build tools").isEnabled());capture(content,400,"build-tools-upgrade-narrow.png");}
+                    text(content,"Change build defaults").performClick();
+                    Spinner workers=content(a).findViewWithTag("jobs");assertEquals(16,workers.getCount());assertEquals(!busy,workers.isEnabled());
+                    if(!busy){workers.setSelection(15);Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(16,ctx.getSharedPreferences("server",0).getInt("jobs",0));}
+                    a.onBackPressed();assertEquals("Build",member(a,"tab"));assertEquals(2,member(a,"buildStep"));assertNotNull(text(content(a),"Workers  j"+ctx.getSharedPreferences("server",0).getInt("jobs",2)));
+                    assertNotNull(text(selectStep(a,1),"FETCHED SOURCE"));
+                    assertFalse(text(selectStep(a,3),"Prepare database and stage this build").isEnabled());
+                    assertFalse(action(selectStep(a,4),"Check staged build and database").isEnabled());
+                    assertFalse(text(selectStep(a,5),"Deploy checked build and database").isEnabled());
                     assertFalse(sr.hasDatabaseImport());assertFalse(sr.deployment().has("generation"));
                 }finally{controller.pause().stop().destroy();Shadows.shadowOf(Looper.getMainLooper()).idle();}
             }
@@ -130,11 +152,14 @@ public class ServerPageTest {
         org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Build")).setup();
         try{
             MainActivity activity=controller.get();View content=(View)member(activity,"content");
-            assertTrue(text(content,"FETCHED SOURCE").getText().toString().contains(selected.getString("commit")));
-            assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(built.getString("commit")));assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(buildId));
-            assertNotNull(text(content,"This completed build is from a different"));assertNotNull(text(content,"The staged pair uses an earlier build"));
+            assertEquals(4,member(activity,"buildStep"));assertNotNull(text(content,"The staged pair uses an earlier build"));
             assertTrue(text(content,"STAGED PAIR").getText().toString().contains(stagedSource.getString("commit")));
-            assertTrue(text(content,"Check staged build and database").isEnabled());assertFalse(text(content,"Deploy checked build and database").isEnabled());
+            assertTrue(action(content,"Check staged build and database").isEnabled());
+            content=selectStep(activity,1);assertTrue(text(content,"FETCHED SOURCE").getText().toString().contains(selected.getString("commit")));
+            text(content,"Continue to Build").performClick();content=content(activity);
+            assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(built.getString("commit")));assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(buildId));
+            assertNotNull(text(content,"This completed build is from a different"));assertFalse(text(selectStep(activity,5),"Deploy checked build and database").isEnabled());
+            content=selectStep(activity,3);
             Spinner mode=(Spinner)described(content,"Staged database source");mode.setSelection(0);Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(text(content,"Prepare database and stage this build").isEnabled());
             mode.setSelection(1);Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(text(content,"Prepare database and stage this build").isEnabled());
             mode.setSelection(2);Shadows.shadowOf(Looper.getMainLooper()).idle();assertTrue(text(content,"Prepare database and stage this build").isEnabled());
@@ -147,10 +172,46 @@ public class ServerPageTest {
             assertTrue(message.contains(stagedBuildId));assertTrue(message.contains(generation));assertTrue(message.contains(stagedSource.getString("commit")));assertFalse(message.contains(selected.getString("commit")));assertTrue(message.contains("never rebuilds"));dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();assertFalse(WorkService.busy);
             capture(content,920,"build-workspace-wide.png");capture(content,400,"build-workspace-narrow.png");
             stage.put("stale_database",true).put("check_error","Current player data changed");FilesEx.text(new File(sr.state,"staged.json"),stage.toString());draw.invoke(activity);content=(View)member(activity,"content");
-            assertFalse(text(content,"Deploy checked build and database").isEnabled());assertNotNull(text(content,"Current player data changed after staging"));assertNotNull(text(content,"Check needs attention:"));
+            assertEquals(4,member(activity,"buildStep"));assertNotNull(text(content,"Current player data changed after staging"));assertNotNull(text(content,"Check needs attention:"));
+            assertFalse(action(content,"Check staged build and database").isEnabled());assertFalse(text(selectStep(activity,5),"Deploy checked build and database").isEnabled());
 
         }finally{controller.pause().stop().destroy();FilesEx.delete(sr.home);FilesEx.delete(new File(MainActivity.storage(ctx),"server"));ctx.getSharedPreferences("server",0).edit().clear().commit();singleton.set(null,null);Shadows.shadowOf(Looper.getMainLooper()).idle();}
     }
+    @Test public void workspaceAdvancesOnNewReceiptsAndRecognizesAnAlreadyDeployedPair()throws Exception{
+        Context ctx=RuntimeEnvironment.getApplication();
+        Field singleton=ServerRuntime.class.getDeclaredField("instance");singleton.setAccessible(true);singleton.set(null,null);
+        ServerRuntime sr=ServerRuntime.get(ctx);File checkout=new File(MainActivity.storage(ctx),"server");
+        FilesEx.delete(sr.home);FilesEx.delete(checkout);
+        FilesEx.text(new File(sr.root,"lsb-server-ready"),"ready");FilesEx.text(new File(sr.root,"lsb-server-tools-v4"),"ready");
+        org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Build")).setup();
+        try{
+            MainActivity activity=controller.get();
+            java.lang.reflect.Method draw=MainActivity.class.getDeclaredMethod("draw");draw.setAccessible(true);
+            assertEquals(1,member(activity,"buildStep"));
+            JSONObject selected=source("snapshot","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");writeSource(ctx,selected);
+            draw.invoke(activity);assertEquals(2,member(activity,"buildStep"));
+            String buildId="11111111-1111-4111-8111-111111111111",generation="22222222-2222-4222-8222-222222222222";
+            JSONObject build=new JSONObject().put("build_id",buildId).put("state","passed").put("allocator","jemalloc").put("selected_source",selected);
+            FilesEx.text(new File(sr.state,"source-build/server/android-build.json"),build.toString());
+            draw.invoke(activity);assertEquals(3,member(activity,"buildStep"));
+            Spinner mode=(Spinner)described(content(activity),"Staged database source");
+            mode.setSelection(1);Shadows.shadowOf(Looper.getMainLooper()).idle();
+            text(content(activity),"Change database defaults").performClick();
+            controller.recreate();activity=controller.get();assertEquals("Settings",member(activity,"tab"));activity.onBackPressed();
+            assertEquals(3,member(activity,"buildStep"));mode=(Spinner)described(content(activity),"Staged database source");
+            assertEquals(1,mode.getSelectedItemPosition());
+            JSONObject stage=new JSONObject().put("build_id",buildId).put("generation",generation).put("state","staged").put("database_mode","fresh").put("staged_from_generation",JSONObject.NULL);
+            File stagedFile=new File(sr.state,"staged.json");FilesEx.text(stagedFile,stage.toString());
+            draw.invoke(activity);assertEquals(4,member(activity,"buildStep"));
+            stage.put("state","checked");FilesEx.text(stagedFile,stage.toString());
+            draw.invoke(activity);assertEquals(5,member(activity,"buildStep"));assertTrue(action(content(activity),"Deploy checked build and database").isEnabled());
+            FilesEx.text(new File(sr.state,"active.json"),new JSONObject().put("current",generation).toString());
+            FilesEx.text(new File(sr.state,"generations/"+generation+"/deployment.json"),stage.toString());
+            draw.invoke(activity);assertEquals(5,member(activity,"buildStep"));assertFalse(action(content(activity),"Deploy checked build and database").isEnabled());
+            assertNotNull(text(content(activity),"This generation is active."));assertFalse(action(selectStep(activity,4),"Check staged build and database").isEnabled());
+        }finally{controller.pause().stop().destroy();FilesEx.delete(sr.home);FilesEx.delete(checkout);singleton.set(null,null);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+    }
+
     private static Object member(Object instance,String name)throws Exception{
         Field field=instance.getClass().getDeclaredField(name);field.setAccessible(true);return field.get(instance);
     }
@@ -200,7 +261,7 @@ public class ServerPageTest {
         org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(context,MainActivity.class).putExtra("tab","Build")).setup();
         try{
             MainActivity activity=controller.get();TextView body=(TextView)member(activity,"serverLogBody");View content=(View)member(activity,"content");
-            assertNotNull(text(content,"Live build progress"));assertFalse(text(content,"Fetch this source").isEnabled());assertFalse(text(content,"Build fetched source with jemalloc").isEnabled());
+            assertNotNull(text(content,"Live build progress"));assertFalse(text(content,"Fetch this source").isEnabled());assertFalse(text(selectStep(activity,2),"Build fetched source with jemalloc").isEnabled());body=(TextView)member(activity,"serverLogBody");
             awaitText(body,"[ 41%]");FilesEx.text(new File(runtime.logs,"operation.log"),"[ 42%] Linking xi_map\n");awaitText(body,"[ 42%]");
             controller.pause();String paused=body.getText().toString();FilesEx.text(new File(runtime.logs,"operation.log"),"[100%] Build complete\n");
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));assertEquals(paused,body.getText().toString());

@@ -50,12 +50,20 @@ public class InstallationExperienceTest {
         assertFalse(InstallationSummary.describe(summary).contains("NEW"));assertEquals(B,client.preparationState().getJSONObject("candidate").getString("generation"));
         context.getSharedPreferences("setup",0).edit().putString("mode","external").commit();JSONObject external=InstallationSummary.snapshot(context);assertFalse(external.has("server"));assertTrue(InstallationSummary.describe(external).contains("Managed outside this app"));
     }
-    @Test public void clientNavigationHidesExperimentsAndMoreKeepsAdvancedReachable()throws Exception{
+    private static View section(View root,String title){
+        CharSequence description=root.getContentDescription();
+        if(description!=null&&description.toString().startsWith(title+", "))return root;
+        if(root instanceof ViewGroup)for(int i=0;i<((ViewGroup)root).getChildCount();i++){
+            View match=section(((ViewGroup)root).getChildAt(i),title);if(match!=null)return match;
+        }
+        return null;
+    }
+    @Test public void clientAndToolsKeepInstallationActionsReachable()throws Exception{
         org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class,new Intent(context,MainActivity.class).putExtra("tab","Client")).setup();
         try{
-            View content=(View)field(c.get(),"content");layout(content);assertNotNull(text(content,"Go to Play"));assertNotNull(text(content,"◇  Currently playing with"));assertNull(text(content,"◇  Optimization trials"));assertNull(text(content,"◇  Past experiments"));
-            text(c.get().getWindow().getDecorView(),"More").performClick();content=(View)field(c.get(),"content");layout(content);assertNotNull(text(content,"Guided setup"));assertNotNull(text(content,"Diagnostics and history"));
-            text(content,"Advanced settings and repairs").performClick();content=(View)field(c.get(),"content");layout(content);assertNotNull(text(content,"◇  Optimization trials"));assertNotNull(text(content,"Historical GameHub reference"));
+            View content=(View)field(c.get(),"content");layout(content);assertNotNull(text(content,"Go to Play"));assertNotNull(section(content,"Active xiloader"));
+            text(c.get().getWindow().getDecorView(),"Tools").performClick();content=(View)field(c.get(),"content");layout(content);assertNotNull(text(content,"Guided setup"));assertNotNull(text(content,"Diagnostics and history"));assertNotNull(section(content,"Currently playing with"));
+            text(content,"Client repairs").performClick();content=(View)field(c.get(),"content");layout(content);assertNotNull(section(content,"External launcher and repair tools"));assertNotNull(text(content,"Check launcher dependencies"));
         }finally{c.pause().stop().destroy();}
     }
     @Test public void cleanSessionSupersedesOldFailureAndProgressIsBoundedAndRestored()throws Exception{
@@ -70,7 +78,7 @@ public class InstallationExperienceTest {
     @Test public void savingCombinationUsesCompleteBackupPickerAndKeepsCurrentPointers()throws Exception{
         org.robolectric.android.controller.ActivityController<MainActivity> c=Robolectric.buildActivity(MainActivity.class).setup();
         try{
-            View content=(View)field(c.get(),"content");layout(content);text(content,"◇  Currently playing with").performClick();layout(content);
+            text(c.get().getWindow().getDecorView(),"Tools").performClick();View content=(View)field(c.get(),"content");layout(content);section(content,"Currently playing with").performClick();layout(content);
             String before=FilesEx.read(new File(server.state,"active.json"),4096);
             text(content,"Save working combination").performClick();Intent pick=Shadows.shadowOf(c.get()).getNextStartedActivityForResult().intent;
             assertEquals(Intent.ACTION_CREATE_DOCUMENT,pick.getAction());assertEquals("lsb-working-combination.zip",pick.getStringExtra(Intent.EXTRA_TITLE));assertEquals(before,FilesEx.read(new File(server.state,"active.json"),4096));assertEquals(A,client.prepared().selected("current").getName());
