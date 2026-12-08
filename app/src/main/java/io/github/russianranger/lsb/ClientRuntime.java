@@ -33,6 +33,7 @@ final class ClientRuntime {
     private volatile boolean stopRequested;
     private AudioBridge audio;
     private volatile String sessionId;
+    private volatile String visibleGameSession;
     private final DisplayPerformance performance;
     private final NativePerformance nativePerformance;
     private volatile Thread preparingThread;
@@ -68,6 +69,17 @@ final class ClientRuntime {
     boolean alive(){Process p=process;return active||starting||(p!=null&&p.isAlive());}
     boolean displayAvailable(){Process p=process;return p!=null&&p.isAlive()&&displaySocket().exists();}
     String sessionKey(){return sessionId;}
+    boolean gameWindowReady(String id) {
+        return id != null && id.equals(sessionId) && id.equals(visibleGameSession) && !stopRequested && alive();
+    }
+
+    // The existing supervisor observes FFXiClass even when optional diagnostics are disabled.
+    void observeGameWindow(JSONObject receipt) {
+        String id = sessionId;
+        if (id == null || !id.equals(receipt.optString("session_id"))) return;
+        visibleGameSession = "launch".equals(receipt.optString("action"))
+            && "game_window_observed".equals(receipt.optString("phase")) ? id : null;
+    }
     JSONObject compatibilitySnapshot()throws Exception {
         File generation=launchGeneration();JSONObject manifest=clientManifest(generation);String loader=manifest.optString("loader");
         JSONObject snapshot=new JSONObject().put("generation",generation.getName()).put("loader_sha256",manifest.getJSONObject("key_files").optString(loader)).put("region",manifest.getString("region"));
@@ -448,7 +460,13 @@ final class ClientRuntime {
             try(OutputStream input=process.getOutputStream()){if(action.equals("launch"))login.send(input);}
             if(stopRequested)write(new File(run,"stop"),"stop\n");status=action.equals("update-client")?"PlayOnline repair is opening in the staged copy. Use Check Files → FINAL FANTASY XI → File Repair.":initialize?"Initializing working client. Open the display for installer prompts.":clientOperation?"Checking the loader and starting the client…":"Starting Windows checks. Open the display to follow progress.";
             while(!process.waitFor(1,TimeUnit.SECONDS)){
-                if(new File(run,"status.json").isFile())try{JSONObject s=new JSONObject(read(new File(run,"status.json"),131072));status=s.optString("error",s.optString("message",s.optString("phase",status))).replace('_',' ');OperationProgress.client.update(status);}catch(Exception ignored){}
+                File statusFile = new File(run,"status.json");
+                if(statusFile.isFile())try{
+                    JSONObject receipt = new JSONObject(read(statusFile,131072));
+                    observeGameWindow(receipt);
+                    status = receipt.optString("error",receipt.optString("message",receipt.optString("phase",status))).replace('_',' ');
+                    OperationProgress.client.update(status);
+                }catch(Exception ignored){}
             }
             JSONObject finalState=state().optJSONObject("launch");
             if(initialize||action.equals("verify-client-update"))retainInitialization(candidate);
@@ -495,6 +513,7 @@ final class ClientRuntime {
             if(login!=null)login.close();
             preparingThread=null;Thread.interrupted();
             if(process!=null&&process.isAlive()){process.destroy();if(!process.waitFor(5,TimeUnit.SECONDS)){process.destroyForcibly();process.waitFor(5,TimeUnit.SECONDS);}}
+            visibleGameSession=null;
             try{reapOrphans();}finally{if(acceleration!=null)acceleration.close();if(audio!=null){audio.close();audio=null;}process=null;starting=false;active=false;}
         }
     }

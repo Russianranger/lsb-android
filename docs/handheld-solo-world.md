@@ -2,6 +2,24 @@
 
 The optional solo build runs inside the managed LandSandBoat server. One FFXI client connects with the existing xiloader. Market activity, Conquest and companion behavior use the local database and server. The player keeps the world's configured level cap and expansions.
 
+## Second screen in 0.8.5
+
+The companion starts off. On a Thor, turn on the lower panel in extended display mode. In the launcher, enable **Settings → Display & performance → Second screen companion**. You can also use **Game menu → Turn on second screen** or **Turn off second screen** while playing. Android must expose the other screen as a presentation display. The companion remembers the last tab, closes with the game view, and keeps controller focus on the game. Check **Game menu → Client status** if the lower panel stays blank.
+
+Install the signed 0.8.5 APK over your existing app. With a 0.8.3 or 0.8.4 solo server, you can use the basic roster, create, summon and dismiss controls, FFXI menu shortcuts and Actions immediately. For live terrain, location, bag contents, profile changes and ventures, update the managed solo server once.
+
+1. Stop the client and server. If you already fetched the supported source at `6d5a513`, reuse it. Otherwise select **Build → Step 1 → Fetch supported solo source**.
+2. In **Build → Step 2**, open **Change build defaults** and enable **Build with handheld solo features**. Return to Step 2 and run **Build fetched source with jemalloc**. Use the new build even if an older one already passed.
+3. Choose **Keep current player data · copy and update** in Step 3 and prepare the staged database. Check the character count and staged build in Step 4, then deploy the checked pair in Step 5. Start the server and sign into your character.
+
+**Squadmates** shows six saved slots. Choose **Create**, use the lower-screen keyboard and pick a job and level. Tap a name for training, jobs, role, gear and ventures. Dismiss an active mate before editing their profile. **Dismiss** keeps the saved slot. Confirming **Release** permanently removes that mate. Claim completed venture rewards from the roster, then collect the delivery in game.
+
+**Map** shows your position, facing direction and recent trail on walkable terrain from the installed server. It overlays all floors and falls back to a coordinate trail if the zone has no usable navigation data. Drag or pinch to explore. **Fit** shows the zone and **Center** resumes following you. **Game map** opens FFXI's own map on the main display.
+
+**Inventory** shows the main bag, gil, quantities and equipped flags. Use **Equipped** or **Stacks** to filter the bag, and **Refresh** after a change. Use **FFXI items** on the main screen to manage items.
+
+**Actions** sends FFXI's standard keyboard shortcuts to the game. Finish typing in chat first. Map, Fish and Sit press Escape before entering a command, which can close an unfinished chat draft.
+
 ## Update an existing world
 
 ### From a working 0.8.3 solo world

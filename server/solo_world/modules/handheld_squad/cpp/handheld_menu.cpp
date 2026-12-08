@@ -6,8 +6,10 @@
 #include "map/lua/lua_base_entity.h"
 #include "map/utils/moduleutils.h"
 #include "map/utils/zoneutils.h"
+#include "map/zone.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
@@ -120,7 +122,7 @@ bool makeArgs(const Json& input, sol::table& args)
             if (!value.is_number_integer() || value < 0 || value > 99) return false;
             args[key] = value.get<int>();
         }
-        else if (key == "revision" || key == "name" || key == "job")
+        else if (key == "revision" || key == "name" || key == "job" || key == "role" || key == "task")
         {
             if (!value.is_string()) return false;
             args[key] = value.get<std::string>();
@@ -130,8 +132,8 @@ bool makeArgs(const Json& input, sol::table& args)
     return true;
 }
 
-// Lua has a single table type. The menu contract explicitly marks slots and
-// jobs as arrays so an empty roster reaches Android as [] as well.
+// Lua has a single table type. Mark our list fields explicitly so an empty
+// roster or task list reaches Android as [] as well.
 Json toJson(const sol::object& object, const std::string& key = "", int depth = 0)
 {
     if (depth > 5) throw std::runtime_error("Unexpected squad menu response");
@@ -143,7 +145,7 @@ Json toJson(const sol::object& object, const std::string& key = "", int depth = 
         case sol::type::table:
         {
             auto t = object.as<sol::table>();
-            if (key == "slots" || key == "jobs")
+            if (key == "slots" || key == "jobs" || key == "tasks")
             {
                 auto array = Json::array();
                 for (size_t i = 1; i <= t.size(); ++i) array.push_back(toJson(t.get<sol::object>(i), "", depth + 1));
@@ -167,6 +169,41 @@ bool isLiveLocalPlayer(CCharEntity* player)
     const auto* live = player->PSession;
     return live && live->PChar.get() == player && live->charID == player->id && live->accountID != 0 &&
         !live->shuttingDown && !live->forceLinkDead && (ntohl(live->client_ipp.getIP()) >> 24) == 127;
+}
+
+// Read the live map entity on its own thread. No inventory SQL, roster lookup
+// or background scan is needed while a player is moving around the zone.
+Json mapSnapshot(const CCharEntity& player)
+{
+    return { { "character", player.getName() }, { "zoneId", static_cast<uint16>(player.getZone()) },
+             { "zone", player.loc.zone->getName() }, { "x", player.GetXPos() }, { "y", player.GetYPos() },
+             { "z", player.GetZPos() }, { "rotation", player.GetRotPos() } };
+}
+
+Json inventorySnapshot(const CCharEntity& player)
+{
+    const auto* bag = player.getStorage(LOC_INVENTORY);
+    if (!bag) throw std::runtime_error("Inventory unavailable");
+    const auto* currency = bag->GetItem(0);
+    const auto gil = currency && currency->isType(ITEM_CURRENCY) ? currency->getQuantity() : 0;
+    std::array<bool, MAX_CONTAINER_SIZE + 1> equipped{};
+    for (uint8 index = 0; index < EquipSlotCount; ++index)
+    {
+        if (auto loc = player.equipLocation(index); loc && loc->Container == LOC_INVENTORY && loc->Slot < equipped.size())
+            equipped[loc->Slot] = true;
+    }
+    auto items = Json::array();
+    const auto capacity = bag->GetSize(); // Real inventory slots start at 1. Slot 0 is gil.
+    for (uint8 slot = 1; slot <= capacity; ++slot)
+    {
+        const auto* item = bag->GetItem(slot);
+        if (!item) continue;
+        auto name = item->getName();
+        std::replace(name.begin(), name.end(), '_', ' ');
+        items.push_back({ { "slot", slot }, { "id", item->getID() }, { "name", name },
+                          { "quantity", item->getQuantity() }, { "equipped", equipped.at(slot) } });
+    }
+    return { { "character", player.getName() }, { "capacity", capacity }, { "gil", gil }, { "items", std::move(items) } };
 }
 
 int64_t unixNow()
@@ -201,7 +238,7 @@ public:
             close(watcher_);
             watcher_ = -1;
         }
-        publish(directory_, "capability.json", { { "protocol", 1 }, { "pid", getpid() } });
+        publish(directory_, "capability.json", { { "protocol", 1 }, { "companion", 1 }, { "pid", getpid() } });
     }
 
     void OnZoneTick(CZone*) override { pump(); }
@@ -305,7 +342,7 @@ private:
             ? zoneutils::GetChar(owner_) : nullptr;
         if (!isLiveLocalPlayer(player) || player->PSession->accountID != accountId_)
         {
-            reply["message"] = "Enter a zone with the signed-in local character, then refresh Squad.";
+            reply["message"] = "Enter a zone with the signed-in local character, then refresh.";
             return;
         }
         const auto context = textField(q, "context");
@@ -321,19 +358,23 @@ private:
                 reply["message"] = "This squad request is stale. Refresh the roster.";
             return;
         }
-        if (action != "list" && action != "new" && action != "call" && action != "dismiss")
+        const bool snapshot = action == "map" || action == "inventory";
+        static constexpr std::array squadActions{
+            "list", "new", "call", "dismiss", "dismiss_all", "job", "sub", "role",
+            "equip", "unequip", "release", "venture_start", "venture_claim"
+        };
+        if (!snapshot && std::find(squadActions.begin(), squadActions.end(), action) == squadActions.end())
         {
             reply["message"] = "This version cannot perform that squad action.";
             return;
         }
-        if (!(action == "list" && context.empty()) && (context_.empty() || context != context_))
+        if (!((action == "list" || snapshot) && context.empty()) && (context_.empty() || context != context_))
         {
             reply["message"] = "Your character, zone or menu changed. Refresh Squad.";
             return;
         }
-        auto args = ::lua.create_table();
         auto arg = q.find("args");
-        if (arg == q.end() || !makeArgs(*arg, args))
+        if (arg == q.end() || !arg->is_object() || (snapshot && !arg->empty()))
         {
             reply["message"] = "The squad request contains invalid arguments.";
             return;
@@ -344,7 +385,24 @@ private:
             reply["message"] = "The local game session changed. Reopen Squad.";
             return;
         }
-        if (action == "list" && context.empty()) context_ = newToken();
+        // Read-only screens must not rotate the squad context or cache a stale
+        // bag/position in the mutation replay queue.
+        if (snapshot)
+        {
+            reply[action] = action == "map" ? mapSnapshot(*player) : inventorySnapshot(*player);
+            reply["ok"] = true;
+            reply["message"] = "";
+            return;
+        }
+        auto args = ::lua.create_table();
+        if (!makeArgs(*arg, args))
+        {
+            reply["message"] = "The squad request contains invalid arguments.";
+            return;
+        }
+        // The game menu and the companion may both be open for this owner.
+        // Character changes and zone transitions invalidate their shared token.
+        if (action == "list" && context_.empty()) context_ = newToken();
         reply["context"] = context_;
         // At most 4 requests/sec and a 12-second maximum lease: 64 receipts cover
         // the entire replay window without evicting an unexpired mutation.

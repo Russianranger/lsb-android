@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.json.JSONObject;
 
 /** One local game launch. Only the signed-in account name crosses into the map's private run directory. */
@@ -48,9 +49,18 @@ final class SquadMenuClient implements AutoCloseable {
     }
 
     boolean supported() {
+        return capability(false);
+    }
+
+    boolean supportsCompanion() {
+        return capability(true);
+    }
+
+    private boolean capability(boolean companion) {
         try {
             JSONObject marker = read("capability.json", 2048);
-            return marker != null && marker.optInt("protocol") == 1 && marker.optInt("pid") > 0;
+            return marker != null && marker.optInt("protocol") == 1 && marker.optInt("pid") > 0
+                && (!companion || marker.optInt("companion") == 1);
         } catch (Exception e) { return false; }
     }
 
@@ -65,8 +75,13 @@ final class SquadMenuClient implements AutoCloseable {
     }
 
     JSONObject request(String action, String context, JSONObject args) throws Exception {
+        return request(action, context, args, () -> true);
+    }
+
+    JSONObject request(String action, String context, JSONObject args, BooleanSupplier visible) throws Exception {
         // A reopened viewer can share this launch. Let an outstanding request settle before publishing the next one.
         synchronized (requests) {
+            if (!visible.getAsBoolean()) throw new IOException("The companion tab closed.");
             String id = token();
             long expires = System.currentTimeMillis() / 1000 + 8;
             publish(new JSONObject().put("id", id).put("session", session).put("action", action)
@@ -85,6 +100,9 @@ final class SquadMenuClient implements AutoCloseable {
                 }
                 Thread.sleep(100);
             } while (System.nanoTime() < deadline);
+            if ("map".equals(action) || "inventory".equals(action)) {
+                throw new IOException("The server did not respond. Check that your character is in the world.");
+            }
             throw new IOException("The server did not confirm the request. Refresh the roster to check the result.");
         }
     }
