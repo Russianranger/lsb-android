@@ -123,6 +123,10 @@ final class ClientSettingsEditors {
         e.add("fullscreen", "Fullscreen app and game", "immersive Android system bars", (p, id, title) ->
             SettingsRows.toggle(p, id, title, "Hides Android bars immediately. Swipe from an edge to show them.",
                 Fullscreen.enabled(activity), true, value -> Fullscreen.set(activity, value)));
+        e.add("second-screen", "Second screen companion", "second screen dual display Thor companion squadmates inventory map actions",
+            (p, id, title) -> SettingsRows.toggle(p, id, title,
+                "Show a touch panel on a second display while FFXI is open. Live map, inventory and squad controls use your managed solo server.",
+                CompanionDisplay.enabled(activity), true, enabled -> CompanionDisplay.saveEnabled(activity, enabled)));
         e.add("refresh-rate", "Display refresh cap", "Hz FPS 30 60 display rate", (p, id, title) ->
             SettingsRows.choice(p, id, title, "Limits display updates for the next session. FFXI has its own frame-rate limit.",
                 new String[]{"30 Hz", "60 Hz"}, e.prefs.getInt("display_fps", 30) == 60 ? 1 : 0, true,

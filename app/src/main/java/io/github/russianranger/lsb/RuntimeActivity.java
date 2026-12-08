@@ -28,6 +28,10 @@ public final class RuntimeActivity extends Activity {
     private boolean failureShown;
     private ControllerInput controller;
     private SquadmatesDialog squadDialog;
+    private CompanionDisplay companion;
+    private volatile int focusGeneration;
+    private volatile boolean sendingCompanionInput;
+    private long nextCompanionInput;
     private String padSession="";
     private final Runnable padTick=new Runnable(){public void run(){
         if(!viewing)return;
@@ -44,8 +48,9 @@ public final class RuntimeActivity extends Activity {
     private long lastStats;
     private final Runnable refresh=new Runnable(){public void run(){
         if(!viewing)return;ClientRuntime rt=ClientRuntime.get(RuntimeActivity.this);
-        updateStatus();
         DisplaySession display=displaySession;
+        companion.setRunning(display != null && rt.gameWindowReady(display.id));
+        updateStatus();
         if(display!=null&&System.currentTimeMillis()-lastStats>5000){lastStats=System.currentTimeMillis();recordFrames(display);}
         if(!rt.alive()&&!rt.launchError.isEmpty()&&!failureShown){
             failureShown=true;
@@ -57,6 +62,7 @@ public final class RuntimeActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controller=new ControllerInput(this);
+        companion=new CompanionDisplay(this, context -> new CompanionView(context, this));
         layout=new FrameLayout(this);layout.setBackgroundColor(Color.BLACK);screen=new Screen();layout.addView(screen,new FrameLayout.LayoutParams(-1,-1));
         Button menu=new Button(this);menu.setText("☰");menu.setContentDescription("Game menu");menu.setTextColor(Color.WHITE);menu.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xcc15334c));
         int size=Math.round(48*getResources().getDisplayMetrics().density);FrameLayout.LayoutParams place=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.RIGHT);place.setMargins(0,8,8,0);layout.addView(menu,place);
@@ -75,6 +81,9 @@ public final class RuntimeActivity extends Activity {
     private void showMenu(){
         ArrayList<String> actions=new ArrayList<>(Arrays.asList("Back to launcher","Keyboard","Send Esc","Controller mapping",Fullscreen.enabled(this)?"Exit fullscreen":"Enter fullscreen","Client status","Stop client"));
         if(updatingClient())actions.add("Refresh display");
+        DisplaySession display = displaySession;
+        if(display != null && ClientRuntime.get(this).gameWindowReady(display.id))
+            actions.add(5, CompanionDisplay.enabled(this) ? "Turn off second screen" : "Turn on second screen");
         if(RuntimeService.squadMenu(this)!=null)actions.add(1,"Squadmates");
         new AlertDialog.Builder(this).setTitle("FFXI").setItems(actions.toArray(new String[0]),(d,which)->{
             switch(actions.get(which)) {
@@ -88,7 +97,15 @@ public final class RuntimeActivity extends Activity {
                 case "Send Esc": tapKey(0xff1b); break;
                 case "Controller mapping": startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Settings").putExtra("settings_group","controller").putExtra("from_game",true)); break;
                 case "Exit fullscreen": case "Enter fullscreen": Fullscreen.set(this,!Fullscreen.enabled(this));applyFullscreen();break;
-                case "Client status": new AlertDialog.Builder(this).setTitle("Client status").setMessage(statusText()).setPositiveButton("Close",null).show(); break;
+                case "Turn off second screen":
+                case "Turn on second screen":
+                    boolean enabled = !CompanionDisplay.enabled(this);
+                    CompanionDisplay.saveEnabled(this, enabled);
+                    companion.setEnabled(enabled);
+                    Toast.makeText(this, "Second screen · " + companion.status(), Toast.LENGTH_SHORT).show();
+                    break;
+                case "Client status": new AlertDialog.Builder(this).setTitle("Client status").setMessage(statusText()
+                    + (CompanionDisplay.enabled(this) ? "\nSecond screen · " + companion.status() : "")).setPositiveButton("Close",null).show(); break;
                 case "Stop client": startForegroundService(new android.content.Intent(this,RuntimeService.class).setAction("stop"));finish(); break;
                 case "Refresh display": refreshDisplay(); break;
             }
@@ -112,11 +129,38 @@ public final class RuntimeActivity extends Activity {
         });
     }
     private void button(LinearLayout row,String label,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setOnClickListener(v->action.run());row.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
-    @Override protected void onResume(){super.onResume();applyFullscreen();viewing=true;connect();ui.post(refresh);ui.post(padTick);}
-    @Override protected void onPause(){if(squadDialog!=null){squadDialog.close();squadDialog=null;}viewing=false;ui.removeCallbacks(refresh);ui.removeCallbacks(padTick);controller.close();closeNative();releaseAndClose();super.onPause();}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)applyFullscreen();else if(controller!=null)controller.close();}
+    @Override protected void onResume(){
+        super.onResume();
+        applyFullscreen();
+        viewing=true;
+        companion.setEnabled(CompanionDisplay.enabled(this));
+        companion.resume();
+        connect();
+        ui.post(refresh);
+        ui.post(padTick);
+    }
+    @Override protected void onPause(){
+        companion.pause();
+        companion.setRunning(false);
+        if(squadDialog!=null){squadDialog.close();squadDialog=null;}
+        viewing=false;
+        ui.removeCallbacks(refresh);
+        ui.removeCallbacks(padTick);
+        controller.close();
+        closeNative();
+        releaseAndClose();
+        super.onPause();
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus)applyFullscreen();
+        else {
+            focusGeneration++;
+            if(controller!=null)controller.close();
+        }
+    }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(hasWindowFocus()&&controller!=null&&controller.motion(e))return true;return super.dispatchGenericMotionEvent(e);}
-    @Override protected void onDestroy(){closeNative();releaseAndClose();input.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){companion.close();closeNative();releaseAndClose();input.shutdown();super.onDestroy();}
     private static final class DisplaySession {
         final RfbConnection connection;final String id;final boolean fast;final int cap;
         DisplaySession(RfbConnection c,String id,boolean fast,int cap){connection=c;this.id=id;this.fast=fast;this.cap=cap;}
@@ -189,6 +233,45 @@ public final class RuntimeActivity extends Activity {
     private interface Send{void run(RfbConnection c)throws IOException;}
     private void send(Send task){RfbConnection c=connection;if(c==null||input.isShutdown())return;input.execute(()->{try{task.run(c);}catch(IOException ignored){}});}
     private void tapKey(int sym){send(c->{c.key(sym,true);c.key(sym,false);});}
+    boolean companionKeys(int key) {
+        return sendCompanion(CompanionInput.key(key));
+    }
+
+    boolean companionShortcut(char letter) {
+        return sendCompanion(CompanionInput.shortcut(letter));
+    }
+
+    boolean companionCommand(String command) {
+        return sendCompanion(CompanionInput.command(command));
+    }
+
+    private boolean sendCompanion(CompanionInput action) {
+        DisplaySession display = displaySession;
+        ClientRuntime runtime = ClientRuntime.get(this);
+        Object panel = companion.windowToken();
+        long now = SystemClock.uptimeMillis();
+        if (action == null || panel == null || !viewing || !hasWindowFocus() || !held.isEmpty()
+            || display == null || connection != display.connection || !runtime.gameWindowReady(display.id)
+            || input.isShutdown() || sendingCompanionInput || now < nextCompanionInput) return false;
+        int focus = focusGeneration;
+        sendingCompanionInput = true;
+        nextCompanionInput = now + 200;
+        input.execute(() -> {
+            try {
+                action.send(display.connection, () -> viewing && display == displaySession
+                    && connection == display.connection && focus == focusGeneration
+                    && companion.windowToken() == panel && runtime.gameWindowReady(display.id));
+            } catch (IOException e) {
+                // The normal display lifecycle handles disconnect and reconnect.
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                sendingCompanionInput = false;
+            }
+        });
+        return true;
+    }
+
     private void releaseAndClose(){
         ++connectionGeneration;RfbConnection c=connection;LocalSocket s=socket;connection=null;socket=null;displaySession=null;
         Collection<Integer> keys=new ArrayList<>(held.values());held.clear();
