@@ -22,6 +22,30 @@ public final class SquadMenuWire {
         return new JSONObject().put("revision", reply.getJSONObject("roster").getString("revision"));
     }
 
+    private static void checkCompanion(SquadMenuClient client, String context, String name) throws Exception {
+        JSONObject map = success(client.request("map", "", new JSONObject())).getJSONObject("map");
+        check(map.getString("character").equals(name) && map.getInt("zoneId") == 100
+            && map.getString("zone").equals("West_Ronfaure"), "Map did not identify the active local zone");
+        check(map.getDouble("x") == 12.5 && map.getDouble("y") == 1.25 && map.getDouble("z") == -42.75
+            && map.getInt("rotation") == 64, "Map lost live coordinates or rotation");
+        JSONObject bag = success(client.request("inventory", "", new JSONObject())).getJSONObject("inventory");
+        check(bag.getString("character").equals(name) && bag.getInt("gil") == 3456, "Wrong character or gil");
+        boolean crystal = false;
+        for (int i = 0; i < bag.getJSONArray("items").length(); i++) {
+            JSONObject item = bag.getJSONArray("items").getJSONObject(i);
+            check(item.getInt("slot") > 0 && item.getInt("slot") <= bag.getInt("capacity"), "Invalid bag slot");
+            if (item.getInt("id") == 4096) {
+                crystal = item.getString("name").equals("fire crystal") && item.getInt("quantity") >= 3
+                    && !item.getBoolean("equipped");
+            }
+        }
+        check(crystal, "Map did not return the live inventory stack");
+        check(!client.request("inventory", "", new JSONObject().put("slot", 1)).getBoolean("ok"),
+            "Inventory accepted unexpected arguments");
+        check(success(client.request("list", "", new JSONObject())).getString("context").equals(context),
+            "Opening a second squad panel invalidated the first panel");
+    }
+
     private static void await(Path path) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (!Files.isRegularFile(path)) {
@@ -73,6 +97,10 @@ public final class SquadMenuWire {
             await(signals.resolve("remote-in"));
             JSONObject denied = remote.request("list", "", new JSONObject());
             check(!denied.getBoolean("ok") && !denied.has("roster"), "A remote peer received a roster");
+            for (String action : new String[]{"map", "inventory"}) {
+                JSONObject snapshot = remote.request(action, "", new JSONObject());
+                check(!snapshot.getBoolean("ok") && !snapshot.has(action), "A remote peer received " + action);
+            }
         }
         try (SquadMenuClient client = new SquadMenuClient(directory.toFile(), argv[3])) {
             client.begin();
@@ -80,12 +108,16 @@ public final class SquadMenuWire {
             await(signals.resolve("owner-in"));
             int character = Integer.parseInt(Files.readString(signals.resolve("owner-in")));
             check(client.supported(), "Map did not publish its menu capability");
+            check(new JSONObject(Files.readString(directory.resolve("capability.json"))).getInt("companion") == 1,
+                "Map did not publish its companion capability");
             JSONObject list = success(client.request("list", "", new JSONObject()));
             String context = list.getString("context");
             JSONObject roster = list.getJSONObject("roster");
             check(!context.isEmpty() && roster.getJSONObject("character").getInt("id") == character,
                 "The roster was not bound to the signed-in local character");
             check(roster.getJSONArray("slots").length() == 0, "Fixture character started with a mate");
+            check(roster.getBoolean("extended") && roster.getJSONArray("tasks").length() > 0, "Missing venture choices");
+            checkCompanion(client, context, roster.getJSONObject("character").getString("name"));
             JSONObject recruited = success(client.request("new", context,
                 mutation(list).put("name", "Mira").put("job", "WHM").put("level", 12)));
             JSONObject slot = recruited.getJSONObject("roster").getJSONArray("slots").getJSONObject(0);
@@ -93,7 +125,11 @@ public final class SquadMenuWire {
                 slot.getString("mainJob").equals("WHM") && slot.getInt("level") == 12, "Recruitment changed the chosen details");
             JSONObject stale = client.request("new", context, mutation(list).put("name", "Twice").put("job", "WAR"));
             check(!stale.getBoolean("ok"), "Map accepted an obsolete roster revision");
-            JSONObject called = success(client.request("call", context, mutation(recruited).put("slot", 1)));
+            JSONObject configured = success(client.request("role", context, mutation(recruited).put("slot", 1).put("role", "healer")));
+            JSONObject profile = configured.getJSONObject("roster").getJSONArray("slots").getJSONObject(0);
+            check(profile.getString("role").equals("healer") && profile.getString("levels").contains("WHM")
+                && !profile.getString("gear").isEmpty(), "Extended squad profile did not round-trip");
+            JSONObject called = success(client.request("call", context, mutation(configured).put("slot", 1)));
             check(called.getJSONObject("roster").getJSONArray("slots").getJSONObject(0).getString("state").equals("active"),
                 "Call did not return an active mate");
             Files.createFile(signals.resolve("called"));
@@ -103,6 +139,8 @@ public final class SquadMenuWire {
             await(signals.resolve("zoned"));
             JSONObject oldZone = client.request("call", context, mutation(dismissed).put("slot", 1));
             check(!oldZone.getBoolean("ok"), "An old zone's menu could call a mate");
+            check(success(client.request("map", "", new JSONObject())).getJSONObject("map").getInt("zoneId") == 101,
+                "Companion retained the previous zone after zoning");
             JSONObject current = success(client.request("list", "", new JSONObject()));
             check(!context.equals(current.getString("context")), "Zoning retained the original menu token");
             check(current.getJSONObject("roster").getJSONArray("slots").length() == 1, "Stale request created a mate");
@@ -115,6 +153,7 @@ public final class SquadMenuWire {
             reopened.begin();
             JSONObject oldLogin = reopened.request("list", "", new JSONObject());
             check(!oldLogin.getBoolean("ok") && !oldLogin.has("roster"), "New launch took over an older signed-in character");
+            check(!reopened.request("inventory", "", new JSONObject()).getBoolean("ok"), "New launch read the old bag");
         }
         Files.createFile(signals.resolve("finished"));
     }
