@@ -254,8 +254,9 @@ class BuildPipelineTests(unittest.TestCase):
             self.commands.append(args)
             if args[:2]==['cmake','--build']:
                 compiles.append(args)
-                self.add_asio_cache(root)
-                for name in m.PROCESSES:(root/name).write_bytes(('new jemalloc '+name).encode())
+                native = Path(args[2]).parent
+                self.add_asio_cache(native)
+                for name in m.PROCESSES:(native/name).write_bytes(('new jemalloc '+name).encode())
         with mock.patch.object(m,'command',side_effect=command):
             m.build_source(dict(jobs=2,source_identity=dict(repository='LandSandBoat/server',commit='6'*40)))
         self.build=json.loads((root/'android-build.json').read_text())

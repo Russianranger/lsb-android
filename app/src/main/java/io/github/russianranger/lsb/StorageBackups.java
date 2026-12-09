@@ -128,6 +128,7 @@ final class StorageBackups {
         fixed(items,"loader-previous","Previous xiloader","Saved loader from a prior loader import. Keep an external backup if you may need this version.",managed,"session/previous-xiloader.exe",true);
         fixed(items,"sql-import","Imported database dump","The staged SQL import. Deleting it keeps deployed databases; importing or deploying from this dump again requires selecting the original file.",files,"server-runtime/state/import.sql",true);
         fixed(items,"sql-export","Local database backup dump","SQL copy from a completed backup. Your deployed database is separate; the next export creates a fresh dump.",files,"server-runtime/state/export.sql",true);
+        fixed(items,"incremental-build","Incremental server build files","Step 2 reuses these files for faster server updates. Removing them frees space. The next Step 2 build creates a fresh workspace.",files,"server-runtime/state/source-build/incremental",true);
         for(Path prefix:childrenOf(files,files.resolve("rt/prefix-backups")))if(prefix.getFileName().toString().matches("prefix-[0-9]+"))
             add(items,"prefix:"+prefix.getFileName(),"Saved Windows test environment", "A prior test prefix saved by Create fresh Box64 test prefix. Deleting it keeps prepared clients and the current test environment.",files,prefix,true,"","");
         fixed(items,"client-runtime","Installed client runtime","Protected: required for client launch.",files,"rt/root",false);
@@ -137,7 +138,7 @@ final class StorageBackups {
         fixed(items,"fex-archive","FEX download cache","Downloaded FEX archive. The installed runtime is separate.",files,"rt/fex/download.tar.gz",true);
         fixed(items,"server-archive","Server runtime download cache","Downloaded Ubuntu archive. The installed server runtime is separate.",files,"server-runtime/ubuntu-base.tar.gz",true);
         // An interruption after quarantine leaves only disposable names; never recovery roots/journals.
-        for(Path parent:Arrays.asList(clients,state.resolve("generations"),managed.resolve("session"),managed.resolve("server"),files.resolve("rt"),files.resolve("rt/fex"),files.resolve("server-runtime"),state,files.resolve("rt/prefix-backups")))
+        for(Path parent:Arrays.asList(clients,state.resolve("generations"),state.resolve("source-build"),managed.resolve("session"),managed.resolve("server"),files.resolve("rt"),files.resolve("rt/fex"),files.resolve("server-runtime"),state,files.resolve("rt/prefix-backups")))
             trash(items,parent.startsWith(managed)?managed:files,parent);
         for(Path runtime:childrenOf(files,fex))if(runtime.getFileName().toString().matches("[0-9a-f]{64}"))trash(items,files,runtime);
         return items;

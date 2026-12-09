@@ -36,8 +36,9 @@ ARCHIVE_URL = f'https://github.com/LandSandBoat/server/archive/{REVISION}.tar.gz
 ARTIFACTS = Path('/artifacts')
 WORK = Path('/tmp/lsb-real-source-build')
 SOURCE = WORK / 'import' / f'server-{REVISION}'
-STAGING = WORK / 'staging'
 PROFILE_ONLY = os.environ.get('LSB_PROFILE_ONLY') == '1'
+SOURCE_BUILD = WORK / 'state/source-build'
+STAGING = WORK / 'staging' if PROFILE_ONLY else SOURCE_BUILD / 'incremental/server'
 
 
 def sha256(path):
@@ -156,10 +157,63 @@ def preserve_cmake_evidence():
             shutil.copy2(path, target)
 
 
+def native_outputs(programs):
+    """Read actual compiler and linker output timestamps, including cache hits."""
+    directory = STAGING / 'build'
+    objects = {p.relative_to(directory).as_posix(): p.stat().st_mtime_ns
+               for p in directory.rglob('*.o')}
+    assert objects, 'Missing native objects after Step 2'
+    executables = {}
+    for name in programs:
+        matches = [p for p in directory.rglob(name) if p.is_file()]
+        assert len(matches) == 1, (name, matches)
+        executables[name] = matches[0].stat().st_mtime_ns
+    return objects, executables
+
+
+def incremental_solo_build(backend, programs):
+    request = dict(jobs=2, solo_world=True, source_identity=dict(repository='LandSandBoat/server',
+                                                                 commit=REVISION))
+    backend.build_source(request)
+    _, cold = backend.load_build()
+    original = native_outputs(programs)
+    note = SOURCE / 'scripts/lsb_incremental_probe.lua'
+    entry = SOURCE / 'src/profile/main.cpp'
+    entry_bytes = entry.read_bytes()
+    assert not note.exists()
+    try:
+        note.write_text('-- Runtime-only update fixture\n')
+        backend.build_source(request)
+        published, runtime = backend.load_build()
+        assert (published / note.relative_to(SOURCE)).read_bytes() == note.read_bytes()
+        assert runtime['content_sha256'] != cold['content_sha256']
+        assert runtime['binaries'] == cold['binaries']
+        assert native_outputs(programs) == original, 'Lua update compiled or relinked native code'
+        with entry.open('ab') as output:
+            output.write(b'\nstatic_assert(sizeof(void*) == 8);\n')
+        backend.build_source(request)
+        published, native = backend.load_build()
+        assert (published / entry.relative_to(SOURCE)).read_bytes() == entry.read_bytes()
+        objects, links = native_outputs(programs)
+        assert objects.keys() == original[0].keys()
+        rebuilt = [name for name in objects if objects[name] != original[0][name]]
+        relinked = [name for name in links if links[name] != original[1][name]]
+        assert len(rebuilt) == 1 and rebuilt[0].endswith('main.cpp.o') and 'profile' in rebuilt[0], rebuilt
+        assert relinked == ['xi_profile'], relinked
+        # Upstream generates Lua enums alongside the private compile sources.
+        enums = list((STAGING / 'scripts/enum').glob('*.codegen.lua'))
+        assert enums and all((published / p.relative_to(STAGING)).read_bytes() == p.read_bytes() for p in enums)
+        return published, dict(native_objects=len(objects), lua_objects_rebuilt=0, lua_targets_relinked=[],
+                               native_objects_rebuilt=rebuilt, native_targets_relinked=relinked)
+    finally:
+        note.unlink(missing_ok=True)
+        entry.write_bytes(entry_bytes)
+
+
 def main():
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=False)
-    for folder in ('logs', 'run', 'state'):
+    for folder in ('logs', 'run'):
         (ARTIFACTS / folder).mkdir(exist_ok=True)
     report = dict(source_repository='LandSandBoat/server', source_revision=REVISION,
                   source_archive_url=ARCHIVE_URL, expected_client=EXPECTED_CLIENT,
@@ -194,19 +248,24 @@ def main():
         spec.loader.exec_module(backend)
         backend.LOGS = ARTIFACTS / 'logs'
         backend.RUN = ARTIFACTS / 'run'
-        backend.STATE = ARTIFACTS / 'state'
+        backend.STATE = WORK / 'state'
+        backend.STATE.mkdir()
         backend.INPUT = SOURCE
         info = backend.source_info(SOURCE)
         report['source_info'] = info
         assert info['expected_client'] == EXPECTED_CLIENT, info
-        backend.snapshot_source(SOURCE, STAGING, recover_build_binaries=False)
-        required = backend.required_programs(STAGING)
+        required = backend.required_programs(SOURCE)
         assert set(required) == {'xi_world', 'xi_search', 'xi_map', 'xi_connect', 'xi_profile'}, required
         programs = ('xi_profile',) if PROFILE_ONLY else required
-        assert all(not (STAGING / name).exists() for name in programs)
-        print('Building '+', '.join(programs)+' through manager.build with two workers', flush=True)
-        backend.build(STAGING, 2, targets=programs if PROFILE_ONLY else None, solo_world=not PROFILE_ONLY)
-        backend.validate_binaries(STAGING, programs)
+        assert all(not (SOURCE / name).exists() for name in programs)
+        print('Building '+', '.join(programs)+' with two workers', flush=True)
+        if PROFILE_ONLY:
+            backend.snapshot_source(SOURCE, STAGING, recover_build_binaries=False)
+            backend.build(STAGING, 2, targets=programs)
+            published = STAGING
+        else:
+            published, report['incremental_builds'] = incremental_solo_build(backend, programs)
+        backend.validate_binaries(published, programs)
         report['backend_build_report'] = json.loads((backend.LOGS / 'build-report.json').read_text())
         assert source_fingerprint(SOURCE) == before, 'Compilation modified the imported source'
         report['imported_source_unchanged'] = True
@@ -215,15 +274,16 @@ def main():
         binaries = ARTIFACTS / 'binaries'
         binaries.mkdir()
         for name in programs:
-            shutil.copy2(STAGING / name, binaries / name)
-            report['binaries'][name] = dict(sha256=sha256(STAGING / name), size=(STAGING / name).stat().st_size)
+            shutil.copy2(published / name, binaries / name)
+            assert sha256(STAGING / name) == sha256(published / name)
+            report['binaries'][name] = dict(sha256=sha256(published / name), size=(published / name).stat().st_size)
         report['build_state'] = 'compiled_and_linked'
         # Compilation alone missed the phone's failure while finalizing its
         # receipt: downloaded CPM dependencies can contain legitimate links.
         # Exercise the same payload fingerprint and copy used by build/stage.
-        payload = backend.tree_fingerprint(STAGING)
+        payload = backend.tree_fingerprint(published)
         deployment_copy = WORK / 'deployment-copy'
-        backend.snapshot_source(STAGING, deployment_copy, recover_build_binaries=False)
+        backend.snapshot_source(published, deployment_copy, recover_build_binaries=False)
         assert not (deployment_copy / '.cpm-cache').exists(), 'Compiler cache leaked into deployment'
         assert backend.tree_fingerprint(deployment_copy) == payload, 'Built payload changed during staging'
         report['deployment_payload'] = dict(sha256=payload, snapshot_matches=True,

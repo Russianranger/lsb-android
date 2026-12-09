@@ -96,6 +96,10 @@ def prepare_meshes(root, identity, download=True):
         print(message,flush=True);status('preparing_meshes',message)
     return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache')
 
+class ServerCommandError(RuntimeError):
+    """The command exited on its own with an error, with no writer left running."""
+
+
 def command(args, cwd=None, stdin=None, stdout=None, timeout=3600, env=None):
     cancelled()
     with (LOGS/'operation.log').open('ab') as log:
@@ -105,7 +109,7 @@ def command(args, cwd=None, stdin=None, stdout=None, timeout=3600, env=None):
             cancelled()
             if time.monotonic()>deadline:raise RuntimeError('Server command timed out: '+str(args[0]))
             time.sleep(.15)
-        if p.returncode:raise RuntimeError('Server command failed: '+str(args[0])+' (exit '+str(p.returncode)+'). See Server operation log.')
+        if p.returncode:raise ServerCommandError('Server command failed: '+str(args[0])+' (exit '+str(p.returncode)+'). See Server operation log.')
 
 def stop_children():
     for p in reversed(children):
@@ -220,19 +224,24 @@ def cache_stats(env):
         return values or None
     except (OSError,subprocess.TimeoutExpired):return None
 
-def build(root, jobs, targets=None, report_path=None, solo_world=False):
+def build(root, jobs, targets=None, report_path=None, solo_world=False, incremental_dir=None, clean=False):
     checked_jobs(jobs)
+    # A compiled import may contain binaries from a different revision. Only
+    # the selected source's targets may enter a new managed build.
+    if incremental_dir is not None:
+        for name in ALL_PROCESSES:(root/name).unlink(missing_ok=True)
     programs=tuple(targets) if targets is not None else required_programs(root)
     if not programs or len(set(programs))!=len(programs) or not set(programs).issubset(required_programs(root)):
         raise ValueError('Invalid selected server build targets')
     report_path=report_path or LOGS/'build-report.json'
     root=root.resolve();started=time.time()
+    work=incremental_dir/'server' if incremental_dir is not None else root
     (root/'android-build.json').unlink(missing_ok=True)
     hook=Path(__file__).with_name('android-build.cmake').resolve()
     options=['-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER=gcc-15','-DCMAKE_CXX_COMPILER=g++-15',
-             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(root/'.venv/bin/python'),
+             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(work/'.venv/bin/python'),
              '-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES='+str(hook)]
-    cache_options,cache_env,cache=compiler_cache(root)
+    cache_options,cache_env,cache=compiler_cache(work)
     options+=cache_options
     cache['before']=cache_stats(cache_env)
     report=dict(format=1,state='building',started_at=started,source=source_info(root),compiler_cache=cache,
@@ -245,28 +254,58 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False):
             install(root)
             report['solo_world'] = FORMAT
         report['patches']=apply_source_patches(root)
+        headers={}
+        if incremental_dir is not None:
+            import incremental
+            status('building','Checking the saved compiler workspace against this source…')
+            report['incremental'],headers=incremental.prepare(incremental_dir,root,options,hook,
+                    ALL_PROCESSES,clean,cancelled,command,atomic)
         atomic(report_path,report)
         status('building','Preparing the selected source and Python build dependencies…')
-        requirements=root/'tools/requirements.txt'
-        command(['/usr/bin/python3','-m','venv',str(root/'.venv')],timeout=120)
-        if requirements.is_file():command([root/'.venv/bin/pip','install','-r',requirements],cwd=root,timeout=1800)
-        # This is an isolated staging tree. A requested build must never retain
-        # an old executable just because CMake emits the new one in build/.
-        for name in programs:(root/name).unlink(missing_ok=True)
+        requirements=work/'tools/requirements.txt'
+        if incremental_dir is not None:
+            incremental.prepare_python(work,requirements,command,atomic)
+        else:
+            command(['/usr/bin/python3','-m','venv',str(work/'.venv')],timeout=120)
+            if requirements.is_file():command([work/'.venv/bin/pip','install','-r',requirements],cwd=work,timeout=1800)
+        if incremental_dir is None:
+            for name in programs:(root/name).unlink(missing_ok=True)
+        env=dict(cache_env or os.environ,PYTHONDONTWRITEBYTECODE='1')
         status('building','Configuring the server with jemalloc…')
-        command(['cmake','-S',root,'-B',root/'build',*options],cwd=root,env=cache_env)
-        status('building','Compiling '+', '.join(programs)+' with jemalloc'+(' · compiler cache enabled' if cache['enabled'] else ' · compiler cache not installed')+'…')
-        command(['cmake','--build',root/'build','--parallel',str(jobs),'--target',*programs],cwd=root,timeout=max(7200,21600//jobs),env=cache_env)
+        command(['cmake','-S',work,'-B',work/'build',*options],cwd=work,env=env)
+        if headers:incremental.preserve_header_times(headers)
+        message=('Checking dependencies and building changed server files' if report.get('incremental',{}).get('mode')=='incremental'
+                 else 'Compiling '+', '.join(programs)+' with jemalloc')
+        status('building',message+'…')
+        try:
+            command(['cmake','--build',work/'build','--parallel',str(jobs),'--target',*programs],cwd=work,timeout=max(7200,21600//jobs),env=env)
+        except ServerCommandError:
+            # Make/Ninja completed and cleaned their failed target. Their
+            # completed objects are useful when the source error is corrected.
+            if incremental_dir is not None:(incremental_dir/'interrupted').unlink(missing_ok=True)
+            raise
+        outputs=None
+        if incremental_dir is not None:
+            outputs=incremental.target_paths(work)
+            # Include files generated into the source by upstream, particularly
+            # scripts/enum/*.codegen.lua, in the independently deployable payload.
+            incremental.mirror(work,root,ALL_PROCESSES,cancelled,publishing=True)
         for name in programs:
-            if not (root/name).is_file():
-                found=[p for p in (root/'build').rglob(name) if p.is_file()]
+            binary=outputs.get(name) if outputs is not None else work/name
+            if binary is None:
+                raise RuntimeError('CMake did not report an executable target for '+name)
+            if not binary.is_file():
+                if outputs is not None:raise RuntimeError('Build did not produce '+name)
+                found=[p for p in (work/'build').rglob(name) if p.is_file()]
                 if len(found)!=1:raise RuntimeError('Build did not produce '+name)
-                shutil.copy2(found[0],root/name)
+                binary=found[0]
+            if binary!=root/name:shutil.copy2(binary,root/name)
         status('building','Checking ARM64 binaries and jemalloc linkage…')
         validate_binaries(root,programs)
         report['binaries']=validate_jemalloc(root,programs)
         cache['after']=cache_stats(cache_env)
         report.update(state='passed',finished_at=time.time(),elapsed_seconds=round(time.time()-started,2))
+        if incremental_dir is not None:(incremental_dir/'interrupted').unlink()
         atomic(root/'android-build.json',report)
         atomic(report_path,report)
         return report
@@ -371,26 +410,42 @@ def selected_source(req, content_hash):
     return result
 
 def build_source(req):
-    # Compiling never touches the active server/database. Only this workspace is replaced.
-    source=source_root(INPUT);workspace=STATE/'source-build';root=workspace/'server'
-    status('copying','Copying the selected source for a reusable jemalloc build…')
-    if workspace.exists():shutil.rmtree(workspace)
-    workspace.mkdir(parents=True)
-    snapshot_source(source,root,recover_build_binaries=False)
-    identity=selected_source(req,tree_fingerprint(root,include_binaries=False))
-    report=build(root,checked_jobs(req.get('jobs',2)),solo_world=req.get('solo_world') is True)
-    identity['expected_client']=report['source']['expected_client']
-    report.update(build_id=str(uuid.uuid4()),selected_source=identity,content_sha256=tree_fingerprint(root),
-                  content_fingerprint_version=PAYLOAD_FINGERPRINT_VERSION)
-    atomic(root/'android-build.json',report);atomic(LOGS/'build-report.json',report)
-    status('build_ready','Jemalloc build '+report['build_id'][:8]+' is ready. Choose its database, then check and deploy this exact build.',build=report)
+    import incremental
+    source=source_root(INPUT);workspace=STATE/'source-build'
+    with incremental.workspace_lock(workspace):
+        incremental.recover(workspace)
+        root=workspace/'pending'
+        try:
+            status('copying','Preparing the selected source for the incremental build…')
+            snapshot_source(source,root,recover_build_binaries=False)
+            identity=selected_source(req,tree_fingerprint(root,include_binaries=False))
+            report=build(root,checked_jobs(req.get('jobs',2)),solo_world=req.get('solo_world') is True,
+                         incremental_dir=workspace/'incremental',clean=req.get('clean_build') is True)
+            identity['expected_client']=report['source']['expected_client']
+            report.update(build_id=str(uuid.uuid4()),selected_source=identity,content_sha256=tree_fingerprint(root),
+                          content_fingerprint_version=PAYLOAD_FINGERPRINT_VERSION)
+            atomic(root/'android-build.json',report)
+            cancelled();incremental.publish(workspace)
+            atomic(LOGS/'build-report.json',report)
+            status('build_ready','Jemalloc build '+report['build_id'][:8]+' is ready. Choose its database, then check and deploy this exact build.',build=report)
+        finally:
+            # No child may keep writing private objects after a cancelled build
+            # releases its lock. The last published build remains independently usable.
+            stop_children()
+            if root.exists():shutil.rmtree(root)
+
 
 def check_solo_build_revision(report):
     if report.get('solo_world') == 1:
         raise ValueError('This early solo build has a squad startup issue. In Build step 2, enable handheld solo features and rebuild the fetched source, then stage it again with your current player data.')
 
 def load_build(build_id=None):
-    root=STATE/'source-build/server';path=root/'android-build.json'
+    workspace=STATE/'source-build'
+    root=workspace/'server';path=root/'android-build.json'
+    if not root.exists() and (workspace/'previous').exists():
+        # A process was killed between the two publication renames.
+        import incremental
+        with incremental.workspace_lock(workspace):incremental.recover(workspace)
     if not path.is_file():raise ValueError('Build the selected source with jemalloc first')
     report=json.loads(path.read_text())
     check_solo_build_revision(report)
