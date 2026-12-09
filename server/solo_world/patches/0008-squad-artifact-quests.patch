@@ -892,21 +892,29 @@ index 0eb2635..03a685c 100644
              end
  
 diff --git a/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua b/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
-index 74299f5..dd321e3 100644
+index 74299f5..e75005f 100644
 --- a/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
 +++ b/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
-@@ -13,10 +13,7 @@ entity.onTrigger = function(player, npc)
-     local whmAf3 = player:getQuestStatus(xi.questLog.SANDORIA, sandyQuests.PIEUJES_DECISION)
+@@ -14,15 +14,11 @@ entity.onTrigger = function(player, npc)
  
      -- WHM AF quests
--    if
+     if
 -        player:getMainJob() == xi.job.WHM and
 -        player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
--    then
-+    if xi.handheldSquad.meetsArtifactJob(player, xi.job.WHM, xi.settings.main.AF2_QUEST_LEVEL) then
-         if
-             whmAf2 == xi.questStatus.QUEST_COMPLETED and
-             whmAf3 == xi.questStatus.QUEST_AVAILABLE
++        whmAf2 == xi.questStatus.QUEST_COMPLETED and
++        whmAf3 == xi.questStatus.QUEST_AVAILABLE and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.WHM, xi.settings.main.AF2_QUEST_LEVEL)
+     then
+-        if
+-            whmAf2 == xi.questStatus.QUEST_COMPLETED and
+-            whmAf3 == xi.questStatus.QUEST_AVAILABLE
+-        then
+-            player:startEvent(552) -- Start Quest "Pieuje's Decision"
+-        end
++        player:startEvent(552) -- Start Quest "Pieuje's Decision"
+ 
+     -- San d'Oria Rank 10 (new default)
+     elseif
 diff --git a/scripts/zones/Heavens_Tower/npcs/Chumimi.lua b/scripts/zones/Heavens_Tower/npcs/Chumimi.lua
 index 4b84b0e..9d40072 100644
 --- a/scripts/zones/Heavens_Tower/npcs/Chumimi.lua
