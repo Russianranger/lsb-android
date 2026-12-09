@@ -4,6 +4,10 @@ describe('Handheld Artifact Armor', function()
     local function newParty(jobs)
         local client = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, level = 55, job = xi.job.WAR })
         local p = GetPlayerByID(client:getID())
+        -- The returning adventurer has seen the Rhapsodies intro and the Northern
+        -- San d'Oria scene for Rumors from the West (bit 0 of the mission status).
+        p:addMission(xi.mission.log_id.ROV, xi.mission.id.rov.RESONANCE)
+        p:setMissionStatus(xi.mission.log_id.SOA, 1)
         for slot, job in ipairs(jobs or { xi.job.WHM, xi.job.BLM }) do
             p:unlockJob(job)
             assert(HandheldSquadCreate(p:getID(), slot, slot == 1 and 'Mira' or 'Kira', job, 1))

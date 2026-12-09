@@ -8,6 +8,13 @@ describe('Handheld daily guild shop stock', function()
         player:setGil(1000000)
         player.entities:gotoAndTrigger('Kamilah')
 
+        -- Purchase packets from the same character have a 250 ms cooldown.
+        -- Advance the simulation's steady clock without changing the shop day.
+        local function buy(id, count)
+            xi.test.world:skipTime(1)
+            player.actions:guildBuy(id, count)
+        end
+
         local function quote(id)
             return player.actions:guildBuyList()[id]
         end
@@ -22,10 +29,10 @@ describe('Handheld daily guild shop stock', function()
         local opening = quote(sheet)
         assert(opening and opening.count == 34, 'initial catalog stock')
         for _, count in ipairs({ 12, 12, 10 }) do
-            player.actions:guildBuy(sheet, count)
+            buy(sheet, count)
         end
         assert(quote(sheet).count == 0 and player:getItemCount(sheet) == 34, 'finite purchases')
-        player.actions:guildBuy(sheet, 1)
+        buy(sheet, 1)
         restartShop()
         assert(quote(sheet).count == 0 and quote(sheet).price == opening.price, 'same-day reboot restocked or repriced')
 
@@ -48,8 +55,8 @@ describe('Handheld daily guild shop stock', function()
         restartShop()
         assert(quote(sheet).count == 100 and quote(armor).count == 1, 'offline daily delivery')
         assert(quote(sheet).price >= player.actions:guildSellList()[sheet].price, 'same-shop resale profit')
-        player.actions:guildBuy(sheet, 1)
-        player.actions:guildBuy(armor, 1)
+        buy(sheet, 1)
+        buy(armor, 1)
         restartShop()
         assert(quote(sheet).count == 99 and quote(armor).count == 0, 'extra same-day delivery')
         xi.test.world:skipVanaDays(9)
