@@ -937,7 +937,13 @@ public final class MainActivity extends Activity {
             case "incremental":
                 int changed=incremental.optInt("changed_files",-1),removed=incremental.optInt("removed_files",-1);
                 if(changed<0||removed<0)return "Incremental build";
-                return "Incremental build\nSource files · "+changed+" added or changed · "+removed+" removed";
+                String summary="Incremental build\nSource files · "+changed+" added or changed · "+removed+" removed";
+                JSONArray rebuilt=incremental.optJSONArray("rebuilt_programs"),programs=build.optJSONArray("programs");
+                if(rebuilt==null||programs==null)return summary;
+                List<String> names=new ArrayList<>();
+                for(int i=0;i<rebuilt.length();i++)names.add(rebuilt.optString(i));
+                return summary+"\nServer executables reused · "+(programs.length()-names.size())+" of "+programs.length()
+                    +(names.isEmpty()?"":"\nRebuilt · "+String.join(", ",names));
             default:return "";
         }
     }
@@ -1105,6 +1111,7 @@ public final class MainActivity extends Activity {
             if(build.optInt("solo_world",0)==2)compile.addView(label("This is the 0.8.1 solo server. Rebuild and copy your current player data to use multiple active mates, Ventures and the new world features.",13,ACCENT));
             if(build.optInt("solo_world",0)==3)compile.addView(label("This is the 0.8.2 solo server. Rebuild with handheld solo features and copy your current player data to enable the Squadmates game menu.",13,ACCENT));
             if(build.optInt("solo_world",0)==4)compile.addView(label("For live map, inventory and full squad controls on the second screen, rebuild with handheld solo features. Choose Keep current player data in step 3 and deploy the checked pair.",13,ACCENT));
+            if(build.optInt("solo_world",0)==5)compile.addView(label("Run Step 2 with handheld solo features for the quest and guild updates. Choose Keep current player data in Step 3 to bring your progress forward.",13,ACCENT));
             if(!earlySoloBuild&&!built&&buildId.isEmpty()&&"passed".equals(build.optString("state"))&&"jemalloc".equals(build.optString("allocator"))){
                 compile.addView(label("A successful build from the previous app version is available. Verify its saved binaries and assign a build ID to reuse it without compiling again.",13,ACCENT));
                 button(compile,"Verify and reuse previous successful build",()->run("Verifying previous jemalloc build",(ctx,p)->ServerRuntime.get(ctx).performBuild("adopt-build","","","",p))).setEnabled(sr.toolsCurrent()&&idle);
