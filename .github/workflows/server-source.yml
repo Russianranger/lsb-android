@@ -76,6 +76,13 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Get the 0.8.6 server tools for the on-device upgrade test
+        uses: actions/checkout@v4
+        with:
+          ref: 03bd1d8b8aacc3d13e16d6312542d5b4c392e0b7
+          path: out/baseline-0.8.6
+          sparse-checkout: server
+          persist-credentials: false
       - uses: actions/cache/restore@v4
         id: compiler-cache
         continue-on-error: true

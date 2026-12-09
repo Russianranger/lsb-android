@@ -51,6 +51,52 @@ local function recallOrder(player)
     return value == 0 and '' or tostring(value)
 end
 
+-- Only artifact quest scripts call this. Prefer the player's own main job,
+-- then eligible personal mates in the order in which they were called.
+xi.handheldSquad.firstArtifactJob = function(player, minimumLevel, accepts)
+    local level, main = player:getMainLvl(), player:getMainJob()
+    if level < minimumLevel then return nil end
+    if accepts(main) then return main end
+
+    local order = recallOrder(player)
+    if order == '' then return nil end
+    local members = {}
+    if not player:canUseMisc(xi.zoneMisc.TRUST) and bit.band(player:getZone():getTypeMask(), xi.zoneType.CITY) ~= 0 then
+        -- An already called party travels through cities where Trusts cannot
+        -- spawn. Its saved jobs cannot be edited or sent away until dismissed.
+        -- Read once per visit, even for an NPC shared by fifteen quest scripts.
+        local data = player:getData()
+        if not data.handheldArtifactParty then
+            local awaySlots = HandheldVentures(player:getID())
+            local party = {}
+            for slot, mate in pairs(HandheldSquadRoster(player:getID())) do
+                if not awaySlots[slot] and order:find(tostring(slot), 1, true) then
+                    party[slot] = { job = mate.main, level = progress(mate, mate.main).level }
+                end
+            end
+            data.handheldArtifactParty = party
+        end
+        members = data.handheldArtifactParty
+    else
+        for _, mate in pairs(player:getPartyWithTrusts()) do
+            if ownMate(player, mate) and mate:isAlive() and not HandheldMateWasReleased(mate) and mate:getZoneID() == player:getZoneID() then
+                members[mate:getLocalVar('HH_SLOT')] = { job = mate:getMainJob(), level = mate:getMainLvl() }
+            end
+        end
+    end
+    for digit in order:gmatch('[1-6]') do
+        local mate = members[tonumber(digit)]
+        if mate and mate.level >= minimumLevel and accepts(mate.job) then return mate.job end
+    end
+    return nil
+end
+
+xi.handheldSquad.meetsArtifactJob = function(player, job, minimumLevel)
+    return xi.handheldSquad.firstArtifactJob(player, minimumLevel or 1, function(candidate)
+        return candidate == job
+    end) ~= nil
+end
+
 local function forgetSlot(player, slot)
     local order, removed = recallOrder(player):gsub(tostring(slot), '')
     if removed > 0 then player:setCharVar(recallVar, tonumber(order) or 0) end
@@ -562,6 +608,7 @@ end
 
 module:addOverride('xi.player.onGameIn', function(player, firstLogin, zoning)
     super(player, firstLogin, zoning)
+    player:getData().handheldArtifactParty = nil
     local order = recallOrder(player)
     if order == '' then return end
     if not zoning then

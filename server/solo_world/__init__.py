@@ -1,4 +1,5 @@
 """Build and operate the optional handheld world inside the managed LSB generation."""
+import hashlib
 import shutil
 import subprocess
 import time
@@ -6,9 +7,13 @@ from pathlib import Path
 
 from . import settings
 
-FORMAT = 5
+FORMAT = 6
 MODULES = ("handheld_solo", "handheld_squad")
 ASSETS = Path(__file__).resolve().parent
+# An exported 0.8.6 source can already contain the managed squad script.
+PREVIOUS_MODULE_FILES = {
+    "handheld_squad/lua/squad.lua": "4773465568424844a55d995fef3799b07550ce87176d0804eed8b94a435fb79a",
+}
 
 
 def install(root):
@@ -20,7 +25,9 @@ def install(root):
         raise ValueError("This server source does not support the handheld world modules.")
     for filename in ("0001-personal-squad.patch", "0002-auction-demand.patch",
                      "0003-personal-squad-release.patch", "0004-battlefield-companions.patch",
-                     "0005-multiple-personal-mates.patch"):
+                     "0005-multiple-personal-mates.patch", "0006-short-quest-waits.patch",
+                     "0007-independent-guild-contracts.patch", "0008-squad-artifact-quests.patch",
+                     "0009-daily-guild-stock.patch"):
         patch = ASSETS / "patches" / filename
         args = ["git", "apply", "--whitespace=nowarn"]
         if subprocess.run(args + ["--check", str(patch)], cwd=root, capture_output=True).returncode == 0:
@@ -34,8 +41,14 @@ def install(root):
         # A re-import may already contain these names. Preserve independent user edits.
         if target.exists():
             for item in target.rglob("*"):
+                if not item.is_file():
+                    continue
                 original = source / item.relative_to(target)
-                if item.is_file() and (not original.is_file() or item.read_bytes() != original.read_bytes()):
+                installed = item.read_bytes()
+                if original.is_file() and installed == original.read_bytes():
+                    continue
+                previous = PREVIOUS_MODULE_FILES.get(item.relative_to(modules).as_posix())
+                if not previous or hashlib.sha256(installed).hexdigest() != previous:
                     raise ValueError(f"Conflicting files in modules/{name}. Choose a clean source snapshot.")
         shutil.copytree(source, target, dirs_exist_ok=True)
     content = init.read_text()

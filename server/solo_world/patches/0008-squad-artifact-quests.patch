@@ -1,0 +1,1099 @@
+diff --git a/scripts/quests/ahtUrhgan/BLU_AF1_Beginnings.lua b/scripts/quests/ahtUrhgan/BLU_AF1_Beginnings.lua
+index 9737834..8f5b279 100644
+--- a/scripts/quests/ahtUrhgan/BLU_AF1_Beginnings.lua
++++ b/scripts/quests/ahtUrhgan/BLU_AF1_Beginnings.lua
+@@ -51,8 +51,7 @@ quest.sections =
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedMission(xi.mission.log_id.TOAU, xi.mission.id.toau.IMMORTAL_SENTRIES) and
+                 player:hasCompletedQuest(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.AN_EMPTY_VESSEL) and
+-                player:getMainJob() == xi.job.BLU and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BLU, xi.settings.main.AF1_QUEST_LEVEL) and
+                 xi.quest.getVar(player, xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.AN_EMPTY_VESSEL, 'completeEvent') == 0
+         end,
+ 
+@@ -74,7 +73,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_ACCEPTED and
+-                player:getMainJob() == xi.job.BLU
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BLU)
+         end,
+ 
+         [xi.zone.AHT_URHGAN_WHITEGATE] =
+diff --git a/scripts/quests/ahtUrhgan/BLU_AF2_Omens.lua b/scripts/quests/ahtUrhgan/BLU_AF2_Omens.lua
+index cf37236..282031f 100644
+--- a/scripts/quests/ahtUrhgan/BLU_AF2_Omens.lua
++++ b/scripts/quests/ahtUrhgan/BLU_AF2_Omens.lua
+@@ -28,8 +28,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.BEGINNINGS) and
+-                player:getMainJob() == xi.job.BLU and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BLU, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.AHT_URHGAN_WHITEGATE] =
+diff --git a/scripts/quests/ahtUrhgan/BLU_AF3_Transformations.lua b/scripts/quests/ahtUrhgan/BLU_AF3_Transformations.lua
+index 2623e81..f1bf789 100644
+--- a/scripts/quests/ahtUrhgan/BLU_AF3_Transformations.lua
++++ b/scripts/quests/ahtUrhgan/BLU_AF3_Transformations.lua
+@@ -29,8 +29,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.OMENS) and
+-                player:getMainJob() == xi.job.BLU and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BLU, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.AHT_URHGAN_WHITEGATE] =
+diff --git a/scripts/quests/ahtUrhgan/COR_AF1_Equipped_for_All_Occasions.lua b/scripts/quests/ahtUrhgan/COR_AF1_Equipped_for_All_Occasions.lua
+index 9c85847..d9820ca 100644
+--- a/scripts/quests/ahtUrhgan/COR_AF1_Equipped_for_All_Occasions.lua
++++ b/scripts/quests/ahtUrhgan/COR_AF1_Equipped_for_All_Occasions.lua
+@@ -23,8 +23,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.COR and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.COR, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.ARRAPAGO_REEF] =
+diff --git a/scripts/quests/ahtUrhgan/COR_AF2_Navigating_the_Unfriendly_Seas.lua b/scripts/quests/ahtUrhgan/COR_AF2_Navigating_the_Unfriendly_Seas.lua
+index 7ebac85..06982ba 100644
+--- a/scripts/quests/ahtUrhgan/COR_AF2_Navigating_the_Unfriendly_Seas.lua
++++ b/scripts/quests/ahtUrhgan/COR_AF2_Navigating_the_Unfriendly_Seas.lua
+@@ -23,8 +23,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:getQuestStatus(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.EQUIPPED_FOR_ALL_OCCASIONS) == xi.questStatus.QUEST_COMPLETED and
+-                player:getMainJob() == xi.job.COR and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.COR, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.ARRAPAGO_REEF] =
+diff --git a/scripts/quests/ahtUrhgan/COR_AF3_Against_All_Odds.lua b/scripts/quests/ahtUrhgan/COR_AF3_Against_All_Odds.lua
+index 048d68d..c398b25 100644
+--- a/scripts/quests/ahtUrhgan/COR_AF3_Against_All_Odds.lua
++++ b/scripts/quests/ahtUrhgan/COR_AF3_Against_All_Odds.lua
+@@ -21,8 +21,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:getQuestStatus(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.NAVIGATING_THE_UNFRIENDLY_SEAS) == xi.questStatus.QUEST_COMPLETED and
+-                player:getMainJob() == xi.job.COR and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.COR, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.AHT_URHGAN_WHITEGATE] =
+diff --git a/scripts/quests/ahtUrhgan/PUP_AF3_Puppetmaster_Blues.lua b/scripts/quests/ahtUrhgan/PUP_AF3_Puppetmaster_Blues.lua
+index 3971aff..7ee3a3b 100644
+--- a/scripts/quests/ahtUrhgan/PUP_AF3_Puppetmaster_Blues.lua
++++ b/scripts/quests/ahtUrhgan/PUP_AF3_Puppetmaster_Blues.lua
+@@ -18,8 +18,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.OPERATION_TEATIME) and
+-                player:getMainJob() == xi.job.PUP and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.PUP, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.AHT_URHGAN_WHITEGATE] =
+diff --git a/scripts/quests/bastok/DRK_AF1_Dark_Legacy.lua b/scripts/quests/bastok/DRK_AF1_Dark_Legacy.lua
+index bd1dc39..b9460e8 100644
+--- a/scripts/quests/bastok/DRK_AF1_Dark_Legacy.lua
++++ b/scripts/quests/bastok/DRK_AF1_Dark_Legacy.lua
+@@ -25,8 +25,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.DRK and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DRK, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.METALWORKS] =
+diff --git a/scripts/quests/bastok/DRK_AF2_Dark_Puppet.lua b/scripts/quests/bastok/DRK_AF2_Dark_Puppet.lua
+index 2d4521e..19ccd2e 100644
+--- a/scripts/quests/bastok/DRK_AF2_Dark_Puppet.lua
++++ b/scripts/quests/bastok/DRK_AF2_Dark_Puppet.lua
+@@ -25,8 +25,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.DARK_LEGACY) and
+-                player:getMainJob() == xi.job.DRK and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DRK, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.METALWORKS] =
+diff --git a/scripts/quests/bastok/DRK_AF3_Blade_of_Evil.lua b/scripts/quests/bastok/DRK_AF3_Blade_of_Evil.lua
+index f85e7d8..1275205 100644
+--- a/scripts/quests/bastok/DRK_AF3_Blade_of_Evil.lua
++++ b/scripts/quests/bastok/DRK_AF3_Blade_of_Evil.lua
+@@ -23,8 +23,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.DARK_PUPPET) and
+-                player:getMainJob() == xi.job.DRK and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DRK, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.BEADEAUX] =
+diff --git a/scripts/quests/bastok/MNK_AF1_Ghosts_of_the_Past.lua b/scripts/quests/bastok/MNK_AF1_Ghosts_of_the_Past.lua
+index 6c8c6a7..9b9df64 100644
+--- a/scripts/quests/bastok/MNK_AF1_Ghosts_of_the_Past.lua
++++ b/scripts/quests/bastok/MNK_AF1_Ghosts_of_the_Past.lua
+@@ -42,8 +42,7 @@ quest.sections =
+             {
+                 onTrigger = function(player, npc)
+                     if
+-                        player:getMainJob() == xi.job.MNK and
+-                        player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                        xi.handheldSquad.meetsArtifactJob(player, xi.job.MNK, xi.settings.main.AF1_QUEST_LEVEL)
+                     then
+                         return quest:progressEvent(231)
+                     end
+diff --git a/scripts/quests/bastok/MNK_AF2_The_First_Meeting.lua b/scripts/quests/bastok/MNK_AF2_The_First_Meeting.lua
+index 09fbe13..6544517 100644
+--- a/scripts/quests/bastok/MNK_AF2_The_First_Meeting.lua
++++ b/scripts/quests/bastok/MNK_AF2_The_First_Meeting.lua
+@@ -24,8 +24,7 @@ quest.sections =
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 not quest:getMustZone(player) and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.GHOSTS_OF_THE_PAST) and
+-                player:getMainJob() == xi.job.MNK and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.MNK, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.PORT_BASTOK] =
+diff --git a/scripts/quests/bastok/MNK_AF3_True_Strength.lua b/scripts/quests/bastok/MNK_AF3_True_Strength.lua
+index e395486..9b3e7c9 100644
+--- a/scripts/quests/bastok/MNK_AF3_True_Strength.lua
++++ b/scripts/quests/bastok/MNK_AF3_True_Strength.lua
+@@ -24,8 +24,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.THE_FIRST_MEETING) and
+-                player:getMainJob() == xi.job.MNK and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.MNK, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.METALWORKS] =
+diff --git a/scripts/quests/bastok/WAR_AF1_The_Doorman.lua b/scripts/quests/bastok/WAR_AF1_The_Doorman.lua
+index 1671b05..f745f61 100644
+--- a/scripts/quests/bastok/WAR_AF1_The_Doorman.lua
++++ b/scripts/quests/bastok/WAR_AF1_The_Doorman.lua
+@@ -23,8 +23,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.WAR and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.WAR, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.BASTOK_MINES] =
+diff --git a/scripts/quests/bastok/WAR_AF2_The_Talekeepers_Truth.lua b/scripts/quests/bastok/WAR_AF2_The_Talekeepers_Truth.lua
+index 1d87c5c..fbe676f 100644
+--- a/scripts/quests/bastok/WAR_AF2_The_Talekeepers_Truth.lua
++++ b/scripts/quests/bastok/WAR_AF2_The_Talekeepers_Truth.lua
+@@ -24,8 +24,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.THE_DOORMAN) and
+-                player:getMainJob() == xi.job.WAR and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.WAR, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.BASTOK_MINES] =
+diff --git a/scripts/quests/bastok/WAR_AF3_The_Talekeepers_Gift.lua b/scripts/quests/bastok/WAR_AF3_The_Talekeepers_Gift.lua
+index 3327b33..01a5716 100644
+--- a/scripts/quests/bastok/WAR_AF3_The_Talekeepers_Gift.lua
++++ b/scripts/quests/bastok/WAR_AF3_The_Talekeepers_Gift.lua
+@@ -25,8 +25,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.BASTOK, xi.quest.id.bastok.THE_TALEKEEPERS_TRUTH) and
+-                player:getMainJob() == xi.job.WAR and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL and
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.WAR, xi.settings.main.AF3_QUEST_LEVEL) and
+                 quest:getVar(player, 'Timer') <= VanadielUniqueDay() and
+                 not quest:getMustZone(player)
+         end,
+diff --git a/scripts/quests/crystalWar/SCH_AF1_On_Sabbatical.lua b/scripts/quests/crystalWar/SCH_AF1_On_Sabbatical.lua
+index 12fd8ca..4f243a3 100644
+--- a/scripts/quests/crystalWar/SCH_AF1_On_Sabbatical.lua
++++ b/scripts/quests/crystalWar/SCH_AF1_On_Sabbatical.lua
+@@ -21,8 +21,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.SCH and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SCH, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.THE_ELDIEME_NECROPOLIS_S] =
+diff --git a/scripts/quests/crystalWar/SCH_AF2_Downward_Helix.lua b/scripts/quests/crystalWar/SCH_AF2_Downward_Helix.lua
+index 3205ef0..c3210f3 100644
+--- a/scripts/quests/crystalWar/SCH_AF2_Downward_Helix.lua
++++ b/scripts/quests/crystalWar/SCH_AF2_Downward_Helix.lua
+@@ -20,8 +20,7 @@ quest.sections =
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.CRYSTAL_WAR, xi.quest.id.crystalWar.ON_SABBATICAL) and
+                 xi.quest.getVar(player, xi.questLog.CRYSTAL_WAR, xi.quest.id.crystalWar.ON_SABBATICAL, 'Timer') <= VanadielUniqueDay() and
+-                player:getMainJob() == xi.job.SCH and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SCH, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.THE_ELDIEME_NECROPOLIS_S] =
+diff --git a/scripts/quests/jeuno/DNC_AF1_The_Unfinished_Waltz.lua b/scripts/quests/jeuno/DNC_AF1_The_Unfinished_Waltz.lua
+index 2a61f25..ee00019 100644
+--- a/scripts/quests/jeuno/DNC_AF1_The_Unfinished_Waltz.lua
++++ b/scripts/quests/jeuno/DNC_AF1_The_Unfinished_Waltz.lua
+@@ -21,8 +21,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.DNC and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.UPPER_JEUNO] =
+@@ -97,7 +96,7 @@ quest.sections =
+ 
+                         if
+                             hippoEvent == 0 and
+-                            player:getMainJob() == xi.job.DNC
++                            xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC)
+                         then
+                             return quest:progressEvent(12)
+                         elseif
+diff --git a/scripts/quests/jeuno/DNC_AF2_The_Road_to_Divadom.lua b/scripts/quests/jeuno/DNC_AF2_The_Road_to_Divadom.lua
+index b2d48cf..bd743dd 100644
+--- a/scripts/quests/jeuno/DNC_AF2_The_Road_to_Divadom.lua
++++ b/scripts/quests/jeuno/DNC_AF2_The_Road_to_Divadom.lua
+@@ -20,8 +20,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.THE_UNFINISHED_WALTZ) and
+-                player:getMainJob() == xi.job.DNC and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL and
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC, xi.settings.main.AF2_QUEST_LEVEL) and
+                 not quest:getMustZone(player) and
+                 quest:getVar(player, 'Timer') <= VanadielUniqueDay()
+         end,
+@@ -42,7 +41,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_ACCEPTED and
+-                player:getMainJob() == xi.job.DNC
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC)
+         end,
+ 
+         [xi.zone.UPPER_JEUNO] =
+diff --git a/scripts/quests/jeuno/DNC_AF3_Comeback_Queen.lua b/scripts/quests/jeuno/DNC_AF3_Comeback_Queen.lua
+index 0f21a3d..387bf80 100644
+--- a/scripts/quests/jeuno/DNC_AF3_Comeback_Queen.lua
++++ b/scripts/quests/jeuno/DNC_AF3_Comeback_Queen.lua
+@@ -29,8 +29,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.DNC and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL and
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC, xi.settings.main.AF3_QUEST_LEVEL) and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.THE_ROAD_TO_DIVADOM) and
+                 not quest:getMustZone(player) and
+                 quest:getVar(player, 'Timer') <= VanadielUniqueDay()
+diff --git a/scripts/quests/jeuno/Painful_Memory.lua b/scripts/quests/jeuno/Painful_Memory.lua
+index 039cd0e..db0a164 100644
+--- a/scripts/quests/jeuno/Painful_Memory.lua
++++ b/scripts/quests/jeuno/Painful_Memory.lua
+@@ -21,8 +21,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.PATH_OF_THE_BARD) and
+-                player:getMainJob() == xi.job.BRD and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BRD, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.LOWER_JEUNO] =
+diff --git a/scripts/quests/jeuno/Scattered_into_Shadow.lua b/scripts/quests/jeuno/Scattered_into_Shadow.lua
+index 87b545b..1178ddf 100644
+--- a/scripts/quests/jeuno/Scattered_into_Shadow.lua
++++ b/scripts/quests/jeuno/Scattered_into_Shadow.lua
+@@ -31,8 +31,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.WINGS_OF_GOLD) and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.BST
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BST, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.UPPER_JEUNO] =
+diff --git a/scripts/quests/jeuno/The_Circle_of_Time.lua b/scripts/quests/jeuno/The_Circle_of_Time.lua
+index 1afcdeb..b8f93c0 100644
+--- a/scripts/quests/jeuno/The_Circle_of_Time.lua
++++ b/scripts/quests/jeuno/The_Circle_of_Time.lua
+@@ -55,8 +55,7 @@ quest.sections =
+             {
+                 onTrigger = function(player, npc)
+                     if
+-                        player:getMainJob() ~= xi.job.BRD or
+-                        player:getMainLvl() < xi.settings.main.AF3_QUEST_LEVEL
++                        not xi.handheldSquad.meetsArtifactJob(player, xi.job.BRD, xi.settings.main.AF3_QUEST_LEVEL)
+                     then
+                         return
+                     end
+diff --git a/scripts/quests/jeuno/The_Requiem.lua b/scripts/quests/jeuno/The_Requiem.lua
+index db45b58..da6b416 100644
+--- a/scripts/quests/jeuno/The_Requiem.lua
++++ b/scripts/quests/jeuno/The_Requiem.lua
+@@ -27,8 +27,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.PAINFUL_MEMORY) and
+-                player:getMainJob() == xi.job.BRD and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BRD, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.LOWER_JEUNO] =
+diff --git a/scripts/quests/jeuno/Wings_of_Gold.lua b/scripts/quests/jeuno/Wings_of_Gold.lua
+index 004b511..cc445e9 100644
+--- a/scripts/quests/jeuno/Wings_of_Gold.lua
++++ b/scripts/quests/jeuno/Wings_of_Gold.lua
+@@ -18,8 +18,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.PATH_OF_THE_BEASTMASTER) and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.BST
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.BST, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.UPPER_JEUNO] =
+diff --git a/scripts/quests/jeuno/helpers.lua b/scripts/quests/jeuno/helpers.lua
+index 36d653a..c79f973 100644
+--- a/scripts/quests/jeuno/helpers.lua
++++ b/scripts/quests/jeuno/helpers.lua
+@@ -359,7 +359,10 @@ xi.jeuno.helpers.BorghertzQuests = {}
+ setmetatable(xi.jeuno.helpers.BorghertzQuests, { __index = Quest })
+ xi.jeuno.helpers.BorghertzQuests.__index = xi.jeuno.helpers.BorghertzQuests
+ 
++local handsByJob = {}
++
+ function xi.jeuno.helpers.BorghertzQuests:new(params)
++    handsByJob[params.requiredJobId] = params
+     local quest = Quest:new(xi.questLog.JEUNO, params.questId)
+ 
+     local borghertzQuests =
+@@ -387,16 +390,6 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+             return false
+         end
+ 
+-        -- Job check.
+-        if player:getMainJob() ~= params.requiredJobId then
+-            return false
+-        end
+-
+-        -- Level check.
+-        if player:getMainLvl() < 50 then
+-            return false
+-        end
+-
+         -- Any other Borghertz quest check.
+         for i = 1, #borghertzQuests do
+             if player:getQuestStatus(xi.questLog.JEUNO, borghertzQuests[i]) == xi.questStatus.QUEST_ACCEPTED then
+@@ -404,7 +397,33 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+             end
+         end
+ 
+-        return true
++        -- All fifteen quests share Guslam and event 155. Choose one eligible
++        -- job before offering the event, including when several mates qualify.
++        return xi.handheldSquad.firstArtifactJob(player, 50, function(job)
++            local entry = handsByJob[job]
++            return entry and player:getQuestStatus(xi.questLog.JEUNO, entry.questId) == xi.questStatus.QUEST_AVAILABLE and
++                player:getQuestStatus(entry.requiredLogId, entry.requiredQuestId) ~= xi.questStatus.QUEST_AVAILABLE
++        end) == params.requiredJobId
++    end
++
++    local function optionalCofferJob(player)
++        local zone = player:getZoneID()
++        -- One key can open one coffer. An in-progress gauntlet objective takes
++        -- precedence over optional armor from another eligible job in this zone.
++        if not player:hasKeyItem(xi.keyItem.OLD_GAUNTLETS) then
++            for _, entry in pairs(handsByJob) do
++                if entry.oldGauntletZoneId == zone and player:getQuestStatus(xi.questLog.JEUNO, entry.questId) == xi.questStatus.QUEST_ACCEPTED then
++                    return nil
++                end
++            end
++        end
++        local flags = player:getCharVar('[AF]ZilartCoffer')
++        return xi.handheldSquad.firstArtifactJob(player, 1, function(job)
++            local entry = handsByJob[job]
++            return entry and player:getQuestStatus(xi.questLog.JEUNO, entry.questId) ~= xi.questStatus.QUEST_AVAILABLE and
++                ((entry.optionalZoneId1 == zone and not utils.mask.getBit(flags, job * 2 - 1)) or
++                 (entry.optionalZoneId2 == zone and not utils.mask.getBit(flags, job * 2)))
++        end)
+     end
+ 
+     local function isFirstBorghertzQuest(player)
+@@ -435,7 +454,7 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+                 {
+                     onTrigger = function(player, npc)
+                         if canStartQuest(player) then
+-                            quest:setVar(player, 'Option', player:getMainJob())
++                            player:setLocalVar('HH_GuslamJob', params.requiredJobId)
+                             return quest:progressEvent(155)
+                         end
+                     end,
+@@ -444,8 +463,11 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+                 onEventFinish =
+                 {
+                     [155] = function(player, csid, option, npc)
+-                        if quest:getVar(player, 'Option') == player:getMainJob() then
+-                            quest:begin(player)
++                        if player:getLocalVar('HH_GuslamJob') == params.requiredJobId then
++                            player:setLocalVar('HH_GuslamJob', 0)
++                            if canStartQuest(player) then
++                                quest:begin(player)
++                            end
+                         end
+                     end,
+                 },
+@@ -616,7 +638,7 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+         {
+             check = function(player, status, vars)
+                 return status ~= xi.questStatus.QUEST_AVAILABLE and -- Quest must be already started or completed.
+-                    player:getMainJob() == params.requiredJobId and -- Player must be on the appropiate job.
++                    optionalCofferJob(player) == params.requiredJobId and
+                     not utils.mask.getBit(player:getCharVar('[AF]ZilartCoffer'), params.requiredJobId * 2 - 1)
+             end,
+ 
+@@ -639,7 +661,7 @@ function xi.jeuno.helpers.BorghertzQuests:new(params)
+         {
+             check = function(player, status, vars)
+                 return status ~= xi.questStatus.QUEST_AVAILABLE and
+-                    player:getMainJob() == params.requiredJobId and
++                    optionalCofferJob(player) == params.requiredJobId and
+                     not utils.mask.getBit(player:getCharVar('[AF]ZilartCoffer'), params.requiredJobId * 2)
+             end,
+ 
+diff --git a/scripts/quests/outlands/Ill_Take_the_Big_Box.lua b/scripts/quests/outlands/Ill_Take_the_Big_Box.lua
+index 3772d0b..23e7cf2 100644
+--- a/scripts/quests/outlands/Ill_Take_the_Big_Box.lua
++++ b/scripts/quests/outlands/Ill_Take_the_Big_Box.lua
+@@ -39,8 +39,7 @@ quest.sections =
+             {
+                 onTrigger = function(player, npc)
+                     if
+-                        player:getMainJob() ~= xi.job.NIN or
+-                        player:getMainLvl() < xi.settings.main.AF2_QUEST_LEVEL or
++                        not xi.handheldSquad.meetsArtifactJob(player, xi.job.NIN, xi.settings.main.AF2_QUEST_LEVEL) or
+                         player:needToZone()
+                     then
+                         return
+diff --git a/scripts/quests/outlands/SAM_AF1_The_Sacred_Katana.lua b/scripts/quests/outlands/SAM_AF1_The_Sacred_Katana.lua
+index 410a80c..618b9d1 100644
+--- a/scripts/quests/outlands/SAM_AF1_The_Sacred_Katana.lua
++++ b/scripts/quests/outlands/SAM_AF1_The_Sacred_Katana.lua
+@@ -24,8 +24,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.OUTLANDS, xi.quest.id.outlands.FORGE_YOUR_DESTINY) and
+-                player:getMainJob() == xi.job.SAM and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SAM, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.NORG] =
+diff --git a/scripts/quests/outlands/SAM_AF2_Yomi_Okuri.lua b/scripts/quests/outlands/SAM_AF2_Yomi_Okuri.lua
+index 1117cb9..3683fd7 100644
+--- a/scripts/quests/outlands/SAM_AF2_Yomi_Okuri.lua
++++ b/scripts/quests/outlands/SAM_AF2_Yomi_Okuri.lua
+@@ -26,8 +26,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.OUTLANDS, xi.quest.id.outlands.THE_SACRED_KATANA) and
+-                player:getMainJob() == xi.job.SAM and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SAM, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.NORG] =
+diff --git a/scripts/quests/outlands/SAM_AF3_A_Thief_in_Norg.lua b/scripts/quests/outlands/SAM_AF3_A_Thief_in_Norg.lua
+index a090b87..b61889c 100644
+--- a/scripts/quests/outlands/SAM_AF3_A_Thief_in_Norg.lua
++++ b/scripts/quests/outlands/SAM_AF3_A_Thief_in_Norg.lua
+@@ -26,8 +26,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.OUTLANDS, xi.quest.id.outlands.YOMI_OKURI) and
+-                player:getMainJob() == xi.job.SAM and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SAM, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.NORG] =
+diff --git a/scripts/quests/sandoria/Chasing_Quotas.lua b/scripts/quests/sandoria/Chasing_Quotas.lua
+index 675d7c2..b14670c 100644
+--- a/scripts/quests/sandoria/Chasing_Quotas.lua
++++ b/scripts/quests/sandoria/Chasing_Quotas.lua
+@@ -39,8 +39,7 @@ quest.sections =
+             {
+                 onTrigger = function(player, npc)
+                     if
+-                        player:getMainJob() ~= xi.job.DRG or
+-                        player:getMainLvl() < xi.settings.main.AF2_QUEST_LEVEL
++                        not xi.handheldSquad.meetsArtifactJob(player, xi.job.DRG, xi.settings.main.AF2_QUEST_LEVEL)
+                     then
+                         return
+                     end
+diff --git a/scripts/quests/sandoria/Messenger_From_Beyond.lua b/scripts/quests/sandoria/Messenger_From_Beyond.lua
+index 94d78a7..73351ee 100644
+--- a/scripts/quests/sandoria/Messenger_From_Beyond.lua
++++ b/scripts/quests/sandoria/Messenger_From_Beyond.lua
+@@ -22,8 +22,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.WHM
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.WHM, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.NORTHERN_SAN_DORIA] =
+diff --git a/scripts/quests/sandoria/Prelude_of_Black_and_White.lua b/scripts/quests/sandoria/Prelude_of_Black_and_White.lua
+index bee01e9..5c2d972 100644
+--- a/scripts/quests/sandoria/Prelude_of_Black_and_White.lua
++++ b/scripts/quests/sandoria/Prelude_of_Black_and_White.lua
+@@ -22,8 +22,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.SANDORIA, xi.quest.id.sandoria.MESSENGER_FROM_BEYOND) and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.WHM
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.WHM, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.CHATEAU_DORAGUILLE] =
+diff --git a/scripts/quests/sandoria/RDM_AF1_The_Crimson_Trial.lua b/scripts/quests/sandoria/RDM_AF1_The_Crimson_Trial.lua
+index e191741..f97e7ab 100644
+--- a/scripts/quests/sandoria/RDM_AF1_The_Crimson_Trial.lua
++++ b/scripts/quests/sandoria/RDM_AF1_The_Crimson_Trial.lua
+@@ -24,8 +24,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.RDM and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.RDM, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.SOUTHERN_SAN_DORIA] =
+diff --git a/scripts/quests/sandoria/RDM_AF2_Enveloped_in_Darkness.lua b/scripts/quests/sandoria/RDM_AF2_Enveloped_in_Darkness.lua
+index c281456..768ec33 100644
+--- a/scripts/quests/sandoria/RDM_AF2_Enveloped_in_Darkness.lua
++++ b/scripts/quests/sandoria/RDM_AF2_Enveloped_in_Darkness.lua
+@@ -25,8 +25,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.THE_CRIMSON_TRIAL) == xi.questStatus.QUEST_COMPLETED and
+-                player:getMainJob() == xi.job.RDM and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.RDM, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.CHATEAU_DORAGUILLE] =
+diff --git a/scripts/quests/sandoria/Sharpening_the_Sword.lua b/scripts/quests/sandoria/Sharpening_the_Sword.lua
+index c5cdfd0..4885d48 100644
+--- a/scripts/quests/sandoria/Sharpening_the_Sword.lua
++++ b/scripts/quests/sandoria/Sharpening_the_Sword.lua
+@@ -25,8 +25,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasTitle(xi.title.FAMILY_COUNSELOR) and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.PLD
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.PLD, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.NORTHERN_SAN_DORIA] =
+diff --git a/scripts/quests/windurst/RNG_AF1_Sin_Hunting.lua b/scripts/quests/windurst/RNG_AF1_Sin_Hunting.lua
+index a02cf8a..b0dfbd2 100644
+--- a/scripts/quests/windurst/RNG_AF1_Sin_Hunting.lua
++++ b/scripts/quests/windurst/RNG_AF1_Sin_Hunting.lua
+@@ -26,8 +26,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.RNG and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.RNG, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.WINDURST_WOODS] =
+diff --git a/scripts/quests/windurst/SMN_AF1_The_Puppet_Master.lua b/scripts/quests/windurst/SMN_AF1_The_Puppet_Master.lua
+index c8119f9..3a63e29 100644
+--- a/scripts/quests/windurst/SMN_AF1_The_Puppet_Master.lua
++++ b/scripts/quests/windurst/SMN_AF1_The_Puppet_Master.lua
+@@ -21,8 +21,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
+-                player:getMainJob() == xi.job.SMN and
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.SMN, xi.settings.main.AF1_QUEST_LEVEL) and
+                 not quest:getMustZone(player)
+         end,
+ 
+diff --git a/scripts/quests/windurst/THF_AF1_The_Tenshodo_Showdown.lua b/scripts/quests/windurst/THF_AF1_The_Tenshodo_Showdown.lua
+index 60a8234..95a1da7 100644
+--- a/scripts/quests/windurst/THF_AF1_The_Tenshodo_Showdown.lua
++++ b/scripts/quests/windurst/THF_AF1_The_Tenshodo_Showdown.lua
+@@ -22,8 +22,7 @@ quest.sections =
+     {
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.THF and
+-                player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.THF, xi.settings.main.AF1_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.WINDURST_WOODS] =
+@@ -134,8 +133,8 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_COMPLETED and
+                 player:getQuestStatus(xi.questLog.WINDURST, xi.quest.id.windurst.AS_THICK_AS_THIEVES) == xi.questStatus.QUEST_AVAILABLE and
+-                player:getMainJob() == xi.job.THF and
+-                player:getMainLvl() < xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.THF) and
++                not xi.handheldSquad.meetsArtifactJob(player, xi.job.THF, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.WINDURST_WOODS] =
+diff --git a/scripts/quests/windurst/THF_AF2_As_Thick_as_Thieves.lua b/scripts/quests/windurst/THF_AF2_As_Thick_as_Thieves.lua
+index 838015b..073edb5 100644
+--- a/scripts/quests/windurst/THF_AF2_As_Thick_as_Thieves.lua
++++ b/scripts/quests/windurst/THF_AF2_As_Thick_as_Thieves.lua
+@@ -116,8 +116,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.WINDURST, xi.quest.id.windurst.THE_TENSHODO_SHOWDOWN) and
+-                player:getMainJob() == xi.job.THF and
+-                player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.THF, xi.settings.main.AF2_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.WINDURST_WOODS] =
+diff --git a/scripts/quests/windurst/THF_AF3_Hitting_the_Marquisate.lua b/scripts/quests/windurst/THF_AF3_Hitting_the_Marquisate.lua
+index 08ec93b..a64ab12 100644
+--- a/scripts/quests/windurst/THF_AF3_Hitting_the_Marquisate.lua
++++ b/scripts/quests/windurst/THF_AF3_Hitting_the_Marquisate.lua
+@@ -67,8 +67,7 @@ quest.sections =
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 not quest:getMustZone(player) and
+                 player:hasCompletedQuest(xi.questLog.WINDURST, xi.quest.id.windurst.AS_THICK_AS_THIEVES) and
+-                player:getMainJob() == xi.job.THF and
+-                player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.THF, xi.settings.main.AF3_QUEST_LEVEL)
+         end,
+ 
+         [xi.zone.WINDURST_WOODS] =
+diff --git a/scripts/quests/hiddenQuests/Crafted_Dancer_Artifact.lua b/scripts/quests/hiddenQuests/Crafted_Dancer_Artifact.lua
+index 7263b5c..32cd12c 100644
+--- a/scripts/quests/hiddenQuests/Crafted_Dancer_Artifact.lua
++++ b/scripts/quests/hiddenQuests/Crafted_Dancer_Artifact.lua
+@@ -26,7 +26,7 @@ quest.sections =
+     {
+         check = function(player, questVars, vars)
+             return player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.THE_ROAD_TO_DIVADOM) and
+-                player:getMainJob() == xi.job.DNC
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC)
+         end,
+ 
+         [xi.zone.UPPER_JEUNO] =
+@@ -60,7 +60,7 @@ quest.sections =
+         check = function(player, questVars, vars)
+             return questVars.Prog > 0 and
+                 questVars.Status > 0 and
+-                player:getMainJob() == xi.job.DNC
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC)
+         end,
+ 
+         [xi.zone.BASTOK_MARKETS] =
+@@ -156,7 +156,7 @@ quest.sections =
+             return player:findItem(xi.item.DANCERS_TIARA_F - player:getGender()) and
+                 player:findItem(xi.item.DANCERS_BANGLES_F - player:getGender()) and
+                 player:findItem(xi.item.DANCERS_TOE_SHOES_F - player:getGender()) and
+-                player:getMainJob() == xi.job.DNC
++                xi.handheldSquad.meetsArtifactJob(player, xi.job.DNC)
+         end,
+ 
+         [xi.zone.BASTOK_MARKETS] =
+diff --git a/scripts/zones/Aht_Urhgan_Whitegate/npcs/Iruki-Waraki.lua b/scripts/zones/Aht_Urhgan_Whitegate/npcs/Iruki-Waraki.lua
+index 71c693b..814ef59 100644
+--- a/scripts/zones/Aht_Urhgan_Whitegate/npcs/Iruki-Waraki.lua
++++ b/scripts/zones/Aht_Urhgan_Whitegate/npcs/Iruki-Waraki.lua
+@@ -23,13 +23,10 @@ entity.onTrigger = function(player, npc)
+     local theWaywardAutomatonProgress = player:getCharVar('TheWaywardAutomatonProgress')
+     local operationTeaTime = player:getQuestStatus(xi.questLog.AHT_URHGAN, xi.quest.id.ahtUrhgan.OPERATION_TEATIME)
+     local operationTeaTimeProgress = player:getCharVar('OperationTeaTimeProgress')
+-    local playerLvl = player:getMainLvl()
+-    local playerJob = player:getMainJob()
+ 
+     --Quest: The Wayward Automaton
+     if
+-        playerJob == xi.job.PUP and
+-        playerLvl >= xi.settings.main.AF1_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.PUP, xi.settings.main.AF1_QUEST_LEVEL) and
+         noStringsAttached == xi.questStatus.QUEST_COMPLETED and
+         theWaywardAutomaton == xi.questStatus.QUEST_AVAILABLE
+     then
+@@ -45,26 +42,19 @@ entity.onTrigger = function(player, npc)
+     then
+         player:startEvent(776) -- tell him you found Automaton
+     elseif
+-        playerJob == xi.job.PUP and
+-        playerLvl < xi.settings.main.AF2_QUEST_LEVEL and
++        not xi.handheldSquad.meetsArtifactJob(player, xi.job.PUP, xi.settings.main.AF2_QUEST_LEVEL) and
+         theWaywardAutomaton == xi.questStatus.QUEST_COMPLETED
+     then
+         player:startEvent(777)
+     elseif
+-        playerJob ~= xi.job.PUP and
+-        theWaywardAutomaton == xi.questStatus.QUEST_COMPLETED
+-    then
+-        player:startEvent(777)
+-    elseif
+-        playerJob ~= xi.job.PUP and
++        not xi.handheldSquad.meetsArtifactJob(player, xi.job.PUP) and
+         noStringsAttached == xi.questStatus.QUEST_COMPLETED
+     then
+         player:startEvent(267) -- asking you how are you doing with your automaton
+ 
+     --Quest: Operation teatime
+     elseif
+-        playerJob == xi.job.PUP and
+-        playerLvl >= xi.settings.main.AF2_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.PUP, xi.settings.main.AF2_QUEST_LEVEL) and
+         noStringsAttached == xi.questStatus.QUEST_COMPLETED and
+         theWaywardAutomaton == xi.questStatus.QUEST_COMPLETED and
+         operationTeaTime == xi.questStatus.QUEST_AVAILABLE
+diff --git a/scripts/zones/Bastok_Markets_[S]/npcs/Loussaire.lua b/scripts/zones/Bastok_Markets_[S]/npcs/Loussaire.lua
+index fdfef19..ab29e08 100644
+--- a/scripts/zones/Bastok_Markets_[S]/npcs/Loussaire.lua
++++ b/scripts/zones/Bastok_Markets_[S]/npcs/Loussaire.lua
+@@ -12,8 +12,6 @@ local entity = {}
+ -- Disable cyclomatic complexity check for this function:
+ -- luacheck: ignore 561
+ entity.onTrigger = function(player, npc)
+-    local mLvl          = player:getMainLvl()
+-    local mJob          = player:getMainJob()
+     local downwardHelix = player:getQuestStatus(xi.questLog.CRYSTAL_WAR, xi.quest.id.crystalWar.DOWNWARD_HELIX)
+ 
+     -- Controls the progress of each step. Everything will start at 1 and end at 4 (complete).
+@@ -56,8 +54,7 @@ entity.onTrigger = function(player, npc)
+         -- Nothing in progress and meet the starting requirements.
+         elseif
+             downwardHelix == xi.questStatus.QUEST_COMPLETED and
+-            mJob == xi.job.SCH and
+-            mLvl >= xi.settings.main.AF2_QUEST_LEVEL
++            xi.handheldSquad.meetsArtifactJob(player, xi.job.SCH, xi.settings.main.AF2_QUEST_LEVEL)
+         then
+             -- If a player has completed any of the paths, it will be a different cutscene.
+             local counter = 0
+diff --git a/scripts/zones/Chateau_dOraguille/npcs/Curilla.lua b/scripts/zones/Chateau_dOraguille/npcs/Curilla.lua
+index 22bb4f5..7ceb968 100644
+--- a/scripts/zones/Chateau_dOraguille/npcs/Curilla.lua
++++ b/scripts/zones/Chateau_dOraguille/npcs/Curilla.lua
+@@ -42,8 +42,6 @@ local trustMemory = function(player)
+ end
+ 
+ entity.onTrigger = function(player, npc)
+-    local mLvl = player:getMainLvl()
+-    local mJob = player:getMainJob()
+     local envelopedInDarkness = player:getQuestStatus(xi.questLog.SANDORIA, sandyQuests.ENVELOPED_IN_DARKNESS)
+     local peaceForTheSpirit = player:getQuestStatus(xi.questLog.SANDORIA, sandyQuests.PEACE_FOR_THE_SPIRIT)
+     local rank3 = player:getRank(player:getNation()) >= 3 and 1 or 0
+@@ -68,8 +66,7 @@ entity.onTrigger = function(player, npc)
+             player:startEvent(108)
+         end
+     elseif
+-        mJob == xi.job.RDM and
+-        mLvl >= xi.settings.main.AF2_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.RDM, xi.settings.main.AF2_QUEST_LEVEL) and
+         envelopedInDarkness == xi.questStatus.QUEST_COMPLETED and
+         peaceForTheSpirit == xi.questStatus.QUEST_AVAILABLE
+     then
+diff --git a/scripts/zones/Chateau_dOraguille/npcs/Rahal.lua b/scripts/zones/Chateau_dOraguille/npcs/Rahal.lua
+index dcc2bf7..470b47f 100644
+--- a/scripts/zones/Chateau_dOraguille/npcs/Rahal.lua
++++ b/scripts/zones/Chateau_dOraguille/npcs/Rahal.lua
+@@ -19,10 +19,10 @@ entity.onTrigger = function(player, npc)
+     elseif crestProgress == 5 and hasDragonCurseRemedy then
+         player:startEvent(122) -- Reminder to go to Gelsba
+ 
+-    -- Completed AF2, AF3 available, and currently on DRG.  No level check, since they cleared AF2.
++    -- AF2 completion supplies the prerequisite for this DRG job check.
+     elseif
+         player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.CHASING_QUOTAS) == xi.questStatus.QUEST_COMPLETED and
+-        stalkerQuest == xi.questStatus.QUEST_AVAILABLE and player:getMainJob() == xi.job.DRG
++        stalkerQuest == xi.questStatus.QUEST_AVAILABLE and xi.handheldSquad.meetsArtifactJob(player, xi.job.DRG)
+     then
+         if player:getCharVar('KnightStalker_Declined') == 0 then
+             player:startEvent(121) -- Start AF3
+diff --git a/scripts/zones/Chateau_dOraguille/npcs/_6h0.lua b/scripts/zones/Chateau_dOraguille/npcs/_6h0.lua
+index 0eb2635..03a685c 100644
+--- a/scripts/zones/Chateau_dOraguille/npcs/_6h0.lua
++++ b/scripts/zones/Chateau_dOraguille/npcs/_6h0.lua
+@@ -40,7 +40,6 @@ local function TrustMemory(player)
+ end
+ 
+ entity.onTrigger = function(player, npc)
+-    local mLvl = player:getMainLvl()
+     local aBoysDream = player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.A_BOYS_DREAM)
+     local underOath = player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.UNDER_OATH)
+ 
+@@ -48,7 +47,7 @@ entity.onTrigger = function(player, npc)
+     if player:getCharVar('UnderOathCS') == 8 then
+         player:startEvent(89)
+     elseif
+-        player:getMainJob() == xi.job.PLD and mLvl >= xi.settings.main.AF2_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.PLD, xi.settings.main.AF2_QUEST_LEVEL) and
+         aBoysDream == xi.questStatus.QUEST_COMPLETED and underOath == xi.questStatus.QUEST_AVAILABLE
+     then
+         player:startEvent(90) -- Start
+@@ -79,7 +78,7 @@ entity.onEventFinish = function(player, csid, option, npc)
+         if player:getFreeSlotsCount() == 0 then
+             player:messageSpecial(ID.text.ITEM_CANNOT_BE_OBTAINED, xi.item.GALLANT_LEGGINGS)
+         else
+-            if player:getMainJob() == xi.job.PLD then
++            if xi.handheldSquad.meetsArtifactJob(player, xi.job.PLD) then
+                 player:addQuest(xi.questLog.SANDORIA, xi.quest.id.sandoria.UNDER_OATH)
+             end
+ 
+diff --git a/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua b/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
+index 74299f5..dd321e3 100644
+--- a/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
++++ b/scripts/zones/Chateau_dOraguille/npcs/_6h1.lua
+@@ -13,10 +13,7 @@ entity.onTrigger = function(player, npc)
+     local whmAf3 = player:getQuestStatus(xi.questLog.SANDORIA, sandyQuests.PIEUJES_DECISION)
+ 
+     -- WHM AF quests
+-    if
+-        player:getMainJob() == xi.job.WHM and
+-        player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL
+-    then
++    if xi.handheldSquad.meetsArtifactJob(player, xi.job.WHM, xi.settings.main.AF2_QUEST_LEVEL) then
+         if
+             whmAf2 == xi.questStatus.QUEST_COMPLETED and
+             whmAf3 == xi.questStatus.QUEST_AVAILABLE
+diff --git a/scripts/zones/Heavens_Tower/npcs/Chumimi.lua b/scripts/zones/Heavens_Tower/npcs/Chumimi.lua
+index 4b84b0e..9d40072 100644
+--- a/scripts/zones/Heavens_Tower/npcs/Chumimi.lua
++++ b/scripts/zones/Heavens_Tower/npcs/Chumimi.lua
+@@ -35,13 +35,10 @@ entity.onTrigger = function(player, npc)
+     local theThreeMagi = player:getQuestStatus(xi.questLog.WINDURST, xi.quest.id.windurst.THE_THREE_MAGI)
+     local recollections = player:getQuestStatus(xi.questLog.WINDURST, xi.quest.id.windurst.RECOLLECTIONS)
+     local rootProblem = player:getQuestStatus(xi.questLog.WINDURST, xi.quest.id.windurst.THE_ROOT_OF_THE_PROBLEM)
+-    local mLvl = player:getMainLvl()
+-    local mJob = player:getMainJob()
+ 
+     if
+         theThreeMagi == xi.questStatus.QUEST_AVAILABLE and
+-        mJob == xi.job.BLM and
+-        mLvl >= xi.settings.main.AF1_QUEST_LEVEL
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.BLM, xi.settings.main.AF1_QUEST_LEVEL)
+     then
+         player:startEvent(260, 0, 613, 0, 0, xi.item.METEORITE, xi.item.GLOWSTONE) -- Start Quest "The Three Magi"
+     elseif theThreeMagi == xi.questStatus.QUEST_ACCEPTED then
+@@ -49,13 +46,12 @@ entity.onTrigger = function(player, npc)
+     elseif
+         theThreeMagi == xi.questStatus.QUEST_COMPLETED and
+         recollections == xi.questStatus.QUEST_AVAILABLE and
+-        (mJob == xi.job.BLM and mLvl < xi.settings.main.AF2_QUEST_LEVEL or mJob ~= xi.job.BLM)
++        not xi.handheldSquad.meetsArtifactJob(player, xi.job.BLM, xi.settings.main.AF2_QUEST_LEVEL)
+     then
+         player:startEvent(268) -- New standard dialog after "The Three Magi"
+     elseif
+         theThreeMagi == xi.questStatus.QUEST_COMPLETED and
+-        mJob == xi.job.BLM and
+-        mLvl >= xi.settings.main.AF2_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.BLM, xi.settings.main.AF2_QUEST_LEVEL) and
+         not player:needToZone() and
+         recollections == xi.questStatus.QUEST_AVAILABLE
+     then
+@@ -68,8 +64,7 @@ entity.onTrigger = function(player, npc)
+     elseif
+         recollections == xi.questStatus.QUEST_COMPLETED and
+         rootProblem == xi.questStatus.QUEST_AVAILABLE and
+-        mJob == xi.job.BLM and
+-        mLvl >= 50 and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.BLM, 50) and
+         not player:needToZone()
+     then
+         player:startEvent(276, 0, xi.item.SQUARE_OF_SILK_CLOTH) -- Start Quest "The Root of The problem"
+diff --git a/scripts/zones/Lower_Jeuno/npcs/_6t2.lua b/scripts/zones/Lower_Jeuno/npcs/_6t2.lua
+index cf68575..78f611f 100755
+--- a/scripts/zones/Lower_Jeuno/npcs/_6t2.lua
++++ b/scripts/zones/Lower_Jeuno/npcs/_6t2.lua
+@@ -10,17 +10,13 @@ local entity = {}
+ entity.onTrigger = function(player, npc)
+     local aNewDawn      = player:getQuestStatus(xi.questLog.JEUNO, xi.quest.id.jeuno.A_NEW_DAWN)
+     local aNewDawnEvent = player:getCharVar('ANewDawn_Event')
+-    local mLvl          = player:getMainLvl()
+ 
+     -- A New Dawn (BST AF3)
+     if
+         player:getQuestStatus(xi.questLog.JEUNO, xi.quest.id.jeuno.SCATTERED_INTO_SHADOW) == xi.questStatus.QUEST_COMPLETED and
+         aNewDawn == xi.questStatus.QUEST_AVAILABLE
+     then
+-        if
+-            player:getMainJob() == xi.job.BST and
+-            mLvl >= 50
+-        then
++        if xi.handheldSquad.meetsArtifactJob(player, xi.job.BST, 50) then
+             if aNewDawnEvent == 0 then
+                 player:startEvent(5)
+             elseif aNewDawnEvent == 1 then
+diff --git a/scripts/zones/Norg/npcs/Ryoma.lua b/scripts/zones/Norg/npcs/Ryoma.lua
+index 107c710..f4794ed 100755
+--- a/scripts/zones/Norg/npcs/Ryoma.lua
++++ b/scripts/zones/Norg/npcs/Ryoma.lua
+@@ -13,13 +13,10 @@ entity.onTrigger = function(player, npc)
+     local twentyInPirateYears = player:getQuestStatus(xi.questLog.OUTLANDS, xi.quest.id.outlands.TWENTY_IN_PIRATE_YEARS)
+     local illTakeTheBigBox = player:getQuestStatus(xi.questLog.OUTLANDS, xi.quest.id.outlands.I_LL_TAKE_THE_BIG_BOX)
+     local trueWill = player:getQuestStatus(xi.questLog.OUTLANDS, xi.quest.id.outlands.TRUE_WILL)
+-    local mLvl = player:getMainLvl()
+-    local mJob = player:getMainJob()
+ 
+     if
+         twentyInPirateYears == xi.questStatus.QUEST_AVAILABLE and
+-        mJob == xi.job.NIN and
+-        mLvl >= 40
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.NIN, 40)
+     then
+         player:startEvent(133) -- Start Quest "20 in Pirate Years"
+     elseif
+diff --git a/scripts/zones/Northern_San_dOria/npcs/Ailbeche.lua b/scripts/zones/Northern_San_dOria/npcs/Ailbeche.lua
+index f1be26b..109fa31 100644
+--- a/scripts/zones/Northern_San_dOria/npcs/Ailbeche.lua
++++ b/scripts/zones/Northern_San_dOria/npcs/Ailbeche.lua
+@@ -27,16 +27,12 @@ entity.onTrigger = function(player, npc)
+     local aBoysDream   = player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.A_BOYS_DREAM)
+     local sharpenStone = player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.SHARPENING_THE_SWORD)
+ 
+-    -- Checking levels and jobs for af quest
+-    local mLvl = player:getMainLvl()
+-    local mJob = player:getMainJob()
+     local aBoysDreamCS = player:getCharVar('aBoysDreamCS')
+ 
+     if
+         aBoysDream == xi.questStatus.QUEST_AVAILABLE and
+         sharpenStone == xi.questStatus.QUEST_COMPLETED and
+-        mJob == xi.job.PLD and
+-        mLvl >= 50
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.PLD, 50)
+     then
+         if aBoysDreamCS == 0 then
+             player:startEvent(41) -- Start Quest 'A Boy's Dream' (long cs)
+diff --git a/scripts/zones/Northern_San_dOria/npcs/Miaux.lua b/scripts/zones/Northern_San_dOria/npcs/Miaux.lua
+index 893de0d..7ef1b07 100644
+--- a/scripts/zones/Northern_San_dOria/npcs/Miaux.lua
++++ b/scripts/zones/Northern_San_dOria/npcs/Miaux.lua
+@@ -11,8 +11,7 @@ entity.onTrigger = function(player, npc)
+     local aCraftsmansWork = player:getQuestStatus(xi.questLog.SANDORIA, xi.quest.id.sandoria.A_CRAFTSMANS_WORK)
+ 
+     if
+-        player:getMainJob() == xi.job.DRG and
+-        player:getMainLvl() >= xi.settings.main.AF1_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.DRG, xi.settings.main.AF1_QUEST_LEVEL) and
+         aCraftsmansWork == xi.questStatus.QUEST_AVAILABLE
+     then
+         if player:getCharVar('has_seen_drgaf1_quest_already') == 0 then
+diff --git a/scripts/zones/Temple_of_Uggalepih/npcs/qm15.lua b/scripts/zones/Temple_of_Uggalepih/npcs/qm15.lua
+index d38203a..c8652d8 100644
+--- a/scripts/zones/Temple_of_Uggalepih/npcs/qm15.lua
++++ b/scripts/zones/Temple_of_Uggalepih/npcs/qm15.lua
+@@ -14,7 +14,7 @@ entity.onTrigger = function(player, npc)
+     if
+         player:getCharVar('KnightStalker_Progress') == 4 and
+         player:getCharVar('KnightStalker_Kill') == 0 and
+-        player:getMainJob() == xi.job.DRG and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.DRG) and
+         pet and
+         pet:getPetID() == xi.petId.WYVERN and
+         npcUtil.popFromQM(player, npc, { ID.mob.CLEUVARION_M_RESOAIX, ID.mob.ROMPAULION_S_CITALLE }, { hide = 0, claim = false })
+diff --git a/scripts/zones/Windurst_Walls/npcs/_6n2.lua b/scripts/zones/Windurst_Walls/npcs/_6n2.lua
+index d2e64d1..0ddc0cf 100644
+--- a/scripts/zones/Windurst_Walls/npcs/_6n2.lua
++++ b/scripts/zones/Windurst_Walls/npcs/_6n2.lua
+@@ -16,8 +16,7 @@ entity.onTrigger = function(player, npc)
+     if
+         thePuppetMaster == xi.questStatus.QUEST_COMPLETED and
+         classReunion == xi.questStatus.QUEST_AVAILABLE and
+-        player:getMainLvl() >= xi.settings.main.AF2_QUEST_LEVEL and
+-        player:getMainJob() == xi.job.SMN and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.SMN, xi.settings.main.AF2_QUEST_LEVEL) and
+         not player:needToZone()
+     then
+         player:startEvent(413)
+@@ -27,8 +26,7 @@ entity.onTrigger = function(player, npc)
+         thePuppetMaster == xi.questStatus.QUEST_COMPLETED and
+         classReunion == xi.questStatus.QUEST_COMPLETED and
+         carbuncleDebacle == xi.questStatus.QUEST_AVAILABLE and
+-        player:getMainLvl() >= xi.settings.main.AF3_QUEST_LEVEL and
+-        player:getMainJob() == xi.job.SMN and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.SMN, xi.settings.main.AF3_QUEST_LEVEL) and
+         not player:needToZone()
+     then
+         player:startEvent(415)
+diff --git a/scripts/zones/Windurst_Woods/npcs/Perih_Vashai.lua b/scripts/zones/Windurst_Woods/npcs/Perih_Vashai.lua
+index fbed737..8004805 100644
+--- a/scripts/zones/Windurst_Woods/npcs/Perih_Vashai.lua
++++ b/scripts/zones/Windurst_Woods/npcs/Perih_Vashai.lua
+@@ -24,14 +24,11 @@ entity.onTrigger = function(player, npc)
+     local fireAndBrimstoneCS = player:getCharVar('fireAndBrimstone')
+     local unbridledPassion = player:getQuestStatus(xi.questLog.WINDURST, xi.quest.id.windurst.UNBRIDLED_PASSION)-- RNG AF3
+     local unbridledPassionCS = player:getCharVar('unbridledPassion')
+-    local lvl = player:getMainLvl()
+-    local job = player:getMainJob()
+ 
+     -- FIRE AND BRIMSTONE
+     if
+         sinHunting == xi.questStatus.QUEST_COMPLETED and
+-        job == xi.job.RNG and
+-        lvl >= xi.settings.main.AF2_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.RNG, xi.settings.main.AF2_QUEST_LEVEL) and
+         fireAndBrimstone == xi.questStatus.QUEST_AVAILABLE
+     then
+         player:startEvent(531) -- start RNG AF2
+@@ -50,8 +47,7 @@ entity.onTrigger = function(player, npc)
+     -- UNBRIDLED PASSION
+     elseif
+         fireAndBrimstone == xi.questStatus.QUEST_COMPLETED and
+-        job == xi.job.RNG and
+-        lvl >= xi.settings.main.AF3_QUEST_LEVEL and
++        xi.handheldSquad.meetsArtifactJob(player, xi.job.RNG, xi.settings.main.AF3_QUEST_LEVEL) and
+         unbridledPassion == xi.questStatus.QUEST_AVAILABLE
+     then
+         player:startEvent(541, 0, 13360) -- start RNG AF3
