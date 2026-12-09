@@ -50,7 +50,7 @@ final class SetupGuide {
                 JSONObject builtSource=compiled.optJSONObject("selected_source");String snapshot=selected.optString("snapshot_id");
                 if(!compiled.optString("state").equals("passed")||!compiled.optString("allocator").equals("jemalloc")||compiled.optString("build_id").isEmpty()
                     ||builtSource==null||snapshot.isEmpty()||!snapshot.equals(builtSource.optString("snapshot_id")))
-                    return new Step("build","Build the selected source","Build with jemalloc. You can change the worker count in Settings → Build defaults. An older build is retained separately; this step follows your currently fetched source.","Build server with jemalloc");
+                    return new Step("build","Build the selected source","Build the source from step 1 with jemalloc. Your first build saves compiled files for future updates. Adjust worker count in Settings → Build defaults.","Build server with jemalloc");
                 if(!staged.has("generation")||!compiled.optString("build_id").equals(staged.optString("build_id"))||staged.optBoolean("stale_database"))
                     return new Step("database","Prepare the server database","Choose a fresh database or import your SQL backup, then stage it with the completed build.","Prepare database on Build");
                 if(!staged.optString("state").equals("checked"))return new Step("check","Check the staged server and database","Verify the selected build and its database before deployment.","Check staging on Build");

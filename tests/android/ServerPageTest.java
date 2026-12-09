@@ -146,7 +146,9 @@ public class ServerPageTest {
         JSONObject selected=source("snapshot-new","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),built=source("snapshot-built","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),stagedSource=source("snapshot-staged","cccccccccccccccccccccccccccccccccccccccc");
         writeSource(ctx,selected);
         String buildId="11111111-1111-4111-8111-111111111111",stagedBuildId="22222222-2222-4222-8222-222222222222",generation="33333333-3333-4333-8333-333333333333";
-        FilesEx.text(new File(sr.state,"source-build/server/android-build.json"),new JSONObject().put("state","passed").put("build_id",buildId).put("allocator","jemalloc").put("jobs",2).put("selected_source",built).toString());
+        JSONObject receipt=new JSONObject().put("state","passed").put("build_id",buildId).put("allocator","jemalloc").put("jobs",2).put("selected_source",built);
+        receipt.put("incremental",new JSONObject().put("mode","incremental").put("changed_files",1).put("removed_files",0));
+        FilesEx.text(new File(sr.state,"source-build/server/android-build.json"),receipt.toString());
         JSONObject stage=new JSONObject().put("state","staged").put("generation",generation).put("build_id",stagedBuildId).put("database_mode","fresh").put("selected_source",stagedSource).put("accounts",0).put("characters",0).put("expected_client","30260904_1");
         FilesEx.text(new File(sr.state,"staged.json"),stage.toString());
         org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class,new Intent(ctx,MainActivity.class).putExtra("tab","Build")).setup();
@@ -157,6 +159,7 @@ public class ServerPageTest {
             assertTrue(action(content,"Check staged build and database").isEnabled());
             content=selectStep(activity,1);assertTrue(text(content,"FETCHED SOURCE").getText().toString().contains(selected.getString("commit")));
             text(content,"Continue to Build").performClick();content=content(activity);
+            assertTrue(text(content,"Incremental build").getText().toString().contains("1 added or changed · 0 removed"));
             assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(built.getString("commit")));assertTrue(text(content,"COMPLETED BUILD").getText().toString().contains(buildId));
             assertNotNull(text(content,"This completed build is from a different"));assertFalse(text(selectStep(activity,5),"Deploy checked build and database").isEnabled());
             content=selectStep(activity,3);
