@@ -192,6 +192,17 @@ def checked_jobs(jobs):
     if type(jobs) is not int or not 1<=jobs<=16:raise ValueError('Use between 1 and 16 build workers')
     return jobs
 
+def build_options(work, hook):
+    return ['-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER=gcc-15','-DCMAKE_CXX_COMPILER=g++-15',
+             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(work/'.venv/bin/python'),
+             '-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES='+str(hook)]
+
+
+def compiler_launcher_options(executable):
+    if not executable:return []
+    return ['-DCMAKE_C_COMPILER_LAUNCHER='+executable,'-DCMAKE_CXX_COMPILER_LAUNCHER='+executable]
+
+
 def compiler_cache(root):
     executable=shutil.which('ccache')
     if not executable:return [],None,dict(enabled=False,reason='Install the compiler cache from Build to reuse compiled objects.')
@@ -209,8 +220,7 @@ def compiler_cache(root):
     env=dict(os.environ,CCACHE_DIR=str(directory),CCACHE_MAXSIZE='2G',CCACHE_COMPILERCHECK='content',
              CCACHE_BASEDIR=str(root),CCACHE_NOHASHDIR='true',CCACHE_NAMESPACE=namespace)
     for name in ('CCACHE_SLOPPINESS','CCACHE_IGNOREOPTIONS','CCACHE_IGNOREHEADERS'):env.pop(name,None)
-    options=['-DCMAKE_C_COMPILER_LAUNCHER='+executable,'-DCMAKE_CXX_COMPILER_LAUNCHER='+executable]
-    return options,env,dict(enabled=True,namespace=namespace,max_size='2 GiB',directory=str(directory))
+    return compiler_launcher_options(executable),env,dict(enabled=True,namespace=namespace,max_size='2 GiB',directory=str(directory))
 
 def cache_stats(env):
     if env is None:return None
@@ -238,9 +248,7 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False, incremen
     work=incremental_dir/'server' if incremental_dir is not None else root
     (root/'android-build.json').unlink(missing_ok=True)
     hook=Path(__file__).with_name('android-build.cmake').resolve()
-    options=['-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER=gcc-15','-DCMAKE_CXX_COMPILER=g++-15',
-             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(work/'.venv/bin/python'),
-             '-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES='+str(hook)]
+    options=build_options(work,hook)
     cache_options,cache_env,cache=compiler_cache(work)
     options+=cache_options
     cache['before']=cache_stats(cache_env)
