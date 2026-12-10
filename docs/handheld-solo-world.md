@@ -2,6 +2,25 @@
 
 The optional solo build runs inside the managed LandSandBoat server. One FFXI client connects with the existing xiloader. Market activity, Conquest and companion behavior use the local database and server. The player keeps the world's configured level cap and expansions.
 
+## Update preview and storage in 0.8.8
+
+Open **Build → Preview update**. The launcher compares your deployed server with the source selected in Step 1 and the solo setting under Build defaults. It shows the expected FFXI client version, checks the bundled solo patches in order on a temporary copy, and checks whether Step 2 can reuse the saved compiler workspace. Use the suggested button to go directly to the required step. The actual number of executables rebuilt appears after Step 2.
+
+| Your installation | What to expect |
+|---|---|
+| Your 0.8.7 solo server is deployed and the same source and solo option are selected | Install the signed 0.8.8 APK over the existing launcher. Open the preview, then choose **Return to Play**. Your existing server already has the same solo rules. |
+| Your server still runs the 0.8.6 solo build | With the same supported source and solo option selected, the preview recommends Step 2. Keep the existing incremental workspace for this build. Stage a copy of your current player data in Step 3. |
+| You already built the selected update | The preview can send you to Step 3, 4 or 5 depending on the staged build and database. Check the database choice and character count before deployment. |
+| The selected source conflicts with a solo patch | The preview identifies the conflict before compilation. Select a compatible source in Step 1 or choose the standard server under Build defaults. |
+
+Choose **Compare a launcher APK** to inspect a file on your device before installation. It shows the installed and offered versions, the signing information available from Android, and whether the bundled solo gameplay files can be matched. The source and workspace preview uses the server tools in the **installed** launcher. Neither check downloads an update.
+
+Choose **View storage breakdown** in the preview, or open **Manage backups and storage**. **Usage** separates the original client import, prepared client, server deployments, selected source and build output, incremental build workspace, compiler cache, and local recovery copies. **Exports** lists backups the app can locate through Android Files. Use **Copies** to review an individual cleanup and its effect.
+
+- **Keep the incremental build workspace** to reuse compiled objects and linked executables in Step 2. Clearing it makes the next Step 2 start a fresh build. It does not remove the deployed server or characters.
+- **Compiler cache** can speed up future compilations. Clearing it leaves the incremental build workspace available.
+- **Original imported client** is eligible for optional removal once the launcher can verify the prepared, playable client. A fresh client preparation will then require the full client ZIP again.
+
 ## Solo quests and guilds in 0.8.7
 
 | In game | What changes |

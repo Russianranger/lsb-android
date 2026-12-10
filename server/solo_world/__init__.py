@@ -8,6 +8,11 @@ from pathlib import Path
 from . import settings
 
 FORMAT = 6
+PATCHES = ("0001-personal-squad.patch", "0002-auction-demand.patch",
+           "0003-personal-squad-release.patch", "0004-battlefield-companions.patch",
+           "0005-multiple-personal-mates.patch", "0006-short-quest-waits.patch",
+           "0007-independent-guild-contracts.patch", "0008-squad-artifact-quests.patch",
+           "0009-daily-guild-stock.patch")
 MODULES = ("handheld_solo", "handheld_squad")
 ASSETS = Path(__file__).resolve().parent
 # An exported 0.8.6 source can already contain the managed squad script.
@@ -16,25 +21,23 @@ PREVIOUS_MODULE_FILES = {
 }
 
 
-def install(root):
+def install(root, patch_checked=None):
     """Install into the disposable build workspace, before xi_map's CMake configure."""
     root = Path(root)
     modules = root / "modules"
     init = modules / "init.txt"
     if not init.is_file() or not (modules / "module_utils.lua").is_file():
         raise ValueError("This server source does not support the handheld world modules.")
-    for filename in ("0001-personal-squad.patch", "0002-auction-demand.patch",
-                     "0003-personal-squad-release.patch", "0004-battlefield-companions.patch",
-                     "0005-multiple-personal-mates.patch", "0006-short-quest-waits.patch",
-                     "0007-independent-guild-contracts.patch", "0008-squad-artifact-quests.patch",
-                     "0009-daily-guild-stock.patch"):
+    for filename in PATCHES:
         patch = ASSETS / "patches" / filename
         args = ["git", "apply", "--whitespace=nowarn"]
         if subprocess.run(args + ["--check", str(patch)], cwd=root, capture_output=True).returncode == 0:
-            subprocess.run(args + [str(patch)], cwd=root, check=True)
+            subprocess.run(args + [str(patch)], cwd=root, check=True, capture_output=True)
         elif subprocess.run(args + ["--reverse", "--check", str(patch)], cwd=root, capture_output=True).returncode:
             raise ValueError(f"{filename} does not match the selected source. Fetch the supported "
                              "LandSandBoat revision 6d5a5137024e21602e37032f6e55a682971329be and build again.")
+        if patch_checked is not None:
+            patch_checked(filename)
     for name in MODULES:
         source = ASSETS / "modules" / name
         target = modules / name

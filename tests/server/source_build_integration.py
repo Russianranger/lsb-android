@@ -204,13 +204,28 @@ def upgrade_app_tools():
 
 def incremental_solo_build(backend, programs, previous):
     request = solo_request()
+    from update_preview import preview
+
+    # Step 1 keeps its acquisition receipt next to the nested source snapshot.
+    selection = SOURCE.parent
+    (selection / 'source-identity.json').write_text(json.dumps(request['source_identity']))
     baseline_objects, baseline_links = native_outputs(programs)
+    before = preview(selection, backend.STATE, True)
+    assert before['built']['solo_world'] == 5 and before['next_step'] == 2, before
+    assert before['patches']['state'] == 'compatible' and before['patches']['checked'] == 9, before
+    assert before['workspace']['state'] == 'reusable', before
+    assert native_outputs(programs) == (baseline_objects, baseline_links)
     backend.build_source(request)
     _, updated = backend.load_build()
     assert updated['selected_source'] == previous['selected_source']
     assert updated['incremental']['mode'] == 'incremental'
     assert updated['solo_world'] == 6 and updated['content_sha256'] != previous['content_sha256']
     original = native_outputs(programs)
+    after = preview(selection, backend.STATE, True)
+    assert after['next_step'] == 3 and after['built']['build_id'] == updated['build_id'], after
+    assert after['workspace']['state'] == 'reusable' and after['selected']['expected_client'] == EXPECTED_CLIENT, after
+    assert native_outputs(programs) == original
+    (ARTIFACTS / 'logs/update-preview.json').write_text(json.dumps({'before_build': before, 'after_build': after}, indent=2))
     objects, links = original
     assert objects.keys() == baseline_objects.keys()
     rebuilt = sorted(name for name in objects if objects[name] != baseline_objects[name])
