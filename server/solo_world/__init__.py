@@ -1,13 +1,17 @@
 """Build and operate the optional handheld world inside the managed LSB generation."""
 import hashlib
+import json
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 from . import settings
 
-FORMAT = 6
+# The combined payload of patches, modules, settings and saved-world tables. The
+# APK version, schema steps, auction catalogue and menu features are separate.
+FORMAT = 7
 PATCHES = ("0001-personal-squad.patch", "0002-auction-demand.patch",
            "0003-personal-squad-release.patch", "0004-battlefield-companions.patch",
            "0005-multiple-personal-mates.patch", "0006-short-quest-waits.patch",
@@ -15,10 +19,85 @@ PATCHES = ("0001-personal-squad.patch", "0002-auction-demand.patch",
            "0009-daily-guild-stock.patch")
 MODULES = ("handheld_solo", "handheld_squad")
 ASSETS = Path(__file__).resolve().parent
-# An exported 0.8.6 source can already contain the managed squad script.
-PREVIOUS_MODULE_FILES = {
-    "handheld_squad/lua/squad.lua": "4773465568424844a55d995fef3799b07550ce87176d0804eed8b94a435fb79a",
-}
+# An exported source can already contain the managed files of an earlier release.
+# Only those exact contents are replaced. Anything else belongs to the player.
+PREVIOUS_MODULE_FILES = json.loads((ASSETS / "previous_files.json").read_text())
+
+
+def patch_paths(filename):
+    """Files one managed patch reads or writes, relative to the server source."""
+    paths = []
+    for line in (ASSETS / "patches" / filename).read_text().splitlines():
+        if line.startswith(("--- a/", "+++ b/")):
+            path = Path(line[6:].split("\t")[0])
+            if path not in paths:
+                paths.append(path)
+    return paths
+
+
+def _git_apply(root, patch, *options):
+    return subprocess.run(["git", "apply", "--whitespace=nowarn", *options, str(patch)],
+                          cwd=root, capture_output=True).returncode == 0
+
+
+def apply_patches(root, patch_checked=None):
+    """Bring every patched file to the same final contents from a pristine source,
+    an exported older release, or a tree that already has the complete chain.
+
+    Later patches can change lines that an earlier one added, so an individual
+    reverse check on the finished tree proves nothing. Unwind the managed patches
+    found in a small copy, newest first, then apply the whole chain to that copy.
+    The selected source is written only after every patch has matched.
+    """
+    paths = sorted({path for name in PATCHES for path in patch_paths(name)})
+    with tempfile.TemporaryDirectory(prefix="lsb-solo-patches-") as work:
+        shadow = Path(work) / "server"
+        shadow.mkdir()
+        for path in paths:
+            if (root / path).is_file():
+                (shadow / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(root / path, shadow / path)
+        for filename in reversed(PATCHES):
+            patch = ASSETS / "patches" / filename
+            if _git_apply(shadow, patch, "--reverse", "--check"):
+                _git_apply(shadow, patch, "--reverse")
+        for filename in PATCHES:
+            if not _git_apply(shadow, ASSETS / "patches" / filename):
+                raise ValueError(f"{filename} does not match the selected source. Fetch the supported "
+                                 "LandSandBoat revision 6d5a5137024e21602e37032f6e55a682971329be and build again.")
+            if patch_checked is not None:
+                patch_checked(filename)
+        for path in paths:
+            source, target = shadow / path, root / path
+            if not source.is_file():
+                target.unlink(missing_ok=True)
+            elif not target.is_file() or target.read_bytes() != source.read_bytes():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source, target)
+
+
+def install_modules(root):
+    """Replace only files this launcher shipped. Custom files stop the build."""
+    modules = root / "modules"
+    retired = []
+    for name in MODULES:
+        source, target = ASSETS / "modules" / name, modules / name
+        for item in target.rglob("*") if target.exists() else ():
+            if not item.is_file():
+                continue
+            original = source / item.relative_to(target)
+            installed = item.read_bytes()
+            if original.is_file() and installed == original.read_bytes():
+                continue
+            key = item.relative_to(modules).as_posix()
+            if hashlib.sha256(installed).hexdigest() not in PREVIOUS_MODULE_FILES.get(key, ()):
+                raise ValueError(f"Conflicting files in modules/{name}: {key}. Choose a clean source snapshot.")
+            if not original.is_file():
+                retired.append(item)
+    for item in retired:
+        item.unlink()
+    for name in MODULES:
+        shutil.copytree(ASSETS / "modules" / name, modules / name, dirs_exist_ok=True)
 
 
 def install(root, patch_checked=None):
@@ -28,32 +107,8 @@ def install(root, patch_checked=None):
     init = modules / "init.txt"
     if not init.is_file() or not (modules / "module_utils.lua").is_file():
         raise ValueError("This server source does not support the handheld world modules.")
-    for filename in PATCHES:
-        patch = ASSETS / "patches" / filename
-        args = ["git", "apply", "--whitespace=nowarn"]
-        if subprocess.run(args + ["--check", str(patch)], cwd=root, capture_output=True).returncode == 0:
-            subprocess.run(args + [str(patch)], cwd=root, check=True, capture_output=True)
-        elif subprocess.run(args + ["--reverse", "--check", str(patch)], cwd=root, capture_output=True).returncode:
-            raise ValueError(f"{filename} does not match the selected source. Fetch the supported "
-                             "LandSandBoat revision 6d5a5137024e21602e37032f6e55a682971329be and build again.")
-        if patch_checked is not None:
-            patch_checked(filename)
-    for name in MODULES:
-        source = ASSETS / "modules" / name
-        target = modules / name
-        # A re-import may already contain these names. Preserve independent user edits.
-        if target.exists():
-            for item in target.rglob("*"):
-                if not item.is_file():
-                    continue
-                original = source / item.relative_to(target)
-                installed = item.read_bytes()
-                if original.is_file() and installed == original.read_bytes():
-                    continue
-                previous = PREVIOUS_MODULE_FILES.get(item.relative_to(modules).as_posix())
-                if not previous or hashlib.sha256(installed).hexdigest() != previous:
-                    raise ValueError(f"Conflicting files in modules/{name}. Choose a clean source snapshot.")
-        shutil.copytree(source, target, dirs_exist_ok=True)
+    apply_patches(root, patch_checked)
+    install_modules(root)
     content = init.read_text()
     registered = {line.strip().rstrip("/") for line in content.splitlines() if not line.startswith("#")}
     missing = [name for name in MODULES if name not in registered]
@@ -67,9 +122,8 @@ def install(root, patch_checked=None):
 
 def prepare_schema(root, query):
     """Also works with older dumps restored onto an already-built solo generation."""
-    from . import auction
-    path = Path(root) / "modules/handheld_squad/sql/handheld_squad.sql"
-    query(path.read_text())
+    from . import auction, migrations
+    migrations.migrate(root, query)
     auction.prepare(query)
     # Detect incompatible player imports while still in the isolated staging generation.
     # These reads also cover restores from a backup created before the feature existed.
@@ -87,15 +141,27 @@ def prepare_schema(root, query):
 
 
 class WorldSession:
-    """Run the local market and the away clock on the existing server supervisor."""
-    def __init__(self, query):
+    """Run the local market and the away clock on the existing server supervisor.
+
+    An upgraded launcher can still start a world deployed by an earlier release.
+    deployed is that world's solo format: newer services, tables and catalogue
+    changes stay off until its own server has been rebuilt and staged.
+    """
+    def __init__(self, query, deployed=FORMAT, rules=None):
         from . import auction, conquest
         self.query = query
         self.conquest = conquest
         self.auction = auction
         self.session = None
+        self.catalogue = auction.CATALOG_VERSION if deployed >= 7 else auction.LEGACY_CATALOG
+        self.rules = rules if deployed >= 7 else None
+
+    def _era(self):
+        return self.rules.values.get("auction_era", 0) if self.rules is not None else 0
 
     def start(self):
+        if self.rules is not None:
+            self.rules.start()
         self.session = self.conquest.start(self.query)
         self.next_heartbeat = time.monotonic() + self.conquest.HEARTBEAT_SECONDS
         self.next_market = 0
@@ -103,6 +169,11 @@ class WorldSession:
 
     def service(self):
         now = time.monotonic()
+        if self.rules is not None:
+            try:
+                self.rules.service()
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                print(f"Solo rule change postponed: {error}", flush=True)
         if now >= self.next_heartbeat:
             self.next_heartbeat = now + self.conquest.HEARTBEAT_SECONDS
             try:
@@ -112,7 +183,7 @@ class WorldSession:
         if now >= self.next_market:
             self.next_market = now + self.auction.INTERVAL_SECONDS
             try:
-                self.auction.tick(self.query)
+                self.auction.tick(self.query, self.catalogue, self._era())
             except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 # Existing stock and character data remain usable until a later retry.
                 print(f"Solo auction refresh postponed: {error}", flush=True)

@@ -1,0 +1,60 @@
+{
+ "handheld_solo/caskets.lua": [
+  "1fbfd97792a2126e989399e6c6f2cc3e8286f0ca0e79bc9f5b1690b95c180969"
+ ],
+ "handheld_solo/gathering.lua": [
+  "6ea92c60bf179aec91ce7e1413f4a3dfb12b61927d373dabf0aca8b5837fadd5"
+ ],
+ "handheld_solo/growth_nms.lua": [
+  "d4a411b0f1ade25dfcade84687614a66260824a5cc6c3ce2ae7860c75d830e6e"
+ ],
+ "handheld_solo/timed_nms.lua": [
+  "282e79d7033c1475a94647dd9cbf44f66aa946d20de09ef6d710f15dec14a196"
+ ],
+ "handheld_squad/CMakeLists.txt": [
+  "92af5ca33dddddf4e37b56d90f8c48a86eccc0d99adc4d120066b51aec39346d"
+ ],
+ "handheld_squad/cpp/handheld_mate_rules.h": [
+  "3152bb68e7ce43d31eda96ab6a8d552b22f61808207a5135aa2967e4b8564b52",
+  "ca61e9d3991de7fd24c099bc3543d1346e48355d847e7103c5c4d2e448b9e03c"
+ ],
+ "handheld_squad/cpp/handheld_menu.cpp": [
+  "3159fef7aabbff7513165dc6ada966ecb4e57b21abf38d8a51fe24606d60bfbd",
+  "ce6bce18644c2d1d0cc9ac82f348fcff7c0a0f7994f00ddb63c85227bdfe6d22"
+ ],
+ "handheld_squad/cpp/handheld_squad_db.h": [
+  "b42b2a7302b3637efda175d618e6efc45de88823e683547cd956e4292b8984c8"
+ ],
+ "handheld_squad/cpp/handheld_storage.cpp": [
+  "466604937f2f6f1813e50d8f96026fc66673f655fc98bb3806205b523b3cc04d",
+  "7bf91fe45fd2d2a4defc7c2563fdf632f60c2bc7588d2b841224716a867e3628",
+  "cf6b52f4e98102d2b73b9090e4d753d7bbb4a0ba8be4af83f9105f4274c2ca44",
+  "f6dea929a1c0c726d96a169224a6628285959a17ea17896699fe68f62ebad0df"
+ ],
+ "handheld_squad/cpp/handheld_trust.cpp": [
+  "049e37bacd9ebb2e682735a3d5553a65d15e2e54ca23cdf8d723cd8aacf7b809",
+  "2618d62465f2d1e90db31f7e00bdeb9fa782bacad03e331b795afb0963e5c2ae",
+  "62b31d395d62fe12b823ddcf0ad89712e4f17f198a25b2b3e082ad14c0a8488c",
+  "d2b1e4293a38accc0a2b157d61ced692ce74286b5f130ab6840590ffa9bbf415"
+ ],
+ "handheld_squad/cpp/handheld_ventures.cpp": [
+  "8500b10efadee12440cfa6f35642c0cfadcf486d36168727c6274065d2e5a3d1"
+ ],
+ "handheld_squad/lua/squad.lua": [
+  "4773465568424844a55d995fef3799b07550ce87176d0804eed8b94a435fb79a",
+  "6281616b6f6afe97168db236584b5cdce64c7c61942a0264d1daf6df4c91c359",
+  "72811780ad390d2b4fb228f2a56a42f8a78bf032ad435f5ea440ca6ef61a6332",
+  "76a76e196afdeae1190bc647b1f02af340bbe59fe7c5c8a847ddb564eb72dcf5",
+  "accb15b78eb8e57cffe5faa447f41417ceea79c92532791f3966fb1e37f1c32c",
+  "d3da8256883a820f1408a35d33b47b8d103efdc207946d373df6bf2543722c95",
+  "f0eb84f95d766c8ce96c87a59fe8baf16f3880544635edd6c58bfd9a17ead90c"
+ ],
+ "handheld_squad/lua/ventures.lua": [
+  "1ed5edca6e401863790b5deb09b68145d1d3966b8be4a49aaa9640823b4b9cf7",
+  "45d6a1b63a5ff3e65827a60e426e9964056b93d2c2b5f25ef8ea15e71aacac43"
+ ],
+ "handheld_squad/sql/handheld_squad.sql": [
+  "0c6a9ac5e34cf3786bd7b73898feed5ddd0469233b2279be891b97f5f64ede49",
+  "646a6d9e973b068c2a2d8381c8bf2009641b5cfed2c20ea5c6e40124e3d40646"
+ ]
+}

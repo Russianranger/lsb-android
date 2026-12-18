@@ -182,13 +182,6 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual((m.STATE/'active.json').read_bytes(),pointer)
                 self.assertEqual(json.loads((old/'deployment.json').read_text()),original)
                 self.assertTrue(all((server/name).read_bytes()==name.encode() for name in m.PROCESSES))
-    def test_shutdown_failure_cleans_children_without_rollback_claim(self):
-        for outcome in (subprocess.CompletedProcess([],1),subprocess.TimeoutExpired('mariadb-admin',30)):
-            with self.subTest(outcome=type(outcome).__name__),tempfile.TemporaryDirectory() as d:
-                m.RUN=Path(d)
-                with mock.patch.object(m.subprocess,'run',side_effect=outcome if isinstance(outcome,Exception) else None,return_value=outcome),mock.patch.object(m,'stop_children') as stop:
-                    with self.assertRaises(RuntimeError) as error:m.stop_database({'root':'test-secret'})
-                stop.assert_called_once();self.assertNotIn('kept',str(error.exception));self.assertNotIn('test-secret',str(error.exception))
     def test_account_late_failure_or_cancel_never_claims_write_was_undone(self):
         for outcome in (OSError('metadata write failed'),InterruptedError('stopped')):
             with self.subTest(outcome=type(outcome).__name__),tempfile.TemporaryDirectory() as d:

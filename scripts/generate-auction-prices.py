@@ -97,6 +97,28 @@ def generate(root):
             else:
                 guild_curve.add(item_id)
 
+    # A quiver, pouch or tool bag opens into loose items. A vendor who sells the
+    # container also caps its contents, otherwise unpacking it would pay a profit.
+    boxes = {}
+    for script in sorted((scripts / 'items').glob('*.lua')):
+        text = script.read_text()
+        if 'itemBoxOnItemCheck' not in text:
+            continue
+        box = re.search(r'^-- ID:\s*(\d+)', text, re.M)
+        contents = re.findall(r'giveItem\(\s*target\s*,\s*\{\s*\{\s*xi\.item\.(\w+)\s*,\s*(\d+)\s*\}\s*\}\s*\)', text)
+        if box and len(contents) == 1 and contents[0][0] in ids:
+            boxes[int(box[1])] = (contents[0][0], int(contents[0][1]))
+    for box, (item, count) in sorted(boxes.items()):
+        if box in prices and prices[box] >= count:
+            cap(item, prices[box] // count)
+
+    # Guild Point rewards are earned, so the provisioner neither sells nor buys
+    # them. A zero ceiling keeps points from turning into repeatable gil.
+    points = lua(scripts / 'globals/hobbies/crafting/guild_points.lua')
+    for table in ('xi.crafting.hqCrystals', 'xi.crafting.guildItemTable'):
+        for item in re.findall(r'id\s*=\s*xi\.item\.(\w+)', stock_table(points, table)):
+            prices[int(ids[item])] = 0
+
     rows = []
     for item_id in sorted(prices.keys() | fixed_buyback.keys() | guild_curve):
         rows.append(f"({item_id},{prices.get(item_id, 'NULL')},{fixed_buyback.get(item_id, 0)},{int(item_id in guild_curve)})")
