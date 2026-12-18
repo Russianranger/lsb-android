@@ -1,0 +1,195 @@
+diff --git a/src/map/ai/controllers/trust_controller.cpp b/src/map/ai/controllers/trust_controller.cpp
+index 34bc9cc1a2e5ab2c880efd5a8d97d1ffee74cbca..96470e40c58ea461e121f550df7adb9781f02c93 100644
+--- a/src/map/ai/controllers/trust_controller.cpp
++++ b/src/map/ai/controllers/trust_controller.cpp
+@@ -54,6 +54,20 @@ enum TRUST_MOVEMENT_TYPE : int8
+ 
+ } // namespace
+ 
++namespace handheld
++{
++
++// Handheld solo: installed by the personal squad module. Ordinary Trusts never reach them.
++// mateTick returns true once a queued order, an advanced rule or a rest has used this AI tick.
++// mateEngages decides when a personal mate joins its owner's fight. ready is the stock condition.
++bool (*mateTick)(CTrustEntity& mate, timer::time_point tick)           = nullptr;
++bool (*mateEngages)(CTrustEntity& mate, CCharEntity& owner, bool ready) = nullptr;
++// mateActs runs just before a personal mate starts a spell, a shot or a weapon skill, so a saved outfit
++// for that moment already counts towards its cast time and its damage.
++void (*mateActs)(CBattleEntity& mate, const char* situation) = nullptr;
++
++} // namespace handheld
++
+ CTrustController::CTrustController(CCharEntity* PChar, CTrustEntity* PTrust)
+ : CMobController(PTrust)
+ , m_GambitsContainer(std::make_unique<gambits::CGambitsContainer>(PTrust))
+@@ -104,6 +118,11 @@ auto CTrustController::Tick(timer::time_point tick) -> Task<void>
+         co_return;
+     }
+ 
++    if (handheld::mateTick != nullptr && PTrust->GetLocalVar("HANDHELD_MATE") != 0 && !PTrust->isDead() && handheld::mateTick(*PTrust, tick))
++    {
++        co_return;
++    }
++
+     const bool nonCombatFollowTrust = PTrust->getMobMod(xi::MobMod::TrustDistance) == TRUST_MOVEMENT_TYPE::NON_COMBAT;
+ 
+     if (PTrust->PMaster->PAI->IsEngaged() && nonCombatFollowTrust)
+@@ -367,6 +386,11 @@ auto CTrustController::DoRoamTick(timer::time_point tick) -> Task<void>
+         }
+     }
+ 
++    if (handheld::mateEngages != nullptr && POwner->GetLocalVar("HANDHELD_MATE") != 0)
++    {
++        trustEngageCondition = handheld::mateEngages(*static_cast<CTrustEntity*>(POwner), *PMaster, trustEngageCondition);
++    }
++
+     constexpr uint16 modelID_Cornelia = 3119; // Cornielia does not have an Attack Schedule so do not engage.
+ 
+     if (PMaster->PAI->IsEngaged() && trustEngageCondition && POwner->GetModelId() != modelID_Cornelia)
+@@ -566,6 +590,10 @@ auto CTrustController::RangedAttack(const EntityId target) -> bool
+     if (m_Tick - m_LastRangedAttackTime > rangedDelay && !m_InTransit)
+     {
+         FaceTarget(target);
++        if (handheld::mateActs != nullptr)
++        {
++            handheld::mateActs(*POwner, "ws");
++        }
+         if (POwner->PAI->CanChangeState() && POwner->PAI->Internal_RangedAttack(target))
+         {
+             m_LastRangedAttackTime = m_Tick;
+@@ -647,6 +675,11 @@ auto CTrustController::Cast(const EntityId target, SpellID spellid) -> bool
+         return false;
+     }
+ 
++    if (handheld::mateActs != nullptr)
++    {
++        handheld::mateActs(*POwner, "cast");
++    }
++
+     return CMobController::Cast(castTarget, spellid);
+ }
+ 
+diff --git a/src/map/ai/helpers/gambits_container.cpp b/src/map/ai/helpers/gambits_container.cpp
+index 529443c6196c81994545102fdb9a8ff7fb0a67a7..0124e34bfb0d3b6462e196f2e290c3c1e0c145a0 100644
+--- a/src/map/ai/helpers/gambits_container.cpp
++++ b/src/map/ai/helpers/gambits_container.cpp
+@@ -41,6 +41,14 @@
+ 
+ #include <algorithm>
+ 
++namespace handheld
++{
++
++// Defined beside the Trust controller. Installed by the personal squad module.
++extern void (*mateActs)(CBattleEntity& mate, const char* situation);
++
++} // namespace handheld
++
+ namespace gambits
+ {
+ 
+@@ -1824,6 +1832,10 @@ bool CGambitsContainer::TryTrustSkill()
+             {
+                 target = POwner->GetBattleTarget();
+             }
++            if (handheld::mateActs != nullptr)
++            {
++                handheld::mateActs(*POwner, "ws");
++            }
+             controller->WeaponSkill(target->entityId(), PWeaponSkill->getID());
+         }
+         else // Mobskill
+@@ -1836,6 +1848,10 @@ bool CGambitsContainer::TryTrustSkill()
+             {
+                 target = POwner->GetBattleTarget();
+             }
++            if (handheld::mateActs != nullptr)
++            {
++                handheld::mateActs(*POwner, "ws");
++            }
+             controller->MobSkill(target->entityId(), chosen_skill->skill_id, std::nullopt);
+         }
+         return true;
+diff --git a/src/map/mob_spell_container.cpp b/src/map/mob_spell_container.cpp
+index d059d08759c022fef43444f15426df23ba452cd8..5822e5683e674de14ad27c21942cc72018bc790d 100644
+--- a/src/map/mob_spell_container.cpp
++++ b/src/map/mob_spell_container.cpp
+@@ -20,6 +20,8 @@
+ */
+ 
+ #include <algorithm>
++#include <array>
++#include <limits>
+ 
+ #include "entities/pet_entity.h"
+ 
+@@ -355,6 +357,42 @@ Maybe<SpellID> CMobSpellContainer::GetBestAgainstTargetWeakness(CBattleEntity* P
+     };
+     // clang-format on
+ 
++    // Handheld solo: a personal squadmate whose best spell is unavailable takes the next weakest element. The stock
++    // fallback is the highest spell ID, which can heal a target that absorbs it.
++    if (m_PMob->GetLocalVar("HANDHELD_MATE") != 0 && spell::GetSpell(spellId) == nullptr)
++    {
++        struct Element
++        {
++            SPELLFAMILY family;
++            xi::Mod     absorb;
++            xi::Mod     nullify;
++        };
++        static constexpr std::array<Element, 6> elements{ {
++            { SPELLFAMILY_FIRE, xi::Mod::FIRE_ABSORB, xi::Mod::FIRE_NULL },
++            { SPELLFAMILY_BLIZZARD, xi::Mod::ICE_ABSORB, xi::Mod::ICE_NULL },
++            { SPELLFAMILY_AERO, xi::Mod::WIND_ABSORB, xi::Mod::WIND_NULL },
++            { SPELLFAMILY_STONE, xi::Mod::EARTH_ABSORB, xi::Mod::EARTH_NULL },
++            { SPELLFAMILY_THUNDER, xi::Mod::LTNG_ABSORB, xi::Mod::LTNG_NULL },
++            { SPELLFAMILY_WATER, xi::Mod::WATER_ABSORB, xi::Mod::WATER_NULL },
++        } };
++
++        Maybe<SpellID> best = std::nullopt;
++        int16          rank = std::numeric_limits<int16>::max();
++        for (std::size_t i = 0; i < elements.size(); ++i)
++        {
++            if (PTarget->getMod(elements[i].absorb) > 0 || PTarget->getMod(elements[i].nullify) > 0 || resistances[i] >= rank)
++            {
++                continue;
++            }
++            if (const auto candidate = GetBestAvailable(elements[i].family))
++            {
++                best = candidate;
++                rank = resistances[i];
++            }
++        }
++        return best;
++    }
++
+     std::size_t    weakestIndex     = std::distance(resistances.begin(), std::min_element(resistances.begin(), resistances.end()));
+     Maybe<SpellID> choice           = std::nullopt;
+     auto           Weakness_Element = weakestIndex + 1;
+diff --git a/src/map/spell.cpp b/src/map/spell.cpp
+index 8c16fdc295768f853335faa68b77c9245cc6bc7f..fbe668c5d943f4622237ffae99b89baf114baf19 100644
+--- a/src/map/spell.cpp
++++ b/src/map/spell.cpp
+@@ -850,6 +850,21 @@ bool CanUseSpell(CBattleEntity* PCaster, CSpell* spell)
+                 return true;
+             }
+ 
++            // Handheld solo: a personal squadmate also knows the spells of its own jobs at its own levels. The squad
++            // module lists what each job may use, so spells that need a set or a stance are never offered here.
++            if (PCaster->objtype == TYPE_TRUST && PCaster->GetLocalVar("HANDHELD_MATE") != 0)
++            {
++                const auto knows = [&](const xi::Job job, const uint8 level)
++                {
++                    return level > 0 && spell->getJob(job) <= level;
++                };
++                if (knows(PCaster->GetMJob(), PCaster->GetMLevel()) ||
++                    (!(spell->getRequirements() & SPELLREQ_MAIN_JOB_ONLY) && knows(PCaster->GetSJob(), PCaster->GetSLevel())))
++                {
++                    return true;
++                }
++            }
++
+             // Ensure pet or trust is level appropriate
+             if (PCaster->GetMLevel() < static_cast<CMobEntity*>(PCaster)->m_SpellListContainer->GetSpellMinLevel(spell->getID()))
+             {

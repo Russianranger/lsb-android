@@ -20,11 +20,14 @@ FIXTURES = {
     'solo_artifact_armor_integration.lua': 'systems/handheld_artifact_armor.lua',
     'solo_guild_contracts_integration.lua': 'systems/handheld_guild_contracts.lua',
     'solo_guild_stock_integration.lua': 'systems/handheld_guild_stock.lua',
+    'solo_battlefield_exit_integration.lua': 'systems/handheld_battlefield_exit.lua',
+    'solo_world_rules_integration.lua': 'systems/handheld_world_rules.lua',
+    'solo_nms_schedule_integration.lua': 'systems/handheld_solo_nms_schedule.lua',
 }
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
          'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',
          'Lower_Jeuno', 'Port_Jeuno', 'Upper_Jeuno', 'Aht_Urhgan_Whitegate', 'Wajaom_Woodlands',
-         'Mhaura', 'Selbina', 'Heavens_Tower', 'Windurst_Walls')
+         'Mhaura', 'Selbina', 'Heavens_Tower', 'Windurst_Walls', 'Monarch_Linn')
 
 
 def prepare(root, logs):
@@ -68,11 +71,11 @@ def run(root, logs, env):
         fixture = Path(__file__).with_name(source)
         shutil.copyfile(fixture, root / 'scripts/tests' / destination)
         expected[Path(destination).name] = len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
-    nm = 'handheld_solo_nms.lua'
+    again = ('handheld_solo_nms.lua', 'handheld_solo_nms_schedule.lua')
     return {
         'gameplay': _run_engine(root, logs, env, 'handheld_', 'solo-gameplay', expected),
         'nm_restart': _run_engine(root, logs, dict(env, HH_NM_RESTART_PROBE='1'),
-                                  'handheld_solo_nms', 'solo-nm-reopen', {nm: expected[nm]}),
+                                  'handheld_solo_nms', 'solo-nm-reopen', {name: expected[name] for name in again}),
     }
 
 

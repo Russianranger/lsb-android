@@ -36,13 +36,14 @@ end
 
 -- The supervisor has committed a change. Features that keep state of their own
 -- add a function here. Everything else reads solo.rule() at the moment of use.
+-- player is the signed-in character, if one is in the world.
 solo.ruleListeners = solo.ruleListeners or {}
-solo.reloadRules = function()
+solo.reloadRules = function(player)
     local before = cached
     cached = {}
     for name in pairs(defaults) do
         local value = solo.rule(name)
         local listener = solo.ruleListeners[name]
-        if listener and before[name] ~= nil and before[name] ~= value then listener(value, before[name]) end
+        if listener and before[name] ~= nil and before[name] ~= value then listener(value, before[name], player) end
     end
 end

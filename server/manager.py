@@ -588,14 +588,13 @@ def is_solo_deployment(generation):
 
 
 def prepare_world_database(root, enabled, name, creds):
-    from solo_world import prepare_schema, auction, conquest
+    from solo_world import prepare_schema, retire
     def query(statement):
         return sql(statement, creds['game'], 'lsb', name)
     if enabled:
         prepare_schema(root, query)
     else:
-        conquest.disable(query)
-        auction.disable(query)
+        retire(query)
 
 
 def write_staged(generation,info):

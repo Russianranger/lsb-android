@@ -1,0 +1,186 @@
+diff --git a/scripts/quests/hiddenQuests/Crafted_Corsair_Artifact.lua b/scripts/quests/hiddenQuests/Crafted_Corsair_Artifact.lua
+index d5d131e6347358e532e21acd9be23143fa12eab6..135c7cf712aa997978aeeae3100cb5bec7b0a109 100644
+--- a/scripts/quests/hiddenQuests/Crafted_Corsair_Artifact.lua
++++ b/scripts/quests/hiddenQuests/Crafted_Corsair_Artifact.lua
+@@ -75,7 +75,7 @@ quest.sections =
+                         elseif questProgress == 4 then
+                             -- The piece is handed over a day later, after leaving the area.
+                             if
+-                                quest:getVar(player, 'Timer') <= VanadielUniqueDay() and
++                                xi.handheldSolo.waitOver(player, 'CORAF', quest:getVar(player, 'Timer')) and
+                                 not quest:getMustZone(player)
+                             then
+                                 return quest:progressEvent(522)
+@@ -109,6 +109,7 @@ quest.sections =
+                     player:tradeComplete()
+                     quest:setVar(player, 'Prog', 4)
+                     quest:setVar(player, 'Timer', VanadielUniqueDay() + 1)
++                    xi.handheldSolo.startWait(player, 'CORAF')
+                     quest:setMustZone(player)
+                 end,
+             },
+@@ -212,7 +213,7 @@ quest.sections =
+                         elseif questProgress == 4 then
+                             -- The piece is handed over a day later, after leaving the area.
+                             if
+-                                quest:getVar(player, 'Timer') <= VanadielUniqueDay() and
++                                xi.handheldSolo.waitOver(player, 'CORAF', quest:getVar(player, 'Timer')) and
+                                 not quest:getMustZone(player)
+                             then
+                                 return quest:progressEvent(756)
+@@ -248,6 +249,7 @@ quest.sections =
+                     player:tradeComplete()
+                     quest:setVar(player, 'Prog', 4)
+                     quest:setVar(player, 'Timer', VanadielUniqueDay() + 1)
++                    xi.handheldSolo.startWait(player, 'CORAF')
+                     quest:setMustZone(player)
+                 end,
+             },
+@@ -302,7 +304,7 @@ quest.sections =
+                         elseif questProgress == 4 then
+                             -- The piece is handed over a day later, after leaving the area.
+                             if
+-                                quest:getVar(player, 'Timer') <= VanadielUniqueDay() and
++                                xi.handheldSolo.waitOver(player, 'CORAF', quest:getVar(player, 'Timer')) and
+                                 not quest:getMustZone(player)
+                             then
+                                 return quest:progressEvent(944)
+@@ -336,6 +338,7 @@ quest.sections =
+                     player:tradeComplete()
+                     quest:setVar(player, 'Prog', 4)
+                     quest:setVar(player, 'Timer', VanadielUniqueDay() + 1)
++                    xi.handheldSolo.startWait(player, 'CORAF')
+                     quest:setMustZone(player)
+                 end,
+             },
+diff --git a/scripts/quests/hiddenQuests/Crafted_Magus_Artifact.lua b/scripts/quests/hiddenQuests/Crafted_Magus_Artifact.lua
+index 1e2413a84046c52b74f07c3b6989accb0a510fec..f8df84533505cc8c1e063987f8fbc70e9347d395 100644
+--- a/scripts/quests/hiddenQuests/Crafted_Magus_Artifact.lua
++++ b/scripts/quests/hiddenQuests/Crafted_Magus_Artifact.lua
+@@ -98,6 +98,7 @@ local function onFeeTraded(player, csid, option, npc)
+     player:tradeComplete()
+     player:setCharVar('[BLUAF]CraftingStage', 2)
+     player:setCharVar('[BLUAF]PaymentDay', VanadielUniqueDay())
++    xi.handheldSolo.startWait(player, 'BLUAF')
+     quest:setMustZone(player)
+     npcUtil.giveKeyItem(player, xi.keyItem.MAGUS_ORDER_SLIP)
+ end
+@@ -123,6 +124,7 @@ local function onPieceReceived(player, csid, option, npc)
+         player:setCharVar('[BLUAF]RestingDay', 0)
+     else
+         player:setCharVar('[BLUAF]RestingDay', VanadielUniqueDay())
++        xi.handheldSolo.startWait(player, 'BLUAFRest')
+         quest:setMustZone(player)
+     end
+ 
+@@ -178,7 +180,7 @@ quest.sections =
+                     if currentTask == 0 and totalCraftedPieces ~= 3 then
+                         -- The next order is taken a day later, after leaving the area.
+                         if
+-                            VanadielUniqueDay() > player:getCharVar('[BLUAF]RestingDay') and
++                            xi.handheldSolo.waitOver(player, 'BLUAFRest', player:getCharVar('[BLUAF]RestingDay') + 1) and
+                             not quest:getMustZone(player)
+                         then
+                             -- Only one piece is left, so there is nothing to choose.
+@@ -204,7 +206,7 @@ quest.sections =
+ 
+                         -- The piece is handed over a day later, after leaving the area.
+                         if
+-                            VanadielUniqueDay() > player:getCharVar('[BLUAF]PaymentDay') and
++                            xi.handheldSolo.waitOver(player, 'BLUAF', player:getCharVar('[BLUAF]PaymentDay') + 1) and
+                             not quest:getMustZone(player)
+                         then
+                             return quest:progressEvent(736 + artifactOffset, item.result)
+diff --git a/scripts/quests/hiddenQuests/Crafted_Puppetry_Artifact.lua b/scripts/quests/hiddenQuests/Crafted_Puppetry_Artifact.lua
+index 4fa2c480986d04fb7bd3a5e5e9af029d388017e4..a2ba626fa16324ba229e1f4b8a43135be3477477 100644
+--- a/scripts/quests/hiddenQuests/Crafted_Puppetry_Artifact.lua
++++ b/scripts/quests/hiddenQuests/Crafted_Puppetry_Artifact.lua
+@@ -107,7 +107,7 @@ quest.sections =
+ 
+                     -- Trade completed. Check time.
+                     if orderStage == 2 then
+-                        if VanadielUniqueDay() > orderTime then
++                        if xi.handheldSolo.waitOver(player, 'PUPAF', orderTime + 1) then
+                             if piecesNumber == 2 then
+                                 return quest:progressEvent(793) -- Order is ready. Last time.
+                             end
+@@ -147,6 +147,7 @@ quest.sections =
+                     player:tradeComplete()
+                     player:setCharVar('[PUP]orderStage', 2)
+                     player:setCharVar('[PUP]orderTime', VanadielUniqueDay())
++                    xi.handheldSolo.startWait(player, 'PUPAF')
+                 end,
+             },
+         },
+diff --git a/scripts/quests/jeuno/Apocalypse_Nigh.lua b/scripts/quests/jeuno/Apocalypse_Nigh.lua
+index 8190985fc98137ce035595d25a9be05ef95e1e19..3caeb18881192f4eccb85b5e9527e962c04c35be 100644
+--- a/scripts/quests/jeuno/Apocalypse_Nigh.lua
++++ b/scripts/quests/jeuno/Apocalypse_Nigh.lua
+@@ -48,7 +48,7 @@ quest.sections =
+         check = function(player, status, vars)
+             return status == xi.questStatus.QUEST_AVAILABLE and
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.SHADOWS_OF_THE_DEPARTED) and
+-                VanadielUniqueDay() >= vars.Timer and
++                xi.handheldSolo.waitOver(player, 'Apocalypse', vars.Timer) and
+                 not quest:getMustZone(player)
+         end,
+ 
+@@ -165,6 +165,7 @@ quest.sections =
+                     then
+                         quest:setVar(player, 'Prog', 4)
+                         quest:setVar(player, 'Timer', VanadielUniqueDay() + 1)
++                        xi.handheldSolo.startWait(player, 'Apocalypse')
+                     end
+                 end,
+             },
+@@ -203,7 +204,7 @@ quest.sections =
+                 onTrigger = function(player, npc)
+                     if
+                         quest:getVar(player, 'Prog') == 5 and
+-                        quest:getVar(player, 'Timer') > VanadielUniqueDay()
++                        not xi.handheldSolo.waitOver(player, 'Apocalypse', quest:getVar(player, 'Timer'))
+                     then
+                         return quest:progressEvent(235)
+                     end
+@@ -214,7 +215,7 @@ quest.sections =
+             {
+                 onTrigger = function(player, npc)
+                     if
+-                        VanadielUniqueDay() >= quest:getVar(player, 'Timer') and
++                        xi.handheldSolo.waitOver(player, 'Apocalypse', quest:getVar(player, 'Timer')) and
+                         not quest:getMustZone(player)
+                     then
+                         local questProgress = quest:getVar(player, 'Prog')
+diff --git a/scripts/quests/jeuno/Shadows_of_the_Departed.lua b/scripts/quests/jeuno/Shadows_of_the_Departed.lua
+index e4b4587e431145ee64860fcd480a12e38cc3d509..34d7bf8753d5042852a185d6fbb2ed42cc2de3b2 100644
+--- a/scripts/quests/jeuno/Shadows_of_the_Departed.lua
++++ b/scripts/quests/jeuno/Shadows_of_the_Departed.lua
+@@ -21,7 +21,7 @@ quest.sections =
+                 player:hasCompletedQuest(xi.questLog.JEUNO, xi.quest.id.jeuno.STORMS_OF_FATE) and
+                 player:getCurrentMission(xi.mission.log_id.ZILART) == xi.mission.id.zilart.AWAKENING and
+                 player:getMissionStatus(xi.mission.log_id.ZILART) == 3 and
+-                VanadielUniqueDay() >= vars.Timer
++                xi.handheldSolo.waitOver(player, 'Shadows', vars.Timer)
+         end,
+ 
+         [xi.zone.RULUDE_GARDENS] =
+@@ -110,6 +110,7 @@ quest.sections =
+                         player:messageSpecial(ruludeID.text.YOU_HAND_THE_THREE_SLIVERS)
+ 
+                         xi.quest.setVar(player, xi.questLog.JEUNO, xi.quest.id.jeuno.APOCALYPSE_NIGH, 'Timer', VanadielUniqueDay() + 1)
++                        xi.handheldSolo.startWait(player, 'Apocalypse')
+                         xi.quest.setMustZone(player, xi.questLog.JEUNO, xi.quest.id.jeuno.APOCALYPSE_NIGH)
+                     end
+                 end,
+diff --git a/scripts/quests/jeuno/Storms_of_Fate.lua b/scripts/quests/jeuno/Storms_of_Fate.lua
+index 6fd79eeac91515c7eea4f6c736654dd84e4e20bf..69a5b14f6e00f6a80a3211c6cd5850b7af32c3d6 100644
+--- a/scripts/quests/jeuno/Storms_of_Fate.lua
++++ b/scripts/quests/jeuno/Storms_of_Fate.lua
+@@ -114,6 +114,7 @@ quest.sections =
+                 [143] = function(player, csid, option, npc)
+                     if quest:complete(player) then
+                         xi.quest.setVar(player, xi.questLog.JEUNO, xi.quest.id.jeuno.SHADOWS_OF_THE_DEPARTED, 'Timer', VanadielUniqueDay() + 1)
++                        xi.handheldSolo.startWait(player, 'Shadows')
+                     end
+                 end,
+             },

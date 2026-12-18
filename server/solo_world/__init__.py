@@ -16,7 +16,9 @@ PATCHES = ("0001-personal-squad.patch", "0002-auction-demand.patch",
            "0003-personal-squad-release.patch", "0004-battlefield-companions.patch",
            "0005-multiple-personal-mates.patch", "0006-short-quest-waits.patch",
            "0007-independent-guild-contracts.patch", "0008-squad-artifact-quests.patch",
-           "0009-daily-guild-stock.patch")
+           "0009-daily-guild-stock.patch", "0010-battlefield-companion-exit.patch",
+           "0011-guild-opening-stock.patch", "0012-selective-quest-waits.patch",
+           "0013-mate-weapon-effects.patch", "0014-mate-tactics.patch")
 MODULES = ("handheld_solo", "handheld_squad")
 ASSETS = Path(__file__).resolve().parent
 # An exported source can already contain the managed files of an earlier release.
@@ -86,7 +88,8 @@ def install_modules(root):
             if not item.is_file():
                 continue
             original = source / item.relative_to(target)
-            installed = item.read_bytes()
+            # A Git checkout may rewrite line endings. That alone is not a custom edit.
+            installed = item.read_bytes().replace(b"\r\n", b"\n")
             if original.is_file() and installed == original.read_bytes():
                 continue
             key = item.relative_to(modules).as_posix()
@@ -120,11 +123,39 @@ def install(root, patch_checked=None):
     settings.apply(root)
 
 
+def _has_table(query, name):
+    return query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() "
+                 f"AND TABLE_NAME='{name}';").strip() == "1"
+
+
+def retire(query):
+    """Return a solo world's database to the standard server.
+
+    Only live services and changed server data are undone. Squads, presets, Pit
+    progress, saved rules and finished sales stay for a later solo build.
+    """
+    from . import auction, conquest
+    conquest.disable(query)
+    auction.disable(query)
+    if _has_table(query, "item_mods"):
+        sql = (ASSETS / "modules/handheld_solo/sql/weapon_effects.sql").read_text()
+        ids = sql[sql.index("IN (\n") + 4:sql.index(");")]
+        query(f"""DELETE FROM item_mods WHERE modId=1181 AND itemId IN ({ids});
+            INSERT IGNORE INTO item_mods (itemId,modId,value) SELECT itemid,1181,1 FROM item_basic
+                WHERE itemid IN (16594,17551,17552,17774,19114);
+            INSERT IGNORE INTO item_mods (itemId,modId,value) SELECT itemid,431,1 FROM item_basic
+                WHERE itemid IN (18696,18762);""")
+
+
 def prepare_schema(root, query):
     """Also works with older dumps restored onto an already-built solo generation."""
     from . import auction, migrations
     migrations.migrate(root, query)
     auction.prepare(query)
+    # Item tables are server data that a later import can replace. Register the
+    # weapon effects on every staged copy, not once in the life of a world.
+    if _has_table(query, "item_mods"):
+        query((Path(root) / "modules/handheld_solo/sql/weapon_effects.sql").read_text())
     # Detect incompatible player imports while still in the isolated staging generation.
     # These reads also cover restores from a backup created before the feature existed.
     tables = query("""SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
