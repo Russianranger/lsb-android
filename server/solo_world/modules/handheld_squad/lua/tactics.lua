@@ -613,9 +613,9 @@ squad.actions.raise = function(player, roster, args)
             return false, message
         end
         local mate = squad.api.activeMate(player, slot)
+        mate:addStatusEffect(xi.effect.WEAKNESS, { power = 1, duration = 300, origin = mate })
         mate:setHP(math.max(1, math.floor(mate:getMaxHP() * hpp / 100)))
         mate:setMP(0)
-        mate:addStatusEffect(xi.effect.WEAKNESS, { power = 1, duration = 300, origin = mate })
         return true, string.format('%s raised %s.', caster, roster[slot].name)
     end
     for _, entry in ipairs(raises) do

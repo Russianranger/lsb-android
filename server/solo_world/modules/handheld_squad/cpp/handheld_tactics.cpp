@@ -21,6 +21,7 @@
 #include "map/items/item_weapon.h"
 #include "map/lua/lua_base_entity.h"
 #include "map/mobskill.h"
+#include "map/notoriety_container.h"
 #include "map/recast_container.h"
 #include "map/spell.h"
 #include "map/status_effect_container.h"
@@ -62,6 +63,7 @@ struct MateState
     uint8             untilHP   = 0;
     uint8             untilMP   = 0;
     bool              resting   = false;
+    bool              midFight  = false;
 };
 
 // At most one entry per live mate. A dynamic entity's serial is never reused, so
@@ -109,7 +111,9 @@ void stand(CTrustEntity& mate, MateState& state)
 // seconds, then every ten, growing with time and the mate's own healing gear.
 bool keepResting(CTrustEntity& mate, MateState& state, timer::time_point tick)
 {
-    const bool attacked = mate.LastAttacked + 5s > tick;
+    // Between fights, an enemy that only just noticed this mate is trouble too.
+    const bool hunted   = !state.midFight && mate.PNotorietyContainer && mate.PNotorietyContainer->hasEnmity();
+    const bool attacked = hunted || mate.LastAttacked + 5s > tick;
     const bool restored = mate.GetHPP() >= state.untilHP && (mate.GetMaxMP() == 0 || mate.GetMPP() >= state.untilMP);
     const bool behind   = distance(mate.loc.p, mate.PMaster->loc.p) > 18.0f || mate.loc.zone != mate.PMaster->loc.zone;
     if (attacked || restored || behind || !mate.CanRest())
@@ -577,12 +581,14 @@ bool rest(CLuaBaseEntity* entity, bool on, sol::optional<int> untilHP, sol::opti
         return true;
     }
     const auto now = timer::now();
-    if (state.resting || isBusy(*mate) || !mate->CanRest() || mate->LastAttacked + 10s > now)
+    const bool hunted = !mate->PMaster->PAI->IsEngaged() && mate->PNotorietyContainer && mate->PNotorietyContainer->hasEnmity();
+    if (state.resting || hunted || isBusy(*mate) || !mate->CanRest() || mate->LastAttacked + 10s > now)
     {
         return state.resting;
     }
     mate->PAI->PathFind->Clear();
     state.resting      = true;
+    state.midFight     = mate->PMaster->PAI->IsEngaged();
     state.restTicks    = 0;
     state.nextRecovery = now + 20s;
     state.untilHP      = static_cast<uint8>(std::clamp(untilHP.value_or(95), 0, 100));

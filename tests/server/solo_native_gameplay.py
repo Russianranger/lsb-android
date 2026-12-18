@@ -23,6 +23,7 @@ FIXTURES = {
     'solo_battlefield_exit_integration.lua': 'systems/handheld_battlefield_exit.lua',
     'solo_world_rules_integration.lua': 'systems/handheld_world_rules.lua',
     'solo_nms_schedule_integration.lua': 'systems/handheld_solo_nms_schedule.lua',
+    'solo_squad_plans_integration.lua': 'systems/handheld_squad_plans.lua',
 }
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
          'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',
