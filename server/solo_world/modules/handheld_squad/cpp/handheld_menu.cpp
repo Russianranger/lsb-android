@@ -537,6 +537,7 @@ private:
                     return;
                 }
             }
+            if (const auto text = args.get_or<std::string>("name", ""); !text.empty()) storage["results"] = handheld::storageSearch(*player, text);
             reply["storage"] = std::move(storage);
             reply["ok"] = true;
             reply["message"] = "";

@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <map>
 #include <string>
 
@@ -192,6 +193,14 @@ uint32 countOf(const CItemContainer& box, uint16 item)
     return total;
 }
 
+Json itemRow(const CItem& item, uint8 slot)
+{
+    const bool gear = item.isType(ITEM_EQUIPMENT) || item.isType(ITEM_WEAPON);
+    return { { "slot", slot }, { "id", item.getID() }, { "name", plainName(item.getName()) }, { "quantity", item.getQuantity() },
+             { "stack", item.getStackSize() }, { "equipped", item.state() == ItemState::Equipped }, { "held", heldReason(item) },
+             { "note", details(item) }, { "gear", gear }, { "stamp", stampOf(item) } };
+}
+
 Json boxSummary(const CCharEntity& player, const Place& place)
 {
     const auto* box    = player.getStorage(place.id);
@@ -237,12 +246,43 @@ nlohmann::json handheld::storageItems(const CCharEntity& player, int container)
         {
             continue;
         }
-        const bool gear = item->isType(ITEM_EQUIPMENT) || item->isType(ITEM_WEAPON);
-        out["items"].push_back({ { "slot", slot }, { "id", item->getID() }, { "name", plainName(item->getName()) }, { "quantity", item->getQuantity() },
-                                 { "stack", item->getStackSize() }, { "equipped", item->state() == ItemState::Equipped }, { "held", heldReason(*item) },
-                                 { "note", details(*item) }, { "gear", gear }, { "stamp", stampOf(*item) } });
+        out["items"].push_back(itemRow(*item, slot));
     }
     return out;
+}
+
+nlohmann::json handheld::storageSearch(const CCharEntity& player, const std::string& text)
+{
+    const auto lower = [](std::string value)
+    {
+        std::ranges::transform(value, value.begin(), [](unsigned char c)
+                               {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+        return value;
+    };
+    const auto wanted = lower(text);
+    auto       found  = Json::array();
+    for (const auto& place : Places)
+    {
+        const auto* box = player.getStorage(place.id);
+        if (!box || !closedReason(player, place.id).empty())
+        {
+            continue;
+        }
+        for (uint8 slot = 1; slot <= box->GetSize() && found.size() < 120; ++slot)
+        {
+            const auto* item = box->GetItem(slot);
+            if (item && !item->isType(ITEM_CURRENCY) && lower(plainName(item->getName())).find(wanted) != std::string::npos)
+            {
+                auto row         = itemRow(*item, slot);
+                row["container"] = place.id;
+                row["place"]     = place.name;
+                found.push_back(std::move(row));
+            }
+        }
+    }
+    return found;
 }
 
 nlohmann::json handheld::moveItem(CCharEntity& player, const ItemMove& move)

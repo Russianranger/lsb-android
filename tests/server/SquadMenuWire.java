@@ -82,6 +82,9 @@ public final class SquadMenuWire {
         check(home == null || !home.getBoolean("open") && !home.getString("reason").isEmpty(), "A Mog Safe was open in the field");
         check(client.request("storage", "", new JSONObject().put("from", 3)).optJSONObject("storage") == null, "Temporary items were listed");
 
+        JSONArray found = success(client.request("storage", "", new JSONObject().put("name", "CRYSTAL"))).getJSONObject("storage").getJSONArray("results");
+        check(found.length() == 1 && found.getJSONObject(0).getInt("container") == bag && found.getJSONObject(0).getInt("id") == crystal, "Search missed the stack");
+
         JSONObject stack = entry(box(client, bag).getJSONArray("items"), "id", crystal);
         int carried = count(box(client, bag), crystal);
         check(carried == 3 && count(box(client, box), crystal) == 0, "Unexpected crystal fixture");

@@ -106,7 +106,9 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         }
         switch (tabs[selected]) {
             case "Map": active = new CompanionMap(getContext(), this); break;
-            case "Inventory": active = new CompanionInventory(getContext(), this, this); break;
+            case "Inventory":
+                active = supports("storage") ? new CompanionStorage(getContext(), this, this) : new CompanionInventory(getContext(), this, this);
+                break;
             case "Guilds": active = new CompanionGuilds(getContext(), this); break;
             case "Actions": active = new CompanionActions(getContext(), this, this); break;
             default: active = new CompanionSquad(getContext(), this);

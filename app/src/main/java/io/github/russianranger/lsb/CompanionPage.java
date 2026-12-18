@@ -46,6 +46,7 @@ abstract class CompanionPage extends LinearLayout implements CompanionPanel {
 
     final void message(String value) {
         feedback.setText(value);
+        feedback.setTextColor(GOLD);
         feedback.setVisibility(value.isEmpty() ? GONE : VISIBLE);
     }
 

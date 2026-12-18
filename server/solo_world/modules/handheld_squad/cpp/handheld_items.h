@@ -14,6 +14,7 @@ namespace handheld
 // through the same packet handler as a drag and drop in the game's own menu.
 nlohmann::json storageList(const CCharEntity& player);
 nlohmann::json storageItems(const CCharEntity& player, int container); // null for a container that is not offered
+nlohmann::json storageSearch(const CCharEntity& player, const std::string& text); // open containers only, at most 120 rows
 
 struct ItemMove
 {
