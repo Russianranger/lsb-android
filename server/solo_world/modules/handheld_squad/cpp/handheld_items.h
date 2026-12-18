@@ -13,7 +13,7 @@ namespace handheld
 // Everything below runs on the map thread with the live character. Moves go
 // through the same packet handler as a drag and drop in the game's own menu.
 nlohmann::json storageList(const CCharEntity& player);
-nlohmann::json storageItems(const CCharEntity& player, int container);
+nlohmann::json storageItems(const CCharEntity& player, int container); // null for a container that is not offered
 
 struct ItemMove
 {

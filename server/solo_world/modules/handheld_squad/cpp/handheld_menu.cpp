@@ -527,8 +527,17 @@ private:
         reply["context"] = context_;
         if (action == "storage")
         {
-            reply["storage"] = { { "character", player->getName() }, { "gil", inventorySnapshot(*player)["gil"] }, { "containers", handheld::storageList(*player) } };
-            if (arg->contains("from")) reply["storage"]["container"] = handheld::storageItems(*player, args.get<int>("from"));
+            Json storage{ { "character", player->getName() }, { "gil", inventorySnapshot(*player)["gil"] }, { "containers", handheld::storageList(*player) } };
+            if (arg->contains("from"))
+            {
+                storage["container"] = handheld::storageItems(*player, args.get<int>("from"));
+                if (storage["container"].is_null())
+                {
+                    reply["message"] = "Choose a listed container.";
+                    return;
+                }
+            }
+            reply["storage"] = std::move(storage);
             reply["ok"] = true;
             reply["message"] = "";
             return;

@@ -221,7 +221,7 @@ nlohmann::json handheld::storageItems(const CCharEntity& player, int container)
     const auto* place = placeOf(container);
     if (!place)
     {
-        throw std::runtime_error("Unknown container");
+        return nullptr;
     }
     Json out     = boxSummary(player, *place);
     out["items"] = Json::array();
