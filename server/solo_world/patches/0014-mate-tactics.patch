@@ -71,7 +71,7 @@ index 34bc9cc1a2e5ab2c880efd5a8d97d1ffee74cbca..96470e40c58ea461e121f550df7adb97
  }
  
 diff --git a/src/map/ai/helpers/gambits_container.cpp b/src/map/ai/helpers/gambits_container.cpp
-index 529443c6196c81994545102fdb9a8ff7fb0a67a7..0124e34bfb0d3b6462e196f2e290c3c1e0c145a0 100644
+index 529443c6196c81994545102fdb9a8ff7fb0a67a7..ca19d0337c98849964b4fbcf636fb5713481b9cc 100644
 --- a/src/map/ai/helpers/gambits_container.cpp
 +++ b/src/map/ai/helpers/gambits_container.cpp
 @@ -41,6 +41,14 @@
@@ -89,7 +89,24 @@ index 529443c6196c81994545102fdb9a8ff7fb0a67a7..0124e34bfb0d3b6462e196f2e290c3c1
  namespace gambits
  {
  
-@@ -1824,6 +1832,10 @@ bool CGambitsContainer::TryTrustSkill()
+@@ -1527,6 +1535,16 @@ bool CGambitsContainer::TryTrustSkill()
+         return false;
+     }
+ 
++    // Handheld solo: personal mates share the weapon skill lock of their owner in Salvage and Nyzul Isle.
++    if (POwner->GetLocalVar("HANDHELD_MATE") != 0)
++    {
++        const auto* lock = POwner->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Impairment);
++        if (lock != nullptr && (lock->GetPower() & 0x02) != 0)
++        {
++            return false;
++        }
++    }
++
+     auto checkTPTrigger = [&]() -> bool
+     {
+         if (POwner->health.tp >= 3000)
+@@ -1824,6 +1842,10 @@ bool CGambitsContainer::TryTrustSkill()
              {
                  target = POwner->GetBattleTarget();
              }
@@ -100,7 +117,7 @@ index 529443c6196c81994545102fdb9a8ff7fb0a67a7..0124e34bfb0d3b6462e196f2e290c3c1
              controller->WeaponSkill(target->entityId(), PWeaponSkill->getID());
          }
          else // Mobskill
-@@ -1836,6 +1848,10 @@ bool CGambitsContainer::TryTrustSkill()
+@@ -1836,6 +1858,10 @@ bool CGambitsContainer::TryTrustSkill()
              {
                  target = POwner->GetBattleTarget();
              }

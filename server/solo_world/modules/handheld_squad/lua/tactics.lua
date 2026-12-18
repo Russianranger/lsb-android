@@ -380,7 +380,7 @@ local reasons =
     recast = 'is still recharging', mp = 'needs more MP', tp = 'needs 1,000 TP', range = 'is out of reach or sight',
     target = 'has no valid target', silenced = 'is blocked by Silence', amnesia = 'is blocked by Amnesia', helpless = 'has to wait until this mate can act',
     busy = 'has to wait for the current action', unknown = 'is not known at this job and level', blocked = 'could not start here',
-    threat = 'has to wait until it is safe', gone = 'ended with the mate leaving',
+    threat = 'has to wait until it is safe', gone = 'ended with the mate leaving', locked = 'is locked in this area, as it is for you',
 }
 
 local function reason(code, wait)

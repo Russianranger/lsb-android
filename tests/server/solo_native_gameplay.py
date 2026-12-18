@@ -24,6 +24,12 @@ FIXTURES = {
     'solo_world_rules_integration.lua': 'systems/handheld_world_rules.lua',
     'solo_nms_schedule_integration.lua': 'systems/handheld_solo_nms_schedule.lua',
     'solo_squad_plans_integration.lua': 'systems/handheld_squad_plans.lua',
+    'solo_encounters_integration.lua': 'systems/handheld_encounters.lua',
+    'solo_instances_integration.lua': 'systems/handheld_instances.lua',
+    'upstream/battlefield_entry.lua': 'systems/battlefield/handheld_entry.lua',
+    'upstream/battlefield_monarch_linn_cooldown.lua': 'systems/battlefield/handheld_monarch_linn_cooldown.lua',
+    'upstream/battlefield_monarch_linn_enm.lua': 'systems/battlefield/handheld_monarch_linn_enm.lua',
+    'upstream/battlefield_monarch_linn_quest.lua': 'systems/battlefield/handheld_monarch_linn_quest.lua',
 }
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
          'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',

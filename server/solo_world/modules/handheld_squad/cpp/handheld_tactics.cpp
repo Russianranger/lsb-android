@@ -239,6 +239,15 @@ bool hasAbility(const handheld::Trained& mate, CAbility& ability)
            (mate.subLevel && ability.getJob() == mate.sub && ability.getLevel() <= mate.subLevel);
 }
 
+// Salvage and Nyzul Isle lock actions by a status power, and a mate shares the locks of their owner.
+auto lockPower(CBattleEntity& mate, xi::StatusEffect id) -> uint16
+{
+    const auto* lock = mate.StatusEffectContainer->GetStatusEffect(id);
+    return lock ? lock->GetPower() : 0;
+}
+constexpr uint16 AbilitiesLocked    = 0x01;
+constexpr uint16 WeaponSkillsLocked = 0x02;
+
 using Answer = std::tuple<std::string, uint32>;
 
 // Try one action now. The answer says what stands in the way, and a recast also
@@ -286,6 +295,10 @@ Answer act(CLuaBaseEntity* entity, const std::string& kind, int id, sol::optiona
         {
             return { "silenced", 0 };
         }
+        if (spell->getSpellGroup() > 0 && lockPower(*mate, xi::StatusEffect::Omerta) & (1 << (spell->getSpellGroup() - 1)))
+        {
+            return { "locked", 0 };
+        }
         if (const auto wait = secondsLeft(*mate, RECAST_MAGIC, static_cast<uint16>(id)))
         {
             return { "recast", wait };
@@ -311,9 +324,14 @@ Answer act(CLuaBaseEntity* entity, const std::string& kind, int id, sol::optiona
                       return controller->Cast(target->entityId(), static_cast<SpellID>(id));
                   });
     }
-    if (mate->StatusEffectContainer->HasStatusEffect({ xi::StatusEffect::Amnesia, xi::StatusEffect::Impairment }))
+    if (mate->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Amnesia))
     {
         return { "amnesia", 0 };
+    }
+    const auto impairment = lockPower(*mate, xi::StatusEffect::Impairment);
+    if ((kind == "ability" && impairment & AbilitiesLocked) || ((kind == "ws" || kind == "ms") && impairment & WeaponSkillsLocked))
+    {
+        return { "locked", 0 };
     }
     if (kind == "ability")
     {

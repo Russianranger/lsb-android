@@ -199,7 +199,7 @@ squad.prepareOutfits = function(player, slot, mate, trust, outfit, level)
             for equip = 0, 15 do merged[equip] = outfit[equip] end
             for equip, id in pairs(items) do
                 -- Items above a synced level or the area's cap stay in the wardrobe for now.
-                if equip >= 4 and HandheldCanEquip(id, mate.main, level, equip) then merged[equip], changed = id, true end
+                if equip >= 4 and HandheldCanEquip(id, mate.main, level, equip) and not squad.slotLocked(player, equip) then merged[equip], changed = id, true end
             end
             if changed then data[situation], any = merged, 1 end
         end
@@ -220,10 +220,21 @@ local function refresh(player, slot, mate)
     mate.useGear = squad.memberFlags(player, slot)
     local level, outfit = trust:getMainLvl(), {}
     for equip, id in pairs(mate.useGear and mate.gear or {}) do
-        if HandheldCanEquip(id, mate.main, level, equip) then outfit[equip] = id end
+        if HandheldCanEquip(id, mate.main, level, equip) and not squad.slotLocked(player, equip) then outfit[equip] = id end
     end
     squad.prepareOutfits(player, slot, mate, trust, outfit, level)
     squad.refreshPlan(player, slot, mate)
+    return outfit
+end
+
+-- A Salvage cell has opened more equipment slots. Armor goes on at once.
+squad.unlockOutfit = function(player, trust)
+    local slot = trust:getLocalVar('HH_SLOT')
+    local mate = HandheldSquadRoster(player:getID())[slot]
+    if not mate then return end
+    local outfit = refresh(player, slot, mate)
+    local data = trust:getData().handheldOutfits
+    HandheldMateWear(trust, data and data[data.worn] or outfit)
 end
 
 -----------------------------------

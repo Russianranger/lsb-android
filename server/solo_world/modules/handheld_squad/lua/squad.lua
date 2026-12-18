@@ -284,6 +284,8 @@ local function callMate(player, slot, mate, manual)
     -- This check is shared with normal FFXI Trust spells. It includes the area's
     -- Trust flag, battlefield and key-item rules, party size and recent joins.
     -- Recruiting an independent companion doesn't grant or consume a Trust spell.
+    local refusal = xi.handheldSquad.refusal(player)
+    if refusal then return false, refusal end
     local template = templates[mate.main]
     local spell = GetSpell(template)
     if not spell or xi.trust.canCast(player, spell, alternate[template], true) ~= 0 then
@@ -292,7 +294,7 @@ local function callMate(player, slot, mate, manual)
     local ownLevel = progress(mate, mate.main).level
     local level = math.min(75, ownLevel, player:getMainLvl())
     local sub, subLevel = 0, 0
-    if mate.sub > 0 and (player:hasJob(0) or player:getMainLvl() >= 18 or ownLevel >= 18) then
+    if mate.sub > 0 and not xi.handheldSquad.supportJobLocked(player) and (player:hasJob(0) or player:getMainLvl() >= 18 or ownLevel >= 18) then
         subLevel = math.min(progress(mate, mate.sub).level, math.floor(level / 2))
         if subLevel > 0 then sub = mate.sub end
     end
@@ -303,7 +305,7 @@ local function callMate(player, slot, mate, manual)
     -- Revalidate saved equipment against the effective level after level sync.
     local outfit = {}
     for index, id in pairs(useGear and mate.gear or {}) do
-        if HandheldCanEquip(id, mate.main, level, index) then outfit[index] = id end
+        if HandheldCanEquip(id, mate.main, level, index) and not xi.handheldSquad.slotLocked(player, index) then outfit[index] = id end
     end
     local trust = SpawnHandheldMate(player, template, mate.name, mate.main, level, sub, subLevel, outfit, slot)
     if not trust then return false, 'The map could not call this mate here.' end
@@ -312,6 +314,7 @@ local function callMate(player, slot, mate, manual)
     -- Behaviour, situational outfits and advanced rules from tactics.lua. A mate
     -- without any saved choice keeps exactly the role installed above.
     if xi.handheldSquad.prepareMate then xi.handheldSquad.prepareMate(player, slot, mate, trust, outfit, level) end
+    xi.handheldSquad.shareLocks(player, trust)
     if player:getLocalVar('HH_XP_LISTENER') == 0 then
         player:addListener('EXPERIENCE_POINTS', listener, gainExperience)
         player:setLocalVar('HH_XP_LISTENER', 1)
@@ -662,21 +665,6 @@ module:addOverride('xi.player.onGameIn', function(player, firstLogin, zoning)
     if not zoning then
         player:setCharVar(recallVar, 0)
     elseif not player:inMogHouse() then
-        player:timer(7000, function(owner)
-            local wanted = recallOrder(owner)
-            if wanted == '' then return end
-            local roster = HandheldSquadRoster(owner:getID())
-            for digit in order:gmatch('[1-6]') do
-                local slot = tonumber(digit)
-                if wanted:find(digit, 1, true) and not activeMate(owner, slot) then
-                    if roster[slot] then
-                        local _, message = callMate(owner, slot, roster[slot])
-                        say(owner, message)
-                    else
-                        forgetSlot(owner, slot)
-                    end
-                end
-            end
-        end)
+        xi.handheldSquad.rejoin(player, 7000, 10)
     end
 end)
