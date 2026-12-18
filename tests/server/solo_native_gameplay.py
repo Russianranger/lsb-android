@@ -72,11 +72,14 @@ def run(root, logs, env):
         fixture = Path(__file__).with_name(source)
         shutil.copyfile(fixture, root / 'scripts/tests' / destination)
         expected[Path(destination).name] = len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
-    again = ('handheld_solo_nms.lua', 'handheld_solo_nms_schedule.lua')
+    # Other specs move the simulated wall clock by days. The two processes that
+    # compare saved dates run first, on the real clock and over the same database.
+    schedules = {name: expected[name] for name in ('handheld_solo_nms.lua', 'handheld_solo_nms_schedule.lua')}
+    first = _run_engine(root, logs, env, 'handheld_solo_nms', 'solo-nm-first', schedules)
+    again = _run_engine(root, logs, dict(env, HH_NM_RESTART_PROBE='1'), 'handheld_solo_nms', 'solo-nm-reopen', schedules)
     return {
+        'nm_first': first, 'nm_restart': again,
         'gameplay': _run_engine(root, logs, env, 'handheld_', 'solo-gameplay', expected),
-        'nm_restart': _run_engine(root, logs, dict(env, HH_NM_RESTART_PROBE='1'),
-                                  'handheld_solo_nms', 'solo-nm-reopen', {name: expected[name] for name in again}),
     }
 
 

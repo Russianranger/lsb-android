@@ -83,6 +83,13 @@ jobs:
           path: out/baseline-0.8.6
           sparse-checkout: server
           persist-credentials: false
+      - name: Get the released 0.8.8 server tools for the same test
+        uses: actions/checkout@v4
+        with:
+          ref: d6f26a14483adbe84f03b32c945eacce3419b97f
+          path: out/baseline-0.8.8
+          sparse-checkout: server
+          persist-credentials: false
       - uses: actions/cache/restore@v4
         id: compiler-cache
         continue-on-error: true
