@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "handheld_mate_rules.h"
+#include "handheld_squad_db.h"
 
 #include "common/lua.h"
 #include "map/entities/char_entity.h"
@@ -41,8 +42,11 @@ auto equipment(int itemId, int job, int level, int slot) -> const CItemEquipment
     return item;
 }
 
-void equipMate(CTrustEntity& mate, const Outfit& gear)
+// The part of an outfit that can be worn at the same time. A robe with its own
+// hood keeps a separate hat off, exactly as it does for a player.
+Outfit wearable(const Outfit& gear)
 {
+    Outfit out{};
     uint16 occupied = 0;
     uint16 blocked  = 0;
     for (unsigned slot = 0; slot < gear.size(); ++slot)
@@ -52,9 +56,28 @@ void equipMate(CTrustEntity& mate, const Outfit& gear)
         {
             continue;
         }
-
         occupied |= static_cast<uint16>(1U << slot);
         blocked |= item->getRemoveSlotId();
+        out[slot] = item;
+    }
+    return out;
+}
+
+// Which base item supplies the modifiers of each slot of a called mate.
+std::string wornVar(unsigned slot)
+{
+    return "HH_WORN" + std::to_string(slot);
+}
+
+void equipMate(CTrustEntity& mate, const Outfit& gear)
+{
+    for (unsigned slot = 0; slot < gear.size(); ++slot)
+    {
+        const auto* item = gear[slot];
+        if (!item)
+        {
+            continue;
+        }
         for (const auto& mod : item->modList)
         {
             mate.addModifier(mod.getModID(), mod.getModAmount());
@@ -73,7 +96,66 @@ void equipMate(CTrustEntity& mate, const Outfit& gear)
     }
 }
 
-bool learnsSpell(CTrustEntity& mate, int id)
+// Armour and accessories only. Changing a weapon would cost the mate its TP, and
+// the saved combat outfit returns when the situation ends. Only differences are
+// applied, so a repeated call with the same outfit does nothing.
+bool wearOutfit(CLuaBaseEntity* entity, const sol::table& items)
+{
+    auto* mate = entity ? dynamic_cast<CTrustEntity*>(entity->GetBaseEntity()) : nullptr;
+    if (!mate || !mate->GetLocalVar("HANDHELD_MATE") || mate->released() || mate->isDead())
+    {
+        return false;
+    }
+    const auto job   = static_cast<int>(mate->GetMJob());
+    const auto level = static_cast<int>(mate->GetMLevel());
+    Outfit     next{};
+    for (unsigned slot = 0; slot < next.size(); ++slot)
+    {
+        next[slot] = equipment(slot <= SLOT_AMMO ? static_cast<int>(mate->GetLocalVar(wornVar(slot))) : items.get_or(static_cast<int>(slot), 0), job, level, slot);
+    }
+    next         = wearable(next);
+    bool changed = false;
+    for (unsigned slot = SLOT_HEAD; slot < next.size(); ++slot)
+    {
+        const auto old = mate->GetLocalVar(wornVar(slot));
+        const auto id  = next[slot] ? static_cast<uint32>(next[slot]->getID()) : 0U;
+        if (old == id)
+        {
+            continue;
+        }
+        if (const auto* before = old ? xi::items::lookup<CItemEquipment>(static_cast<uint16>(old)) : nullptr)
+        {
+            for (const auto& mod : before->modList)
+            {
+                mate->delModifier(mod.getModID(), mod.getModAmount());
+            }
+        }
+        if (next[slot])
+        {
+            for (const auto& mod : next[slot]->modList)
+            {
+                mate->addModifier(mod.getModID(), mod.getModAmount());
+            }
+        }
+        mate->SetLocalVar(wornVar(slot), id);
+        changed = true;
+    }
+    if (changed)
+    {
+        mate->UpdateHealth();
+        mate->updatemask |= UPDATE_HP;
+    }
+    return changed;
+}
+
+} // namespace
+
+handheld::Trained handheld::trainedAs(const CTrustEntity& mate)
+{
+    return { mate.GetMJob(), mate.GetMLevel(), mate.GetSJob(), mate.GetSLevel() };
+}
+
+bool handheld::learnsSpell(const Trained& mate, int id)
 {
     if (id < 1 || id >= static_cast<int>(MAX_SPELL_ID))
     {
@@ -100,14 +182,17 @@ bool learnsSpell(CTrustEntity& mate, int id)
         // versions normally, for example Poisona on White Mage.
         return level && spell->getJob(job) <= level && !(job == xi::Job::SCH && (requirements & addendum));
     };
-    return learnsAs(mate.GetMJob(), mate.GetMLevel()) ||
-           (!(requirements & SPELLREQ_MAIN_JOB_ONLY) && learnsAs(mate.GetSJob(), mate.GetSLevel()));
+    return learnsAs(mate.main, mate.level) ||
+           (!(requirements & SPELLREQ_MAIN_JOB_ONLY) && learnsAs(mate.sub, mate.subLevel));
 }
+
+namespace
+{
 
 bool canCast(CLuaBaseEntity* entity, int id)
 {
     auto* mate = entity ? dynamic_cast<CTrustEntity*>(entity->GetBaseEntity()) : nullptr;
-    return mate && mate->GetLocalVar("HANDHELD_MATE") && learnsSpell(*mate, id);
+    return mate && mate->GetLocalVar("HANDHELD_MATE") && handheld::learnsSpell(handheld::trainedAs(*mate), id);
 }
 
 void configureJobSpells(CTrustEntity& mate)
@@ -121,9 +206,10 @@ void configureJobSpells(CTrustEntity& mate)
     // These jobs have custom gambits. Build their spell families from the mate's
     // actual jobs and effective levels, including spells granted by its subjob.
     mate.SpellContainer->ClearSpells();
+    const auto trained = handheld::trainedAs(mate);
     for (int id = 1; id < static_cast<int>(MAX_SPELL_ID); ++id)
     {
-        if (learnsSpell(mate, id))
+        if (handheld::learnsSpell(trained, id))
         {
             mate.SpellContainer->AddSpell(static_cast<SpellID>(id));
         }
@@ -166,6 +252,7 @@ auto spawnMate(CLuaBaseEntity* player, int templateId, const std::string& name, 
     {
         gear[slot] = equipment(equipmentIds.get_or(slot, 0), job, level, slot);
     }
+    gear = wearable(gear);
     auto configure = [&gear, rosterSlot](CTrustEntity& trust)
     {
         equipMate(trust, gear);
@@ -185,6 +272,13 @@ auto spawnMate(CLuaBaseEntity* player, int templateId, const std::string& name, 
     {
         CLuaBaseEntity entity(trust);
         entity.removeListener("HANDHELD_SQUAD_SLOT");
+        for (unsigned worn = 0; worn < gear.size(); ++worn)
+        {
+            if (gear[worn])
+            {
+                trust->SetLocalVar(wornVar(worn), gear[worn]->getID());
+            }
+        }
         return entity;
     }
     return std::nullopt;
@@ -231,6 +325,7 @@ class HandheldTrustModule final : public CPPModule
         ::lua.set_function("HandheldCanCastSpell", canCast);
         ::lua.set_function("DismissHandheldMate", dismissMate);
         ::lua.set_function("HandheldMateWasReleased", wasReleased);
+        ::lua.set_function("HandheldMateWear", wearOutfit);
         ::lua.set_function("HandheldCanEquip", [](int id, int job, int level, int slot) { return equipment(id, job, level, slot) != nullptr; });
     }
 };
