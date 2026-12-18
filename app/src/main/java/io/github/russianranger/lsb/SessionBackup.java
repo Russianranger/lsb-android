@@ -72,6 +72,8 @@ final class SessionBackup {
                     if(path.equals("server-runtime/state/source-build/incremental")
                         ||path.equals("server-runtime/state/source-build/pending")
                         ||path.startsWith("server-runtime/state/source-build/.backup-delete-"))return true;
+                    // Records about files on this device. The next start checks restored files in full.
+                    if(path.equals("server-runtime/state/mesh-receipts")||path.startsWith("server-runtime/state/mesh-receipts/"))return true;
                     return path.equals("server-runtime/state/compiler-cache")||path.startsWith("server-runtime/state/compiler-cache/")
                         ||path.equals("rt/run")||path.startsWith("rt/run/")||path.equals("rt/tmp")||path.startsWith("rt/tmp/")
                         ||path.equals("server-runtime/run")||path.startsWith("server-runtime/run/")||path.equals("server-runtime/tmp")||path.startsWith("server-runtime/tmp/");

@@ -185,7 +185,7 @@ final class LauncherChrome extends LinearLayout {
                 case "client":case "client-updates":case "display-performance":
                     c.drawRoundRect(3,3,21,16,2,2,pen);line(c,12,16,12,21);line(c,8,21,16,21);
                     if(key.equals("display-performance"))line(c,6,12,10,8,13,10,18,6);break;
-                case "server":
+                case "solo-rules":case "server":
                     c.drawRoundRect(3,3,21,10,2,2,pen);c.drawRoundRect(3,14,21,21,2,2,pen);
                     line(c,6,6.5f,8,6.5f);line(c,6,17.5f,8,17.5f);break;
                 case "build":case "build-defaults":
