@@ -15,12 +15,12 @@ About 40 minutes of play after the build. Stop at the first step that differs an
 | 5 | Call two mates. Open **Squadmates → Parties → Save party**. Dismiss both, then summon the party. | Both return in the saved order with their jobs and outfits. |
 | 6 | In a fight, open a mate → **Orders** and pick a weapon skill once it has 1,000 TP. | One weapon skill, and the panel names it. Without enough TP it says so, and nothing happens later on its own. |
 | 7 | Give a healer one rule: *party member with least HP · HP below 75% · Best Cure*. Fight until you are hurt. | The cure comes at about that point. The Rules panel names the rule under **Last used**. |
-| 8 | Second screen → **Inventory**. Move half a stack from the bag to the Mog Safe or Satchel. Check both in FFXI's own menus. | The same counts in both places. A piece you are wearing cannot be moved. |
-| 9 | Second screen → **Guilds**. Compare one guild with its representative. | The same item, points and rest of the day. |
+| 8 | Companion → **Inventory**. Move half a stack from the bag to the Mog Safe or Satchel. Check both in FFXI's own menus. | The same counts in both places. A piece you are wearing cannot be moved. |
+| 9 | Companion → **Guilds**. Compare one guild with its representative. | The same item, points and rest of the day. |
 | 10 | Enter a battlefield with a pet (Beastmaster, Summoner, Dragoon or Puppetmaster) and a mate. Finish or leave, then walk through two zones. | No disconnect. Pet and mate behave normally afterwards. |
 | 11 | Go to **Gate: The Pit** in Aht Urhgan Whitegate. With a soul plate: forge a reflector, sign up with a registrar, fight one match, give one order with `!pit order 1`, collect the result. | The result is paid once. The monster keeps its experience. |
 | 12 | Stop the server, close the app, start again. Look at the Pit standings, the party list and the rules. | Everything is still there. The server says Ready. |
-| 13 | Play ten minutes with **Second screen companion** off. | The same game, and the Squadmates menu on the main screen still works. |
+| 13 | Turn **Second screen companion** off and play ten minutes. Open **Game menu → Companion panels** and move through it with the controller. | The same game. The panels open on the main screen, and B or **Back to the game** closes them. |
 
 **Please send back** the support ZIP after step 12. `server/startup-timing.json` in it has the startup times that nobody can measure without your device.
 
@@ -34,20 +34,27 @@ Both are off and can stay off. If you want to try them, change one at a time und
 
 Keep one only if its slowest start is also better. Warmth, stutter in the first zone or a longer worst case is a reason to leave it off.
 
-## Without risking your world
+## Content your character has not unlocked
 
-For content your character has not unlocked. Step 3 → **Fresh database** makes a separate world. Your own world stays the retained previous deployment until you deploy again, so do this after you are satisfied with the update, and export a full database backup first. Create a test account there, and give its character game master rights with the server's own tools.
+`LSB-0.9.0-test-world.sql.gz` is a separate, ready-made world with six prepared characters. Each one is level 75 in every job, has six trained mates, gil and gear, and stands at its entrance with the right orders or key items. It holds no game files and nothing of yours.
 
-| Try | Expect |
-|---|---|
-| Assault, Leujaoam Cleansing with two mates | Entry with tag and orders. Points once. The squad is back after you leave. |
-| Nyzul Isle, three floors with two mates | Lamps that need several people light with yours. Tokens once. |
-| Zhayolm or Bhaflau Remnants | The permit is used once. Cells you open also free your mates. |
-| Dynamis – San d'Oria | One hourglass. Only the Mega Boss wins the zone. |
-| The Black Coffin, lost on purpose, then again | No progress from the loss. The second try works. |
-| A Pit match, then force-close the app during the fight | The match does not count and can be fought again. |
-| A Pit win, then force-close before collecting | The payment is waiting, once. |
-| **Land kings → Timed respawn**, restart | Fafnir's, Adamantoise's and Behemoth's first timed date is kept through every later restart. |
+Use it after you are happy with your own updated world. The launcher keeps one previous deployment, and the test world takes that place.
+
+1. **Server → Export full database backup**, and save it outside the app.
+2. **Build → Step 3 → Import database backup**, and pick the file. Choose **Replace player data · use imported SQL**, then prepare, check and deploy as usual.
+3. Start the server. Sign in with the account `tester` and the password `lsbtest1`.
+4. When you are done, **Server → Restore previous server + database** brings your own world back, exactly as you left it.
+
+| Character | Do this | Expect |
+|---|---|---|
+| **Leujaoam**, in Caedarva Mire | Call two mates and touch the Runic Seal. Defeat the 15 worms and open the box. | The squad enters with you. Points once. Outside, the squad is back. |
+| **Nyzul**, in Alzadaal Undersea Ruins | Enter with two mates, start at floor 1 and clear three floors. | Where several people must light lamps, your mates light theirs with yours. Tokens once. |
+| **Remnant**, in Alzadaal Undersea Ruins | Enter Zhayolm Remnants with two mates and use a cell. | The permit is used once. A cell frees your mates too. |
+| **Dynamis**, in West Ronfaure | Call two mates here, walk into Southern San d'Oria and use the Trail Markings. | One hourglass, 60 minutes. Only the Mega Boss wins the zone. |
+| **Coffin**, in Arrapago Reef | Board the Cutter with two mates. Lose once on purpose, or leave. | No progress from a loss. `!addkeyitem EPHRAMADIAN_GOLD_COIN` gives a coin for a second try. |
+| **Pankration**, in The Colosseum | Trade Abhrem the soul plate and an ice crystal, or sign up with the finished monster. Force-close the app during a match, start again, then win one and close before collecting. | The broken match does not count. The won one still pays, once. |
+
+These characters may use the server's game master commands. `!godmode` makes a long run short.
 
 ## If something is wrong
 

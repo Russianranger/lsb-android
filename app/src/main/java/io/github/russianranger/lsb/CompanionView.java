@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
 
 import static io.github.russianranger.lsb.CompanionStyle.*;
 
-/** One touch-only panel per presentation, sharing the current game launch's private mailbox. */
+/** One touch-only set of panels per presentation, sharing the current game launch's private mailbox. */
 final class CompanionView extends LinearLayout implements CompanionPanel.Host, CompanionPanel.Keys {
     private final RuntimeActivity game;
     private final FrameLayout body;
@@ -63,6 +63,11 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         LayoutParams fill = new LayoutParams(-1, 0, 1);
         fill.topMargin = edge;
         addView(body, fill);
+    }
+
+    /** On the main screen the controller belongs to the panels while they are open. */
+    void takeFocus() {
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
     }
 
     @Override protected void onAttachedToWindow() {

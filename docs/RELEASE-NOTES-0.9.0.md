@@ -4,7 +4,7 @@ Android version code 93. One launcher update and one server rebuild. Your charac
 
 **Squad.** Five saved parties. Behaviour, one-time orders, outfits and up to sixteen rules for every job of every mate. Mates may join you in battles for three or more, and in Assault, Nyzul Isle, two Salvage areas, Dynamis and Aht Urhgan missions, under your level cap and locks.
 
-**Second screen.** New Guilds tab. Storage for every container you can open, with search and safe moves. Map floors. Parties, orders, rules and outfits. Saved parties are also in the Squadmates menu on the main screen, and `!squad` covers the rest of everyday play without a second screen.
+**Companion panels.** New Guilds tab. Storage for every container you can open, with search and safe moves. Map floors. Parties, orders, rules and outfits. They fill the second screen as before, and **Game menu → Companion panels** now opens them on the main screen of any handheld, by touch or controller.
 
 **The Pit.** Local Pankration in Aht Urhgan Whitegate: capture, forge, teach, fight with orders, four ladders with 55 trainers, weekly standings, and Zandjarl's prizes. No network and no background work.
 

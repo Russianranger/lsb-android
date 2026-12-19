@@ -6,15 +6,17 @@ The optional solo build runs inside the managed LandSandBoat server. One FFXI cl
 
 This release needs one server rebuild. [Update from 0.8.8](#update-from-088-to-090) lists the steps, and [the test route](TESTING-0.9.0.md) is a short check for your own handheld. Every gameplay addition runs on the handheld without a network.
 
+All panels of the second screen also open on the main screen: **Game menu → Companion panels**, with touch or controller. **Back** returns to the game. Use this on a handheld with one screen, or while the lower panel is off.
+
 | Feature | Where | What it does |
 |---|---|---|
-| **Saved parties** | Game menu → Squadmates → Parties, the second screen, or `!squad preset` | Keeps five named parties with their order, jobs, roles, outfits and rules. Before anyone leaves, it shows who cannot come and why. |
-| **Behaviour and orders** | Second screen → a mate → Behaviour, Orders. `!squad order SLOT ws\|spell\|ability NAME` | Distance, formation, healing limits, resting, weakness and what happens after a defeat. An order asks for one weapon skill, ability or spell. |
-| **Rules** | Second screen → a mate → Rules | Up to sixteen rules per job: who, when, what, and how often. Ready-made profiles work without editing. With no rules the mate plays its role as before. |
-| **Outfits** | Second screen → a mate → Outfits | Combat, idle, resting, casting and weapon skill sets per job, from items you own, with a ranked suggestion and its reason. |
-| **Guilds** | Second screen → Guilds | Contracts, rank, today's item, how many you hold, points, what is left today, the next reset, venture returns and shop hours for all nine guilds. |
-| **Storage** | Second screen → Inventory | Every container you can open here, search, and moving or splitting stacks. The map server makes the move and refuses equipped, reserved or changed items. |
-| **Map floors** | Second screen → Map | Auto, all floors or one floor where the terrain has several. |
+| **Saved parties** | Game menu → Squadmates → Parties, the companion, or `!squad preset` | Keeps five named parties with their order, jobs, roles, outfits and rules. Before anyone leaves, it shows who cannot come and why. |
+| **Behaviour and orders** | Companion → a mate → Behaviour, Orders. `!squad order SLOT ws\|spell\|ability NAME` | Distance, formation, healing limits, resting, weakness and what happens after a defeat. An order asks for one weapon skill, ability or spell. |
+| **Rules** | Companion → a mate → Rules | Up to sixteen rules per job: who, when, what, and how often. Ready-made profiles work without editing. With no rules the mate plays its role as before. |
+| **Outfits** | Companion → a mate → Outfits | Combat, idle, resting, casting and weapon skill sets per job, from items you own, with a ranked suggestion and its reason. |
+| **Guilds** | Companion → Guilds | Contracts, rank, today's item, how many you hold, points, what is left today, the next reset, venture returns and shop hours for all nine guilds. |
+| **Storage** | Companion → Inventory | Every container you can open here, search, and moving or splitting stacks. The map server makes the move and refuses equipped, reserved or changed items. |
+| **Map floors** | Companion → Map | Auto, all floors or one floor where the terrain has several. |
 | **The Pit** | Gate: The Pit in Aht Urhgan Whitegate, `!pit` in The Colosseum | Local Pankration from the first soul plate to ladders, weekly standings and prizes. See the [Pankration guide](pankration.md). |
 | **Squadmates in party battles** | Battlefields, Assault, Nyzul Isle, two Salvage areas, Dynamis, Aht Urhgan missions | Personal mates join you where ordinary Trusts are refused, under your level cap and locks. See [what was tested](battle-coverage-0.9.0.md). |
 | **Weapon effects** | Anyone who wields them | 44 weapons up to level 75 now have the effect their text promises. See the [list](weapon-effects-0.9.0.md). |
@@ -52,7 +54,7 @@ If you play between Step 3 and Step 5, the launcher asks you to stage the copy a
 
 ### Go back to 0.8.8
 
-**Server → Return to previous deployment** switches to the world as it was when you updated. It does not carry newer progress back. Export the newer world first if you want to keep it. Switching forward again returns to the newer one. The 0.9.0 launcher runs 0.8.6, 0.8.7 and 0.8.8 worlds, so the app itself does not have to go back. Android does not install an older version over a newer one.
+**Server → Restore previous server + database** switches to the world as it was when you updated. It does not carry newer progress back. Export the newer world first if you want to keep it. Switching forward again returns to the newer one. The 0.9.0 launcher runs 0.8.6, 0.8.7 and 0.8.8 worlds, so the app itself does not have to go back. Android does not install an older version over a newer one.
 
 ## Update preview and storage in 0.8.8
 

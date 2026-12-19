@@ -17,7 +17,7 @@ Device-only checks and unresolved owner decisions: original signing key; Thor an
 
 **done** = implemented and verified off the device · **device** = implemented, awaiting confirmation on the handheld · **pin** = already right on the pinned server · **blocked** = cannot be finished here, with the reason
 
-Native = the pinned map engine plays it through its own NPCs, packets and scripts (`tests/server/solo_*_integration.lua`). Wire = the real Android file client talks to a real map server (`SquadMenuWire.java`). Robolectric = Android 13 and 15 screens.
+Native = the pinned map engine plays it through its own NPCs, packets and scripts (`tests/server/solo_*_integration.lua`). Wire = the real Android file client talks to a real map server (`SquadMenuWire.java`). Robolectric = the app's own screens on Android 13, and the changed ones again on Android 15.
 
 | Item | State | Main files | Migration | Evidence | Outstanding |
 |---|---|---|---|---|---|
@@ -40,6 +40,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | C2 behaviour, orders, outfits | device | `tactics.lua`, `outfits.lua`, `handheld_tactics.cpp` | 0002 | Native, Robolectric | Feel of distances in real corridors |
 | C2 elemental choice | done | `tactics.lua` | none | Native: weakest element, absorbing enemies | |
 | C3 rules | device | `tactics.lua`, `CompanionTactics.java` | 0002 | Native: priority, no MP, cooldown, damaged row, explanation | Editor on the lower screen |
+| D one screen | device | `CompanionWindow.java`, `RuntimeActivity.java` | none | Robolectric: every panel on the main screen, controller focus, a shortcut after closing, pause | Comfort with a controller |
 | D1 guilds | device | `guilds.lua`, `CompanionGuilds.java` | none | Native: nine guilds, two contracts, three clocks | |
 | D2 storage | device | `handheld_items.cpp`, `CompanionStorage.java` | none | Wire: stale stack, closed container, wrong wardrobe, worn piece, merge, split, signature kept | Real client after a relog |
 | D3 map floors | device | `core/MapFloors.java`, `CompanionMap.java` | none | Unit tests on meshes with stairs, Robolectric | Reading size on the Thor |
@@ -55,7 +56,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | H2 incremental build | done | `source_build_integration.py` | none | ARM64: 701 of 715 objects reused, 14 rebuilt, 4 new, only `xi_map` linked, 127 s. 0.8.6 to 0.8.8 still reuses 713. | Time on the Thor |
 | H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. The rehearsal stages, checks and deploys it on the same world and keeps all solo data. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
-| H4 signed APK | blocked | `scripts/build-apk.py` | | The original key is not in this workspace or the repository's secrets. CI signs with a throwaway key. | Owner: `LSB-Android-preview-signing.zip` |
+| H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_SIGNING_KEYSTORE` (base64), or signing it on a PC |
 
 ## Eighteen saved slots (recorded, not enabled)
 

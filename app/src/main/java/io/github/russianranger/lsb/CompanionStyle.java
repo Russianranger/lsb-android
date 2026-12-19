@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.TextView;
@@ -22,12 +23,20 @@ final class CompanionStyle {
     }
 
     static Drawable tile(Context context, boolean selected) {
+        // Only the main screen gives these panels a controller focus.
+        StateListDrawable panel = new StateListDrawable();
+        panel.addState(new int[]{android.R.attr.state_focused}, face(context, selected, true));
+        panel.addState(new int[]{}, face(context, selected, false));
+        return new RippleDrawable(ColorStateList.valueOf(0x5275b7fc), panel, null);
+    }
+
+    private static Drawable face(Context context, boolean selected, boolean focused) {
         int[] colors = selected ? new int[]{0xff345996, 0xff213f79, 0xff142e60}
             : new int[]{0xff1c346b, 0xff122656, 0xff0c193f};
-        GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
-        panel.setCornerRadius(dp(context, 7));
-        panel.setStroke(Math.max(1, dp(context, 1)), selected ? GOLD : 0xff536fa4);
-        return new RippleDrawable(ColorStateList.valueOf(0x5275b7fc), panel, null);
+        GradientDrawable face = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
+        face.setCornerRadius(dp(context, 7));
+        face.setStroke(Math.max(1, dp(context, focused ? 3 : 1)), focused ? BLUE : selected ? GOLD : 0xff536fa4);
+        return face;
     }
 
     static TextView text(Context context, String value, int size, int color) {
