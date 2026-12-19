@@ -6,7 +6,7 @@ Working record for the one-release roadmap. Update it with every milestone so th
 
 ```text
 Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8). See git log.
-Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50430431904 (server), see Evidence
+Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50439055093 (server), see Evidence
 A–H status with outstanding subfeatures: see the matrix
 Migrations applied to disposable data and rollback result: 0001 to 0003, with a failed and a killed attempt, rollback and return (tests/server/solo_upgrade_rehearsal.py)
 Next failing test or concrete action: none failing. Next: original signature, then the Thor route in TESTING-0.9.0.md
@@ -53,7 +53,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | H1 startup summary | done | `startup_timing.py`, support ZIP | none | `test_startup_measurement.py`, [Startup](startup-0.9.0.md) | |
 | H1 trials: map checks, read-ahead | device | `meshes.py`, `read_ahead.py` | none | Off. Three cold and three warm starts per choice on a PC: no gain from reused checks, about 6% of a cold start from read-ahead. 0.9.0 starts as fast as 0.8.8. | Cold and warm starts on the Thor, heat, first zone |
 | H1 Lua cache, deferred zones | done | | | Evaluated and not built: parsing is 2% of a start, and late zones would move the wait into play. | |
-| H2 incremental build | done | `source_build_integration.py` | none | ARM64: 701 of 715 objects reused, 14 rebuilt, 4 new, only `xi_map` linked, 127 s. 0.8.6 to 0.8.8 still reuses 713. | Time on the Thor |
+| H2 incremental build | done | `source_build_integration.py` | none | ARM64: 701 of 715 objects reused, 14 rebuilt, 4 new, only `xi_map` linked, 127 s with two workers and nothing cached. 0.8.6 to 0.8.8 still reuses 713. | Time on the Thor |
 | H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. Built in full here, staged on the same world, deployed and played. All solo data is kept. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
 | H4 advanced scenarios | done | `solo_test_world.py` | | A ready-made world with six prepared characters. The map engine signs in as each and passes its entrance. Imported, started and rolled back through the launcher's own actions. | |
@@ -63,10 +63,10 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 
 | Check | Where | Result |
 |---|---|---|
-| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50430431904](https://github.com/Russianranger/lsb-android/actions/runs/50430431904) | Passed. 128 of 128 gameplay tests, 5 of 5 before and after a restart. Three more were added since and pass here (131 of 131). A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
-| Android 13: 243 tests, changed screens again on Android 15: 60 tests, APK built and inspected | [Verify baseline 50430431943](https://github.com/Russianranger/lsb-android/actions/runs/50430431943) | Passed |
+| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50439055093](https://github.com/Russianranger/lsb-android/actions/runs/50439055093) | Passed. 131 of 131 gameplay tests, 5 of 5 before and after a restart. A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
+| Android 13: 244 tests, changed screens again on Android 15: 61 tests, APK built and inspected. Client runtimes and Windows helper on their own jobs. | [Verify baseline 50439055124](https://github.com/Russianranger/lsb-android/actions/runs/50439055124) | Passed, 305 of 305. The two client runtime jobs draw Direct3D in software and sometimes time out on GitHub's runners. They did so in earlier releases too. Nothing they test has changed: their files are identical to 0.8.8. |
 | Packaged files against 0.8.8 | CI payload lists of both builds | 89 of 104 files identical, among them every native library, the client runtime, the display bridge and the Windows helper. Changed: the manifest, the app code and 13 server files. Added: 44 server files. None removed. |
-| Unit tests in the workspace | `scripts/test.py`, `tests/server` (226), `tests/runtime` (202) | Passed |
+| Unit tests in the workspace | `scripts/test.py`, `tests/server` (228), `tests/runtime` (202) | Passed |
 | Memory checks | Valgrind memcheck over battlefield exits and Pankration | No errors |
 | Original certificate | The published 0.8.4 APK | `f1e6b271…a035e`, checked with `apksigner`. `sign-apk.py` accepts only this one. |
 
