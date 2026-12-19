@@ -101,7 +101,11 @@ def prepare_meshes(root, identity, download=True, receipt=None):
     if not download:return module.validate(root)
     def progress(message):
         print(message,flush=True);status('preparing_meshes',message)
-    if receipt:return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache',receipt=receipt)
+    if receipt:
+        # A deleted generation must not leave its record behind.
+        for other in receipt.parent.glob('*.json*'):
+            if not (STATE/'generations'/other.name.split('.')[0]).is_dir():other.unlink(missing_ok=True)
+        return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache',receipt=receipt)
     return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache')
 
 class ServerCommandError(RuntimeError):
@@ -1181,6 +1185,9 @@ def ensure_ports(programs=PROCESSES):
     if 'xi_profile' in programs:ports.extend([(51220,socket.SOCK_STREAM),(51240,socket.SOCK_STREAM)])
     for port,kind in ports:
         with socket.socket(socket.AF_INET,kind) as s:
+            # Finished connections of the session before can linger for a minute.
+            # They must not delay a restart. A port that is still served stays refused.
+            if kind==socket.SOCK_STREAM:s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
             try:s.bind(('127.0.0.1',port))
             except OSError:raise RuntimeError('Port '+str(port)+' is in use. Stop the other server app or Termux server before starting this server.')
 

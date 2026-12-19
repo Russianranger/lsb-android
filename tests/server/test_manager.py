@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 import tempfile, unittest
-import hashlib, io, json, subprocess, sys, types
+import hashlib, io, json, socket, subprocess, sys, types
 from unittest import mock
 spec=importlib.util.spec_from_file_location('manager',Path(__file__).resolve().parents[2]/'server/manager.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -257,6 +257,32 @@ class DependencyTests(unittest.TestCase):
             return subprocess.CompletedProcess(args,0,'libc.so.6 => /lib/libc.so.6\n','')
         with self.assertRaisesRegex(ValueError,'Linux ARM64'):self.check(run)
         self.assertIn('xi_world',(self.logs/'dependencies.log').read_text())
+
+class PortTests(unittest.TestCase):
+    """Two of the listed ports stand for all of them."""
+    def setUp(self):
+        try:m.ensure_ports()
+        except RuntimeError as error:self.skipTest(str(error))
+
+    def test_finished_connections_do_not_delay_the_next_start(self):
+        with socket.socket() as server:
+            server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+            server.bind(('127.0.0.1',54001));server.listen()
+            with socket.create_connection(('127.0.0.1',54001)) as client:
+                peer,_=server.accept()
+                peer.close()  # The side that closes first keeps the finished connection.
+                self.assertEqual(client.recv(1),b'')
+        with socket.socket() as plain,self.assertRaises(OSError):plain.bind(('127.0.0.1',54001))
+        m.ensure_ports()
+
+    def test_a_port_that_is_still_served_is_refused(self):
+        for address,kind,port in (('127.0.0.1',socket.SOCK_STREAM,54001),('0.0.0.0',socket.SOCK_STREAM,54001),('127.0.0.1',socket.SOCK_DGRAM,54230)):
+            with self.subTest((address,kind)),socket.socket(socket.AF_INET,kind) as other:
+                other.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+                other.bind((address,port))
+                if kind==socket.SOCK_STREAM:other.listen()
+                with self.assertRaisesRegex(RuntimeError,'Port '+str(port)+' is in use'):m.ensure_ports()
+
 
 class StartupTests(unittest.TestCase):
     def setUp(self):
