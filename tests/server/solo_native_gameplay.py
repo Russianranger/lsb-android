@@ -35,7 +35,13 @@ FIXTURES = {
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
          'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',
          'Lower_Jeuno', 'Port_Jeuno', 'Upper_Jeuno', 'Aht_Urhgan_Whitegate', 'Wajaom_Woodlands',
-         'Mhaura', 'Selbina', 'Heavens_Tower', 'Windurst_Walls', 'Monarch_Linn')
+         'Mhaura', 'Selbina', 'Heavens_Tower', 'Windurst_Walls', 'Monarch_Linn',
+         # Restricted battles and instances
+         'Horlais_Peak', 'Leujaoam_Sanctum', 'Caedarva_Mire', 'Alzadaal_Undersea_Ruins', 'Nyzul_Isle',
+         'Zhayolm_Remnants', 'Bhaflau_Remnants', 'Dynamis-San_dOria', 'Dynamis-Valkurm', 'Arrapago_Reef',
+         'The_Ashu_Talif', 'Nashmau',
+         # Pankration
+         'The_Colosseum', 'The_Sanctuary_of_ZiTah')
 
 
 def prepare(root, logs):
@@ -46,7 +52,7 @@ def prepare(root, logs):
     # It also ticks only areas that list players themselves, which leaves instances frozen.
     subprocess.run(['git', 'apply', str(Path(__file__).with_name('test-harness.patch'))],
                    cwd=root, check=True)
-    sources = sorted((root / 'modules/handheld_squad/cpp').glob('*.cpp'))
+    sources = sorted((root / 'modules').glob('handheld_*/cpp/*.cpp'))
     with (root / 'src/test/CMakeLists.txt').open('a') as cmake:
         cmake.write('\ntarget_sources(xi_test PRIVATE\n')
         for source in sources:
@@ -77,7 +83,7 @@ def prepare(root, logs):
 def run(root, logs, env):
     expected = {}
     for source, destination in FIXTURES.items():
-        fixture = Path(__file__).with_name(source)
+        fixture = Path(__file__).parent / source
         shutil.copyfile(fixture, root / 'scripts/tests' / destination)
         expected[Path(destination).name] = len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
     # Other specs move the simulated wall clock by days. The two processes that

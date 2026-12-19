@@ -9,6 +9,7 @@ local map = { party = {}, exp = nil, mog = false, fighting = false, level = 75, 
 package.preload['modules/module_utils'] = function() end
 package.preload['scripts/globals/trust'] = function() end
 package.preload['scripts/globals/gambits'] = function() end
+package.preload['scripts/globals/battlefield'] = function() end
 local function strict(t)
     return setmetatable(t, { __index = function(_, k) error('unknown engine constant ' .. k) end })
 end
@@ -21,7 +22,9 @@ xi = { objType={ TRUST=3 }, module={ registerCommand=function(name, value)
        trust={ movementType={ MID_RANGE=6, MELEE=0 } }, mobMod={TRUST_DISTANCE=1}, job=strict({DNC=19,SCH=20}),
        ja=strict({PROVOKE=1,DRAIN_SAMBA=184,DRAIN_SAMBA_II=185,DRAIN_SAMBA_III=186,HASTE_SAMBA=189,CURING_WALTZ=190,QUICKSTEP=201,
                   LIGHT_ARTS=211,DARK_ARTS=212,ADDENDUM_WHITE=234,ADDENDUM_BLACK=235}),
-       effect=strict({FLASH=1,HASTE=2,PROTECT=3,MARCH=4,REGEN=5,HELIX=6,LIGHT_ARTS=7,DARK_ARTS=8,ADDENDUM_WHITE=9,ADDENDUM_BLACK=10}),
+       effect=strict({FLASH=1,HASTE=2,PROTECT=3,MARCH=4,REGEN=5,HELIX=6,LIGHT_ARTS=7,DARK_ARTS=8,ADDENDUM_WHITE=9,ADDENDUM_BLACK=10,
+                      OMERTA=11,IMPAIRMENT=12,DEBILITATION=13,SJ_RESTRICTION=14,OBLIVISCENCE=15,ENCUMBRANCE_I=16}),
+       zone=strict({ZHAYOLM_REMNANTS=73,BHAFLAU_REMNANTS=75}), zoneType=strict({INSTANCED=2}), settings={main={}},
        magic={spell=strict({CURE=1,FLASH=112,HASTE=57,STONE=159,STUN=252}),spellFamily=strict({CURE=1,PROTECT=2,MARCH=3,REGEN=4,STONE=5})} }
 function GetSpell(id) return { getID = function() return id end } end
 xi.trust.canCast = function(_, spell, variant, personal)
@@ -34,7 +37,11 @@ xi.trust.canCast = function(_, spell, variant, personal)
     if spell:getID() == 968 then assert(variant == nil) end
     return map.trustBlocked and 1 or 0
 end
-Module = { new=function() return { addOverride=function(_, name, fn) assert(name == 'xi.player.onGameIn'); gameIn=fn end } end }
+-- encounters.lua hooks battlefields and instances, which have native tests of their own.
+-- Its recall after a zone change is part of what this file checks.
+Module = { new=function(_, module) return { addOverride=function(_, name, fn)
+    if name == 'xi.player.onGameIn' then gameIn=fn else assert(module == 'handheld_squad_encounters', name) end
+end } end }
 super=function() end
 function HandheldSquadRoster(owner) assert(owner == 9); rosterReads = rosterReads+1; return mates end
 function HandheldSquadCreate(owner, slot, name, job, level)
@@ -82,6 +89,11 @@ function player:printToPlayer(message) lastMessage=message end
 function player:getMainLvl() return map.level end
 function player:hasJob(job) return job==0 or map.jobUnlocks end
 function player:isAlive() return true end
+function player:isInEvent() return false end
+function player:getBattlefield() return nil end
+function player:getZone() return { getTypeMask=function() return 0 end } end
+function player:hasStatusEffect() return false end
+function player:getStatusEffect() return nil end
 function player:inMogHouse() return map.mog end
 function player:hasEnmity() return map.fighting end
 function player:getPartyLeader() return nil end
@@ -114,7 +126,7 @@ function SpawnHandheldMate(_, template, name, job, level, sub, subLevel, outfit,
         getID=function() return id end, getMainLvl=function() return level end, getSubLvl=function() return subLevel end,
         getMainJob=function() return job end, getZoneID=function() return 101 end,
         getObjType=function() return xi.objType.TRUST end, getPacketName=function() return name end,
-        isAlive=function(s) return not s.dead end, getMaster=function() return player end,
+        isAlive=function(s) return not s.dead end, getMaster=function() return player end, getStatusEffect=function() return nil end,
         checkDistance=function(s) return s.distance end, addListener=function(s,event,_,fn) s[event:lower()]=fn end,
         setAutoAttackEnabled=function() end, setMobMod=function(s,_,value) s.placement=value end,
         removeAllGambits=function(s) s.gambits={} end,
@@ -130,6 +142,7 @@ function SpawnHandheldMate(_, template, name, job, level, sub, subLevel, outfit,
     return spawned
 end
 dofile(assert(arg[1], 'pass module path'))
+dofile((arg[1]:gsub('squad%.lua$', 'encounters.lua')))
 local function run(...) command(player, ...) end
 local function has(text) assert(lastMessage:find(text,1,true), lastMessage) end
 local function unload()

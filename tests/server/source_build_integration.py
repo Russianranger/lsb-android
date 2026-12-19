@@ -202,10 +202,15 @@ FROM_088_TO_090 = {
     'src/map/CMakeFiles/xi_map_battle.dir/ai/helpers/gambits_container.cpp.o',
     'src/map/CMakeFiles/xi_map_battle.dir/utils/battleutils.cpp.o',
     'src/map/CMakeFiles/xi_map_core.dir/battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/battlefield_handler.cpp.o',
     'src/map/CMakeFiles/xi_map_core.dir/mob_spell_container.cpp.o',
     'src/map/CMakeFiles/xi_map_core.dir/spell.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/zone_entities.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/lua_battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/luautils.cpp.o',
 }
-NEW_IN_090 = {MODULE + 'handheld_items.cpp.o', MODULE + 'handheld_plans.cpp.o', MODULE + 'handheld_tactics.cpp.o'}
+NEW_IN_090 = {MODULE + 'handheld_items.cpp.o', MODULE + 'handheld_plans.cpp.o', MODULE + 'handheld_tactics.cpp.o',
+              MODULE.replace('handheld_squad', 'handheld_pit') + 'handheld_pit.cpp.o'}
 
 
 def replace_app_tools(source):
