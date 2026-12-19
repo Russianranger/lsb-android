@@ -467,5 +467,9 @@ def ensure(root, identity, progress=print, cancelled=None, cache=None, receipt=N
             progress(name + ' ready: ' + str(count) + ' map assets')
     # A download adds new files. Only the next complete check may vouch for them.
     if receipt and declared and not missing and seen != known:
-        save_receipt(receipt, root, seen)
+        try:
+            save_receipt(receipt, root, seen)
+        except (OSError, ValueError):
+            # The map files are fine. Only the shortcut for the next start is missing.
+            progress('The map check could not be recorded; the next start checks every file again')
     return result
