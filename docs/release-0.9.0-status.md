@@ -5,11 +5,11 @@ Working record for the one-release roadmap. Update it with every milestone so th
 ## Handoff block
 
 ```text
-Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8, code 92, solo format 6)
-Last green test and evidence link: baseline only (see below)
+Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8). A–G are written. See git log.
+Last green test and evidence link: all 128 native tests, both NM restart runs and 198 server unit tests in the workspace
 A–H status with outstanding subfeatures: see the matrix
-Migrations applied to disposable data and rollback result: none yet
-Next failing test or concrete action: start with A (format 7) and B1 (battlefield lifetime)
+Migrations applied to disposable data and rollback result: 0001 to 0003 on fixtures, rehearsal of the full chain pending
+Next failing test or concrete action: push, watch CI, then H (validation, packaging, handoff)
 Device-only checks and unresolved owner decisions: original signing key is not available in this workspace
 ```
 
