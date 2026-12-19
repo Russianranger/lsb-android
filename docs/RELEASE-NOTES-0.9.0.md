@@ -20,5 +20,5 @@ Android version code 93. One launcher update and one server rebuild. Your charac
 
 - **Substitutions.** The Pit's prize rings from XI: Forever Offline need a changed client. Zandjarl gives existing game items and a timed skill course instead. Its retail scenes are menus here. Match numbers that retail never published are that project's or this one's.
 - **Still closed.** Arrapago and Silver Sea Remnants, Einherjar and Limbus for mates, and Assaults that the server does not have.
-- **Startup trials** (reusing map checks, read-ahead) are off. They have not been measured on a handheld.
+- **Startup** is as fast as 0.8.8 on a PC. Two trials (reusing map checks, read-ahead) are off, because only a handheld can show whether they help. [Measurements](startup-0.9.0.md).
 - The six saved slots and five active mates are unchanged.

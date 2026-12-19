@@ -51,11 +51,12 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | F Assault, Nyzul, Salvage, Dynamis, ToAU, battlefields | done | patches `0015`, `0016`, `encounters.lua` | none | Native, one or more full runs per family and the failures. [Coverage](battle-coverage-0.9.0.md) | Arrapago and Silver Sea Remnants stay closed: the server has no usable script for them |
 | G Pankration | device | `modules/handheld_pit` | 0003 | Native, 15 tests over the whole acceptance run, 55 trainers without script errors, memcheck clean. [Guide](pankration.md) | One match with the real client |
 | H1 startup summary | done | `startup_timing.py`, support ZIP | none | `test_startup_measurement.py`, [Startup](startup-0.9.0.md) | |
-| H1 trials: map checks, read-ahead | device | `meshes.py`, `read_ahead.py` | none | Off. Measured on a PC only. | Cold and warm starts on the Thor, heat, first zone |
-| H1 Lua cache, deferred zones | done | | | Not built: see [Startup](startup-0.9.0.md) | |
+| H1 trials: map checks, read-ahead | device | `meshes.py`, `read_ahead.py` | none | Off. Three cold and three warm starts per choice on a PC: no gain from reused checks, about 6% of a cold start from read-ahead. 0.9.0 starts as fast as 0.8.8. | Cold and warm starts on the Thor, heat, first zone |
+| H1 Lua cache, deferred zones | done | | | Evaluated and not built: parsing is 2% of a start, and late zones would move the wait into play. | |
 | H2 incremental build | done | `source_build_integration.py` | none | ARM64: 701 of 715 objects reused, 14 rebuilt, 4 new, only `xi_map` linked, 127 s. 0.8.6 to 0.8.8 still reuses 713. | Time on the Thor |
-| H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. The rehearsal stages, checks and deploys it on the same world and keeps all solo data. | |
+| H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. Built in full here, staged on the same world, deployed and played. All solo data is kept. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
+| H4 advanced scenarios | done | `solo_test_world.py` | | A ready-made world with six prepared characters. The map engine signs in as each and passes its entrance. Imported, started and rolled back through the launcher's own actions. | |
 | H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_SIGNING_KEYSTORE` (base64), or signing it on a PC |
 
 ## Evidence

@@ -1,34 +1,24 @@
 # Native Solo World acceptance tests
 
-Use a disposable database and a checkout of the pinned LandSandBoat server with Solo World enabled, its SQL installed, and the matching navmesh and ximesh submodules checked out. The fixtures create temporary characters and advance the test server's clock.
+Everything here runs on throwaway data. CI does all of it on ARM64 in `.github/workflows/server-source.yml`, through `source-build-check.sh`.
 
-From the server checkout, set `android_repo` to the absolute path of this Android repository. Copy the suites into the server's test directory.
+| Script | What it proves |
+|---|---|
+| `solo_native_gameplay.py` | Copies every `solo_*_integration.lua` into the pinned server's own test engine and checks each result. `FIXTURES` lists the files, `ZONES` the maps they need, and `test-harness.patch` the small changes to the engine. |
+| `solo_payload_chain.py` | Every way to install the payload ends the same: the untouched pin, exports of 0.8.8 and 0.8.6, step by step, Windows line endings. Edited files are refused, and the preview says so before. |
+| `solo_upgrade_rehearsal.py` | A populated 0.8.8 world is played, upgraded, rolled back, restored, exported, imported, switched to the standard server and back, with the real tools of both releases and no network. |
+| `solo_test_world.py` | Writes the ready-made world with prepared characters and signs in as each of them. |
+| `startup_benchmark.py` | Times cold and warm starts for the startup choices. |
 
-```sh
-cp "$android_repo/tests/server/solo_squad_world_integration.lua" scripts/tests/systems/handheld_squad_live.lua
-cp "$android_repo/tests/server/solo_gathering_integration.lua" scripts/tests/systems/handheld_solo_gathering.lua
-cp "$android_repo/tests/server/solo_nms_integration.lua" scripts/tests/systems/handheld_solo_nms.lua
-cp "$android_repo/tests/server/solo_ventures_integration.lua" scripts/tests/systems/handheld_ventures.lua
-cp "$android_repo/tests/server/solo_charreq_integration.lua" scripts/tests/packets/c2s/handheld_charreq.lua
-```
-
-Upstream CMake links registered C++ modules to `xi_map`. For this test checkout, append the following to `src/test/CMakeLists.txt` once to register the same modules in `xi_test`.
-
-```cmake
-target_sources(xi_test PRIVATE
-    "${CMAKE_SOURCE_DIR}/modules/handheld_squad/cpp/handheld_menu.cpp"
-    "${CMAKE_SOURCE_DIR}/modules/handheld_squad/cpp/handheld_storage.cpp"
-    "${CMAKE_SOURCE_DIR}/modules/handheld_squad/cpp/handheld_trust.cpp"
-    "${CMAKE_SOURCE_DIR}/modules/handheld_squad/cpp/handheld_ventures.cpp")
-```
-
-With the server's normal build directory and test database settings configured, run from the checkout root.
+To run one area by hand, use a checkout of the pinned server with the solo payload installed and its SQL in a disposable database. `prepare()` in `solo_native_gameplay.py` applies the engine patch, links every `modules/handheld_*/cpp/*.cpp` into `xi_test` and fetches the maps. Then:
 
 ```sh
 cmake --build build --target xi_test
 ./xi_test --file 'handheld_' --keep-going --verbose
 HH_NM_RESTART_PROBE=1 ./xi_test --file handheld_solo_nms --keep-going --verbose
 ```
+
+Never run two of these engines on one database. They give their characters the same numbers.
 
 The gameplay cases cover the normal client command and release packets, companion combat and persistence, all 20 job templates, a claimed casket in Ghelsba Outpost, logging, crafting skill progression and a fishing cast and release.
 
