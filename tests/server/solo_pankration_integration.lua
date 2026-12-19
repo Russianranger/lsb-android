@@ -807,6 +807,16 @@ describe('Handheld Pankration: weeks, prizes and the rule', function()
         pit.wins = wins
     end)
 
+    it('sells nothing that can become gil', function()
+        -- Zandjarl's own exchange, the plates and reflectors, and this project's prizes.
+        local goods = { xi.item.SOULTRAPPER, xi.item.SOULTRAPPER_2000, xi.item.BLANK_SOUL_PLATE, xi.item.BLANK_HIGH_SPEED_SOUL_PLATE, PLATE, REFLECTOR, OFFICIAL, 16134, 16135, 16136, 16137 }
+        for _, prize in ipairs(pit.prizes) do goods[#goods + 1] = prize.item end
+        for _, id in ipairs(goods) do
+            local item = GetItemByID(id)
+            assert(bit.band(item:getFlag(), xi.itemFlag.NO_AUCTION) ~= 0 and item:getBasePrice() == 0, item:getName() .. ' can be sold')
+        end
+    end)
+
     it('closes by its rule without losing anything', function()
         local player = spawn()
         local owner = player:getID()

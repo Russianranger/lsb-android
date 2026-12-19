@@ -39,17 +39,17 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | C1 five saved parties | device | `presets.lua`, `handheld_plans.cpp`, `CompanionParties.java`, `SquadmatesDialog.java` | 0002 | Native, Wire, Robolectric | Touch and controller on the Thor. Food is not included: the pin has no way for a Trust to own or eat it. |
 | C2 behaviour, orders, outfits | device | `tactics.lua`, `outfits.lua`, `handheld_tactics.cpp` | 0002 | Native, Robolectric | Feel of distances in real corridors |
 | C2 elemental choice | done | `tactics.lua` | none | Native: weakest element, absorbing enemies | |
-| C3 rules | device | `tactics.lua`, `CompanionTactics.java` | 0002 | Native: priority, no MP, cooldown, damaged row, explanation | Editor on the lower screen |
+| C3 rules | device | `tactics.lua`, `CompanionTactics.java` | 0002 | Native: priority, no MP, a spell above the level, cooldown, damaged row, explanation, deleted outfit, five mates across a zone line in mid-cast | Editor on the lower screen |
 | D one screen | device | `CompanionWindow.java`, `RuntimeActivity.java` | none | Robolectric: every panel on the main screen, controller focus, a shortcut after closing, pause | Comfort with a controller |
 | D1 guilds | device | `guilds.lua`, `CompanionGuilds.java` | none | Native: nine guilds, two contracts, three clocks | |
-| D2 storage | device | `handheld_items.cpp`, `CompanionStorage.java` | none | Wire: stale stack, closed container, wrong wardrobe, worn piece, merge, split, signature kept | Real client after a relog |
+| D2 storage | device | `handheld_items.cpp`, `CompanionStorage.java` | none | Wire: stale stack, closed or full container, wrong wardrobe, worn piece, merge, split, repeated tap, signature kept | Real client after a relog |
 | D3 map floors | device | `core/MapFloors.java`, `CompanionMap.java` | none | Unit tests on meshes with stairs, Robolectric | Reading size on the Thor |
 | E1 saved monsters, shorter waits, land kings | done | `timed_nms.lua`, `beastmen_kings.lua`, `land_kings.lua` | `server_variables` | Native, with a second process on the same database | |
 | E2 weapon effects | done | `weapon_effects.lua`, patch `0013` | `weapon_effects.sql` | Native: all 44 listed, hits by owner and mate. [List](weapon-effects-0.9.0.md) | Numbers are estimates where the list says so |
 | E3 supply, era filter, HQ and NQ | done | `auction.py`, catalogue 3 | catalogue only | `test_solo_auction.py`, `test_solo_auction_quality.py` | |
 | E3 crafting torques | pin | | | Rare/Ex from caskets on the pin. The provisioner must not sell them. | |
 | F Assault, Nyzul, Salvage, Dynamis, ToAU, battlefields | done | patches `0015`, `0016`, `encounters.lua` | none | Native, one or more full runs per family and the failures. [Coverage](battle-coverage-0.9.0.md) | Arrapago and Silver Sea Remnants stay closed: the server has no usable script for them |
-| G Pankration | device | `modules/handheld_pit` | 0003 | Native, 15 tests over the whole acceptance run, 55 trainers without script errors, memcheck clean. [Guide](pankration.md) | One match with the real client |
+| G Pankration | device | `modules/handheld_pit` | 0003 | Native, 16 tests over the whole acceptance run, 55 trainers without script errors, memcheck clean. Nothing from the Pit can be sold. [Guide](pankration.md) | One match with the real client |
 | H1 startup summary | done | `startup_timing.py`, support ZIP | none | `test_startup_measurement.py`, [Startup](startup-0.9.0.md) | |
 | H1 trials: map checks, read-ahead | device | `meshes.py`, `read_ahead.py` | none | Off. Three cold and three warm starts per choice on a PC: no gain from reused checks, about 6% of a cold start from read-ahead. 0.9.0 starts as fast as 0.8.8. | Cold and warm starts on the Thor, heat, first zone |
 | H1 Lua cache, deferred zones | done | | | Evaluated and not built: parsing is 2% of a start, and late zones would move the wait into play. | |
@@ -63,7 +63,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 
 | Check | Where | Result |
 |---|---|---|
-| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50430431904](https://github.com/Russianranger/lsb-android/actions/runs/50430431904) | Passed. 128 of 128 gameplay tests, 5 of 5 before and after a restart. A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
+| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50430431904](https://github.com/Russianranger/lsb-android/actions/runs/50430431904) | Passed. 128 of 128 gameplay tests, 5 of 5 before and after a restart. Three more were added since and pass here (131 of 131). A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
 | Android 13: 243 tests, changed screens again on Android 15: 60 tests, APK built and inspected | [Verify baseline 50430431943](https://github.com/Russianranger/lsb-android/actions/runs/50430431943) | Passed |
 | Packaged files against 0.8.8 | CI payload lists of both builds | 89 of 104 files identical, among them every native library, the client runtime, the display bridge and the Windows helper. Changed: the manifest, the app code and 13 server files. Added: 44 server files. None removed. |
 | Unit tests in the workspace | `scripts/test.py`, `tests/server` (226), `tests/runtime` (202) | Passed |

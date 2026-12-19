@@ -51,7 +51,7 @@ Trade a soul plate together with the official reflector to a screener. The lesso
 | Shaper's Shawl | 3,000 | 15 | +25% chance of crafting skill while worn |
 | Emperor Band | 2,000 (recharge 1,000) | 25 | +50% experience, up to 30,000 per charge, 3 charges |
 
-Experience bands share one effect, so a second one cannot be used while the first still works. Zandjarl also resets a monster's temper (500) or discipline (500) and sells the extra skill slot (5,000).
+Nothing from the Pit can be sold to a vendor or at the auction house, so jettons never turn into gil. Experience bands share one effect, so a second one cannot be used while the first still works. Zandjarl also resets a monster's temper (500) or discipline (500) and sells the extra skill slot (5,000).
 
 ## Where this differs from retail and from XI: Forever Offline
 
