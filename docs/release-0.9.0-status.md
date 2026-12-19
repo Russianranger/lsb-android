@@ -26,7 +26,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | A1 preview | done | `update_preview.py` | none | Preview and installer agree for every source in the chain, real build in CI | |
 | A2 capabilities and typed requests | done | `handheld_menu.cpp`, `SquadMenuClient.java` | none | Wire, Robolectric with old capabilities | |
 | A2 Settings → Solo rules | device | `SoloRulesEditor.java`, `rules.py`, `rules.json` | values in `server_variables` | `test_solo_world_payload.py`, Robolectric, native rule tests | Look and focus on the Thor |
-| B1 battlefield lifetime | done | patch `0010` | none | Native: leave, warp, win, loss, time, KO, pet death, re-entry, two at once. Memcheck clean. Reproduced by reading the pin: pets and Trusts kept a pointer to the freed battlefield. | Qu'Bia Arena exit with a pet on the Thor |
+| B1 battlefield lifetime | done | patch `0010` | none | Native: leave, warp, win, loss, time, KO, pet death, re-entry, two at once. Without the patch the pin fails three of these four tests, because a pet or Trust still points to its battlefield after the owner has left. With it all pass, and memcheck is clean. The reported crash itself did not occur in the tests. | Qu'Bia Arena exit with a pet on the Thor |
 | B1 database shutdown | done | `manager.py` `OwnedDatabase`, `ServerRuntime`, `ServerService` | none | `test_database_shutdown.py`, ARM64 deployment job, rehearsal | |
 | B1 immediate restart | done | `manager.py` `ensure_ports` | none | Found by the rehearsal: finished connections blocked a restart for a minute, also in 0.8.8. `test_manager.py` | |
 | B1 clean map exit | done | patch `0017` | none | Found by the Pankration tests: fighting monsters and an open menu broke the exit | |

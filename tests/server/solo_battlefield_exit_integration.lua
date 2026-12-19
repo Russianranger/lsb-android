@@ -36,17 +36,33 @@ describe('Handheld battlefield exits', function()
             assert(companion and companion:getBattlefield(), name .. ' did not join the battlefield')
         end
         assert(list.pet and list.trust and list.mate, 'a companion is missing')
-        return list
+        local ids = {}
+        for name, companion in pairs(list) do ids[name] = companion:getID() end
+        return ids, list
     end
 
+    local function released(companion, name, how)
+        assert(not companion:getBattlefield(), string.format('%s: %s keeps the battlefield', how, name))
+        -- The owner may hold clearance until the battlefield closes. A companion never does.
+        assert(not companion:hasStatusEffect(xi.effect.BATTLEFIELD), string.format('%s: %s keeps its clearance', how, name))
+    end
+
+    -- In the same moment as the exit. The area has not freed anything yet.
     local function assertReleased(player, list, how)
         assert(not player:getBattlefield(), how .. ': the player is still inside')
-        for name, companion in pairs(list) do
-            assert(not companion:getBattlefield(), string.format('%s: %s keeps the battlefield', how, name))
+        for name, companion in pairs(list) do released(companion, name, how) end
+    end
+
+    -- Any later. The area frees the companions it removes, so an old handle must not be
+    -- used again. Look up whoever is still there.
+    local function assertForgotten(player, ids, how)
+        assert(not player:getBattlefield(), how .. ': the player is still inside')
+        for name, id in pairs(ids) do
+            local companion = GetEntityByID(id, nil, true)
+            if companion then released(companion, name, how) end
         end
-        -- The owner may hold clearance until the battlefield closes. A companion never does.
-        for name, companion in pairs(list) do
-            assert(not companion:hasStatusEffect(xi.effect.BATTLEFIELD), string.format('%s: %s keeps its clearance', how, name))
+        for _, member in pairs(player:getPartyWithTrusts()) do
+            if member:getObjType() == xi.objType.TRUST then released(member, member:getName(), how) end
         end
     end
 
@@ -69,11 +85,11 @@ describe('Handheld battlefield exits', function()
     it('releases every companion when the owner leaves or warps out', function()
         for _, code in ipairs({ 'EXIT', 'WARPDC' }) do
             local player = enter()
-            local list = companions(player)
+            local ids, list = companions(player)
             player:leaveBattlefield(xi.battlefield.leaveCode[code])
             assertReleased(player, list, code)
             settle()
-            assertReleased(player, list, code .. ' after destruction')
+            assertForgotten(player, ids, code .. ' after destruction')
             assert(not player:hasStatusEffect(xi.effect.BATTLEFIELD), code .. ': clearance outlived the battlefield')
         end
     end)
@@ -81,7 +97,7 @@ describe('Handheld battlefield exits', function()
     it('releases every companion after a win, a loss and the time limit', function()
         for _, outcome in ipairs({ 'win', 'lose', 'time' }) do
             local player = enter()
-            local list = companions(player)
+            local ids = companions(player)
             local battlefield = player:getBattlefield()
             if outcome == 'win' then
                 battlefield:setStatus(xi.battlefield.status.WON)
@@ -94,22 +110,23 @@ describe('Handheld battlefield exits', function()
                 xi.test.world:tick()
                 xi.test.world:skipTime(6)
                 if player:getBattlefield() and not player:isInEvent() then player:leaveBattlefield(xi.battlefield.leaveCode.EXIT) end
+                if not player:getBattlefield() then assertForgotten(player, ids, outcome) end
             end
             settle()
-            assertReleased(player, list, outcome)
+            assertForgotten(player, ids, outcome .. ' after destruction')
         end
     end)
 
     it('survives a KO, a pet death, a new entry and zoning out', function()
         local player = enter()
-        local list = companions(player)
+        local ids, list = companions(player)
         list.pet:setHP(0)
         xi.test.world:tick()
         player:setHP(0)
         xi.test.world:tick()
         player:leaveBattlefield(xi.battlefield.leaveCode.WARPDC)
         settle()
-        assertReleased(player, { mate = list.mate, trust = list.trust }, 'KO')
+        assertForgotten(player, ids, 'KO')
 
         -- The same character enters a second battlefield with new companions.
         local again = enter()
@@ -127,7 +144,8 @@ describe('Handheld battlefield exits', function()
 
     it('keeps two simultaneous battlefields apart', function()
         local first, second = enter(1), enter(2)
-        local one, two = companions(first), companions(second)
+        local _, one = companions(first)
+        local _, two = companions(second)
         assert(first:getBattlefield():getArea() ~= second:getBattlefield():getArea(), 'both players share an arena')
         first:leaveBattlefield(xi.battlefield.leaveCode.EXIT)
         assertReleased(first, one, 'first')
