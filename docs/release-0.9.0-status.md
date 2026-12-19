@@ -6,7 +6,7 @@ Working record for the one-release roadmap. Update it with every milestone so th
 
 ```text
 Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8). See git log.
-Last green test and evidence link: see Evidence below
+Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50430431904 (server), see Evidence
 A–H status with outstanding subfeatures: see the matrix
 Migrations applied to disposable data and rollback result: 0001 to 0003, with a failed and a killed attempt, rollback and return (tests/server/solo_upgrade_rehearsal.py)
 Next failing test or concrete action: none failing. Next: original signature, then the Thor route in TESTING-0.9.0.md
@@ -57,6 +57,17 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. The rehearsal stages, checks and deploys it on the same world and keeps all solo data. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
 | H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_SIGNING_KEYSTORE` (base64), or signing it on a PC |
+
+## Evidence
+
+| Check | Where | Result |
+|---|---|---|
+| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50430431904](https://github.com/Russianranger/lsb-android/actions/runs/50430431904) | Passed. 128 of 128 gameplay tests, 5 of 5 before and after a restart. A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
+| Android 13: 243 tests, changed screens again on Android 15: 60 tests, APK built and inspected | [Verify baseline 50430431943](https://github.com/Russianranger/lsb-android/actions/runs/50430431943) | Passed |
+| Packaged files against 0.8.8 | CI payload lists of both builds | 89 of 104 files identical, among them every native library, the client runtime, the display bridge and the Windows helper. Changed: the manifest, the app code and 13 server files. Added: 44 server files. None removed. |
+| Unit tests in the workspace | `scripts/test.py`, `tests/server` (226), `tests/runtime` (202) | Passed |
+| Memory checks | Valgrind memcheck over battlefield exits and Pankration | No errors |
+| Original certificate | The published 0.8.4 APK | `f1e6b271…a035e`, checked with `apksigner`. `sign-apk.py` accepts only this one. |
 
 ## Eighteen saved slots (recorded, not enabled)
 
