@@ -21,6 +21,7 @@ def _run_file(name):
 STEPS = (
     ("0001-squad-base", _run_file("handheld_squad/sql/handheld_squad.sql")),
     ("0002-squad-plans", _run_file("handheld_squad/sql/handheld_squad_plans.sql")),
+    ("0003-pankration", _run_file("handheld_pit/sql/handheld_pit.sql")),
 )
 
 # Columns and keys the deployed map server relies on. A partly created or
@@ -35,6 +36,12 @@ COLUMNS = {
     "handheld_squad_settings": "charid slot setting value",
     "handheld_squad_gear_sets": "charid slot job situation equip_slot itemid",
     "handheld_squad_rules": "charid slot job position enabled target cond1 arg1 cond2 arg2 action choice cooldown gear",
+    "handheld_pit_matches": "id charid live state ladder cage trainer monster own_level foe_level outcome exp jettons "
+                            "discipline temper aggression week booked_at started_at decided_at closed_at",
+    "handheld_pit_records": "charid ladder beaten wins draws losses",
+    "handheld_pit_weeks": "charid week matches points place",
+    "handheld_pit_rewards": "charid source jettons title claimed_at",
+    "handheld_pit_services": "charid name value",
 }
 KEYS = {
     "handheld_squad_mates": "charid,slot",
@@ -43,6 +50,11 @@ KEYS = {
     "handheld_squad_settings": "charid,slot,setting",
     "handheld_squad_gear_sets": "charid,slot,job,situation,equip_slot",
     "handheld_squad_rules": "charid,slot,job,position",
+    "handheld_pit_matches": "id",
+    "handheld_pit_records": "charid,ladder",
+    "handheld_pit_weeks": "charid,week",
+    "handheld_pit_rewards": "charid,source",
+    "handheld_pit_services": "charid,name",
 }
 
 

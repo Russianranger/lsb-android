@@ -26,6 +26,7 @@ FIXTURES = {
     'solo_squad_plans_integration.lua': 'systems/handheld_squad_plans.lua',
     'solo_encounters_integration.lua': 'systems/handheld_encounters.lua',
     'solo_instances_integration.lua': 'systems/handheld_instances.lua',
+    'solo_pankration_integration.lua': 'systems/handheld_pankration.lua',
     'upstream/battlefield_entry.lua': 'systems/battlefield/handheld_entry.lua',
     'upstream/battlefield_monarch_linn_cooldown.lua': 'systems/battlefield/handheld_monarch_linn_cooldown.lua',
     'upstream/battlefield_monarch_linn_enm.lua': 'systems/battlefield/handheld_monarch_linn_enm.lua',
