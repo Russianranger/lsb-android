@@ -137,18 +137,22 @@ describe('Handheld battle mates', function()
         player:setUnkillable(true)
         for _, mate in ipairs(list) do mate:setUnkillable(true) end -- A fallen mate would wait for a Raise.
         local joined = false
-        for _ = 1, 300 do
-            local target
-            for _, mob in ipairs(enemies) do if mob:isAlive() then target = mob break end end
-            if not target then break end
-            if not player:isEngaged() then
-                player.entities:moveTo(target)
-                player.actions:engage(target)
+        for round = 1, 300 do
+            -- After a victory the game turns the owner to the next attacker by itself. Follow it there.
+            local target = player:isEngaged() and player:getTarget()
+            if not target or not target:isAlive() then
+                target = nil
+                for _, mob in ipairs(enemies) do if mob:isAlive() then target = mob break end end
+                if not target then break end
             end
-            -- Equipment belongs to other tests, so every enemy is tired here.
-            target:setHP(math.min(target:getHP(), 20))
+            if player:checkDistance(target) > 2 then player.entities:moveTo(target) end
+            if not player:isEngaged() then player.actions:engage(target) end
+            player:lookAt(target:getPos())
             for _, mate in ipairs(mates(player)) do joined = joined or mate:isEngaged() end
-            pass(1)
+            -- Equipment belongs to other tests, so every enemy is tired here, but not before a mate has drawn.
+            target:setHP((joined or round > 100) and math.min(target:getHP(), 20) or target:getMaxHP())
+            -- Mates draw within a second of the owner's swing, so time must not jump here.
+            for _ = 1, 3 do xi.test.world:tick() end
         end
         for _, mob in ipairs(enemies) do assert(not mob:isAlive(), string.format('%s has %d HP, %d mates', mob:getName(), mob:getHP(), #mates(player))) end
         assert(joined, 'the mates never joined the fight')

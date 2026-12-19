@@ -102,11 +102,17 @@ def run(root, logs, env):
 
 def _run_engine(root, logs, env, pattern, name, expected):
     report = logs / (name + '.json')
+    report.unlink(missing_ok=True)
     with (logs / (name + '.log')).open('w') as output:
-        subprocess.run([str(root / 'xi_test'), '--file', pattern, '--keep-going', '--verbose',
-                        '--output', str(report)], cwd=root, env=env, stdin=subprocess.DEVNULL,
-                       stdout=output, stderr=subprocess.STDOUT, timeout=600, check=True)
-    results = json.loads(report.read_text())['results']
+        finished = subprocess.run([str(root / 'xi_test'), '--file', pattern, '--keep-going', '--verbose',
+                                   '--output', str(report)], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                  stdout=output, stderr=subprocess.STDOUT, timeout=600)
+    results = json.loads(report.read_text())['results'] if report.is_file() else dict(tests=[])
+    failures = [test for test in results['tests'] if test['status'] != 'passed']
+    for test in failures:
+        print(f"FAILED {Path(test['filePath']).name}: {test['name']}\n{test.get('message') or test.get('trace') or ''}"[:2000], flush=True)
+    if finished.returncode:
+        raise AssertionError(f'{report.stem} ended with {finished.returncode} and {len(failures)} failed tests. See {name}.log')
     for name, count in expected.items():
         cases = [test for test in results['tests'] if Path(test['filePath']).name == name]
         if not count or len(cases) != count or any(test['status'] != 'passed' for test in cases):
