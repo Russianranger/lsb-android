@@ -22,6 +22,6 @@
      "help": "Skips re-reading unchanged navigation files at startup. A changed, restored or uncertain file is always checked in full."},
     {"id": "read_ahead", "group": "Startup experiments", "title": "Read-ahead", "type": "choice", "default": 0,
      "choices": [[0, "Off"], [2, "Two workers"], [4, "Four workers"]], "effect": "restart",
-     "help": "Loads server files into memory while the database starts. Compare the startup summary before keeping it on."}
+     "help": "Loads server files into memory while the database starts. Compare the Startup line in Server logs before keeping it on."}
   ]
 }

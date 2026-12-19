@@ -21,4 +21,4 @@
 
 Whichever clock ends first counts, so no wait can become longer. An order paid before the upgrade needs no second payment, only its minute.
 
-**Tests.** Eight native tests run the NPCs of each quest with the rule on and off, including the payments, the order slip, the area change, an order from before the upgrade and the last scenes of the two story lines.
+**Tests.** Nine native tests run the NPCs of these quests with the rule on and off, including the payments, the order slip, the area change, an order from before the upgrade and the last scenes of the two story lines.

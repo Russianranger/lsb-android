@@ -1,3 +1,11 @@
+# 0.9.0: one release for the handheld solo world
+
+Continue on `feature/one-release-0.9.0`, based on 0.8.8 (`d6f26a1`, the tip of the stacked PRs #9 to #12). The [status matrix](release-0.9.0-status.md) says what is done, what waits for the device, and what is blocked. [Release notes](RELEASE-NOTES-0.9.0.md), [test route](TESTING-0.9.0.md), [sources](provenance-0.9.0.md).
+
+Android version 0.9.0, code 93, solo format 7. The server pin and the expected client are unchanged. An APK for the owner's installation needs the original certificate `f1e6b27114c823eaf938d0b43316572303ae9e88743776112a705356c46a035e` from the private signing checkpoint. Check the certificate before calling `scripts/build-apk.py`, because a missing key path creates a new one.
+
+---
+
 # Beta 0.7: accepted server acceleration and release
 
 The user accepted improved startup on Thor (map ready 95.96 seconds with actual filtering confirmed, existing three accounts/three characters) and authorized merging PR #2 into Main and publishing Beta 0.7. Acceleration defaults ON; its independent switch/last-start receipt are under More → Advanced settings and repairs → Server runtime settings. The Server page no longer shows the control. Saved OFF preferences are retained, and the switch locks during server/maintenance work. The preflight/gate/fallback, database/backup maintenance, client runtime and postponed optimizations are unchanged.
