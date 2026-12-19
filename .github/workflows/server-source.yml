@@ -101,7 +101,8 @@ jobs:
       - name: Build the selected LandSandBoat source with the Android backend
         run: |
           mkdir -p out/server-source out/server-ccache
-          docker run --rm --init \
+          # The two capabilities let the upgrade rehearsal start worlds without a network.
+          docker run --rm --init --cap-add SYS_ADMIN --cap-add NET_ADMIN \
             -v "$PWD:/src:ro" \
             -v "$PWD/out/server-source:/artifacts" \
             -v "$PWD/out/server-ccache:/ccache" \

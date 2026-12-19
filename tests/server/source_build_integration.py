@@ -40,6 +40,9 @@ PROFILE_ONLY = os.environ.get('LSB_PROFILE_ONLY') == '1'
 SOURCE_BUILD = WORK / 'state/source-build'
 STAGING = WORK / 'staging' if PROFILE_ONLY else SOURCE_BUILD / 'incremental/server'
 APP_TOOLS = WORK / 'app-server-tools'
+# Both finished builds stay behind for solo_upgrade_rehearsal.py.
+RELEASED = WORK / 'released-0.8.8'
+CANDIDATE = WORK / 'candidate'
 
 
 def sha256(path):
@@ -249,6 +252,7 @@ def upgrade_app_tools():
     replace_app_tools('/src/out/baseline-0.8.8/server')
     previous = build_with_installed_tools()
     assert previous['state'] == 'passed' and previous['solo_world'] == 6 and previous['incremental']['mode'] == 'incremental'
+    shutil.copytree(SOURCE_BUILD / 'server', RELEASED, symlinks=True)
     step = compare_outputs(oldest, native_outputs(programs), programs, FROM_086_TO_088, set())
     step.update(previous_solo_format=5, updated_solo_format=6, elapsed_seconds=previous['elapsed_seconds'])
     print('0.8.6 → 0.8.8 Step 2: ' + json.dumps(step), flush=True)
@@ -277,6 +281,7 @@ def incremental_solo_build(backend, programs, previous):
     assert updated['incremental']['mode'] == 'incremental'
     assert updated['solo_world'] == solo_world.FORMAT == 7 and updated['content_sha256'] != previous['content_sha256']
     original = native_outputs(programs)
+    shutil.copytree(SOURCE_BUILD / 'server', CANDIDATE, symlinks=True)
     after = preview(selection, backend.STATE, True)
     assert after['next_step'] == 3 and after['built']['build_id'] == updated['build_id'], after
     assert after['workspace']['state'] == 'reusable' and after['selected']['expected_client'] == EXPECTED_CLIENT, after

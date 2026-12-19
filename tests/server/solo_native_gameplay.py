@@ -111,4 +111,6 @@ def _run_engine(root, logs, env, pattern, name, expected):
         cases = [test for test in results['tests'] if Path(test['filePath']).name == name]
         if not count or len(cases) != count or any(test['status'] != 'passed' for test in cases):
             raise AssertionError(f'Incomplete native gameplay results for {name}: {cases}')
-    return results['summary']
+    summary = results['summary']
+    print(f"Native gameplay, {report.stem}: {summary['passed']} of {summary['tests']} tests passed", flush=True)
+    return summary
