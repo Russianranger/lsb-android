@@ -12,7 +12,7 @@ All panels of the second screen also open on the main screen: **Game menu → Co
 |---|---|---|
 | **Saved parties** | Game menu → Squadmates → Parties, the companion, or `!squad preset` | Keeps five named parties with their order, jobs, roles, outfits and rules. Before anyone leaves, it shows who cannot come and why. |
 | **Behaviour and orders** | Companion → a mate → Behaviour, Orders. `!squad order SLOT ws\|spell\|ability NAME` | Distance, formation, healing limits, resting, weakness and what happens after a defeat. An order asks for one weapon skill, ability or spell. |
-| **Rules** | Companion → a mate → Rules | Up to sixteen rules per job: who, when, what, and how often. Ready-made profiles work without editing. With no rules the mate plays its role as before. |
+| **Rules** | Companion → a mate → Rules | Up to sixteen rules per job: who, when, what, and how often. Ready-made profiles work without editing. The page names the last rule used and why another one is waiting. A spell needs its target within 20 yalms but no clear line of sight, as with any Trust. A ranged attack needs both. With no rules the mate plays its role as before. |
 | **Outfits** | Companion → a mate → Outfits | Combat, idle, resting, casting and weapon skill sets per job, from items you own, with a ranked suggestion and its reason. |
 | **Guilds** | Companion → Guilds | Contracts, rank, today's item, how many you hold, points, what is left today, the next reset, venture returns and shop hours for all nine guilds. |
 | **Storage** | Companion → Inventory | Every container you can open here, search, and moving or splitting stacks. The map server makes the move and refuses equipped, reserved or changed items. |

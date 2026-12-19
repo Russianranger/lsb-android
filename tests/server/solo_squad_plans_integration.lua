@@ -85,6 +85,15 @@ local function fight(player, rabbit, rounds, done)
     return false
 end
 
+-- Ends the fight for everybody. The rabbit never tires, and a healer who has to keep
+-- curing its victims is rightly too busy for anything else a test asks of her.
+local function calm(player, rabbit)
+    player:disengage()
+    DespawnMob(rabbit:getID())
+    for _, member in pairs(player:getPartyWithTrusts()) do member:setHP(member:getMaxHP()) end
+    pass(16)
+end
+
 local function follow(player)
     for slot = 1, 5 do
         local member = mate(player, slot)
@@ -241,10 +250,7 @@ describe('Handheld squad tactics', function()
         tank:setHP(math.floor(tank:getMaxHP() * 0.3))
         assert(fight(player, rabbit, 12, function() return #healed >= 1 end), 'nobody was healed: ' .. tostring(healer:getData().handheldPlan.rejected))
         assert(healed[1] == tank:getID(), 'the weaker need came first')
-        player:disengage()
-        tank:setHP(tank:getMaxHP())
-        player:setHP(player:getMaxHP())
-        pass(16)
+        calm(player, rabbit)
         -- One decision without any MP. Trusts recover some between ticks on their own.
         local count = #healed
         tank:setHP(math.floor(tank:getMaxHP() * 0.3))
@@ -252,6 +258,33 @@ describe('Handheld squad tactics', function()
         assert(squad.think(healer, player) == false and #healed == count, 'decided to cast without MP')
         local page = must(player, 'tactics', { slot = 1, page = 'rules' }).data
         assert(page.rejected:find('more MP') and page.used:find('Best Cure'), 'no explanation: ' .. page.rejected .. '|' .. page.used)
+    end)
+
+    it('cures an owner behind an obstacle as an ordinary Trust does, and shoots only at what it sees', function()
+        local player = owner()
+        recruit(player, { { 'Mira', 'WHM', 60 }, { 'Tarn', 'RNG', 60 } })
+        plan(player, 1, { rule('party', 'hp_below', 60, 'cure') })
+        HandheldSquadSetGear(player:getID(), 2, xi.job.RNG, { [2] = xi.item.SHORTBOW, [3] = xi.item.WOODEN_ARROW })
+        must(player, 'call', { slot = 1 })
+        must(player, 'call', { slot = 2 })
+        local rabbit = rabbitFor(player)
+        calm(player, rabbit)
+        player.entities:moveTo('Vilatroire') -- He stands on firm ground.
+        rabbit:respawn()
+        rabbit:setPos(player:getXPos() + 1, player:getYPos(), player:getZPos())
+        local healer, archer = mate(player, 1), mate(player, 2)
+        -- From below its floor, the meadow itself stands between a mate and everybody on it.
+        local function place(member, depth) member:setPos(player:getXPos(), player:getYPos() + depth, player:getZPos()) end
+        local function aim(depth)
+            place(archer, depth)
+            local answer = HandheldMateAct(archer, 'shot', 0, rabbit, true)
+            return answer
+        end
+        assert(aim(0) == 'ready', 'the archer cannot shoot at all: ' .. aim(0))
+        assert(aim(6) == 'range', 'the meadow hides nothing here: ' .. aim(6))
+        place(healer, 6)
+        player:setHP(math.floor(player:getMaxHP() * 0.4))
+        assert(squad.think(healer, player), 'left the owner hurt: ' .. tostring(healer:getData().handheldPlan.rejected))
     end)
 
     it('uses one selected weapon skill per 1,000 TP and never fires an order at a new enemy', function()
@@ -363,13 +396,11 @@ describe('Handheld squad tactics', function()
         assert(fight(player, rabbit, 12, function() return #spells > 0 end), 'the second rule was never reached: ' .. tostring(healer:getData().handheldPlan.rejected))
         assert(spells[1] ~= xi.magic.spell.CURE_V, 'cast a spell above its level')
         for slot = 1, 5 do assert(mate(player, slot), 'mate ' .. slot .. ' left the fight') end
-        player:disengage()
-        player:setHP(player:getMaxHP())
-        pass(16)
+        calm(player, rabbit)
 
         -- The owner crosses a zone line while the healer is casting in the casting outfit.
         local before = healer:getMaxMP()
-        HandheldMateAct(healer, 'spell', xi.magic.spell.CURE, player)
+        assert(HandheldMateAct(healer, 'spell', xi.magic.spell.CURE, player) == 'ok', 'the healer was not free')
         assert(healer:getMaxMP() ~= before, 'the casting outfit was not worn')
         local order = player:getCharVar('[HHSquad]Recall')
         player:gotoZone(xi.zone.EAST_RONFAURE)
@@ -502,7 +533,7 @@ describe('Handheld squad outfits', function()
         pass(6)
         local idle = healer:getMaxMP()
         assert(idle == plain + GetItemByID(hairpin):getMod(xi.mod.MP), string.format('idle outfit: %d after %d', idle, plain))
-        HandheldMateAct(healer, 'spell', xi.magic.spell.CURE, player)
+        assert(HandheldMateAct(healer, 'spell', xi.magic.spell.CURE, player) == 'ok', 'the healer was not free')
         local casting = healer:getMaxMP()
         assert(casting == plain + GetItemByID(ring):getMod(xi.mod.MP), string.format('casting outfit: %d after %d', casting, plain))
         pass(10)

@@ -39,7 +39,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | C1 five saved parties | device | `presets.lua`, `handheld_plans.cpp`, `CompanionParties.java`, `SquadmatesDialog.java` | 0002 | Native, Wire, Robolectric | Touch and controller on the Thor. Food is not included: the pin has no way for a Trust to own or eat it. |
 | C2 behaviour, orders, outfits | device | `tactics.lua`, `outfits.lua`, `handheld_tactics.cpp` | 0002 | Native, Robolectric | Feel of distances in real corridors |
 | C2 elemental choice | done | `tactics.lua` | none | Native: weakest element, absorbing enemies | |
-| C3 rules | device | `tactics.lua`, `CompanionTactics.java` | 0002 | Native: priority, no MP, a spell above the level, cooldown, damaged row, explanation, deleted outfit, five mates across a zone line in mid-cast | Editor on the lower screen |
+| C3 rules | device | `tactics.lua`, `CompanionTactics.java` | 0002 | Native: priority, no MP, a spell above the level, cooldown, damaged row, explanation, deleted outfit, a target behind an obstacle, five mates across a zone line in mid-cast | Editor on the lower screen |
 | D one screen | device | `CompanionWindow.java`, `RuntimeActivity.java` | none | Robolectric: every panel on the main screen, controller focus, a shortcut after closing, pause | Comfort with a controller |
 | D1 guilds | device | `guilds.lua`, `CompanionGuilds.java` | none | Native: nine guilds, two contracts, three clocks | |
 | D2 storage | device | `handheld_items.cpp`, `CompanionStorage.java` | none | Wire: stale stack, closed or full container, wrong wardrobe, worn piece, merge, split, repeated tap, signature kept | Real client after a relog |

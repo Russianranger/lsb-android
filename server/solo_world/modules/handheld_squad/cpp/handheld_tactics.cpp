@@ -315,7 +315,9 @@ Answer act(CLuaBaseEntity* entity, const std::string& kind, int id, sol::optiona
         {
             return { "target", 0 };
         }
-        if (target != mate && (gap > 20.5f || !mate->CanSeeTarget(target)))
+        // The engine asks only players for a clear line of sight to cast. A rule must not
+        // leave a hurt owner behind a tree uncured when an ordinary Trust would act.
+        if (target != mate && gap > 20.5f)
         {
             return { "range", 0 };
         }
