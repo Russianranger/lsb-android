@@ -55,18 +55,20 @@ public class PlaySetupTest {
         try{SavedLogin.save(context,"localhost","offline-account","");fail("invalid login accepted");}catch(IllegalArgumentException expected){}
         assertEquals("offline-password",SavedLogin.password(context,"localhost"));
         FilesEx.text(new File(server.logs,"zone-entry.log"),"[LSB zone entry] char=Fixture id=4 zone=234 charCreate.begin\n");
+        FilesEx.text(new File(server.logs,"startup-timing.json"),"{\"format\":1,\"starts\":[{\"outcome\":\"ready\"}]}");
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(bytes)){client.exportLogs(zip);server.exportLogs(zip);}
-        boolean trace=false;
+        boolean trace=false,timing=false;
         try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))){
             java.util.zip.ZipEntry entry;while((entry=zip.getNextEntry())!=null){
                 ByteArrayOutputStream content=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int n;
                 while((n=zip.read(buffer))!=-1)content.write(buffer,0,n);
                 String value=content.toString("UTF-8");assertFalse(value.contains("offline-password"));assertFalse(value.contains("offline-account"));
+                if(entry.getName().equals("server/startup-timing.json")){timing=true;assertTrue(value.contains("\"ready\""));}
                 if(entry.getName().equals("server/zone-entry.log")){trace=true;assertTrue(value.contains("charCreate.begin"));}
             }
         }
-        assertTrue(trace);SavedLogin.forget(context);assertFalse(SavedLogin.matches(context,"localhost"));
+        assertTrue(trace);assertTrue(timing);SavedLogin.forget(context);assertFalse(SavedLogin.matches(context,"localhost"));
     }
     @Test public void rememberedLoginIsMaskedAndCanBeForgottenFromPlay()throws Exception{
         readyClient();readyServer();SetupGuide.restored(context);SavedLogin.save(context,"127.0.0.1","offline-account","offline-password");

@@ -454,6 +454,7 @@ final class ServerRuntime {
     }
     void exportLogs(ZipOutputStream zip)throws Exception {
         File filter=new File(logs,"proot-acceleration.json");if(filter.isFile())SafeZip.entry(zip,"server/proot-acceleration.json",FilesEx.read(filter,65536));
+        File timing=new File(logs,"startup-timing.json");if(timing.isFile())SafeZip.entry(zip,"server/startup-timing.json",redactCredentials(FilesEx.read(timing,1048576)));
         File entryTrace=new File(logs,"zone-entry.log");if(entryTrace.isFile())SafeZip.entry(zip,"server/zone-entry.log",redactCredentials(ServerLogTail.read(entryTrace,131072)));
         SafeZip.entry(zip,"server/deployment.json",deployment().toString(2));
         File s=new File(run,"status.json");if(s.isFile())SafeZip.entry(zip,"server/status.json",FilesEx.read(s,65536));
