@@ -92,6 +92,7 @@ local function defeat(player, mobs)
                     player.actions:engage(mob)
                 end
                 if player:checkDistance(mob) > 2 then player.entities:moveTo(mob) end
+                player:lookAt(mob:getPos()) -- A statue never turns the owner around by itself, and mates wait for a swing.
                 -- A single blow must not end it before it fights back and a mate has drawn:
                 -- some chariots call the enemies their floor counts when their fight begins.
                 if mob:isEngaged() and (joined or _ > 45) then mob:setHP(math.min(mob:getHP(), 15)) else mob:setHP(mob:getMaxHP()) end
@@ -100,7 +101,7 @@ local function defeat(player, mobs)
                 mate:setUnkillable(true)
                 joined = joined or mate:isEngaged()
             end
-            pass(1)
+            tick(3) -- Mates draw within a second of the owner's swing, so time must not jump here.
         end
         -- A worm that stays down or a mage behind a pillar must not hold up the route.
         if mob:isAlive() then player:claimAndKillMob(mob) end
@@ -426,7 +427,13 @@ describe('Handheld instances: Salvage', function()
                 if #list == 0 then break end
                 -- The squad shows its part on every floor. The harness clears the rest.
                 -- A chariot calls the gears that count for its floor when its fight begins.
-                table.sort(list, function(a, b) return a:getName():find('Chariot') ~= nil and b:getName():find('Chariot') == nil end)
+                -- On floor 4 the first rampart that is attacked sends the others away, and only
+                -- the one of the day of entry opens the way.
+                local ramparts = { [xi.day.FIRESDAY] = 'First', [xi.day.EARTHSDAY] = 'First', [xi.day.WATERSDAY] = 'Second', [xi.day.WINDSDAY] = 'Second',
+                    [xi.day.ICEDAY] = 'Third', [xi.day.LIGHTNINGDAY] = 'Third', [xi.day.LIGHTSDAY] = 'Fourth', [xi.day.DARKSDAY] = 'Fourth' }
+                local rampart = ramparts[instance:getLocalVar('dayElement') - 1] .. '_Rampart'
+                local function leads(mob) return mob:getName():find('Chariot') ~= nil or mob:getName() == rampart end
+                table.sort(list, function(a, b) return leads(a) and not leads(b) end)
                 local fights = {}
                 for _, mob in ipairs(list) do
                     if #fights < 2 and not mob:getName():find('Gear') and not mob:getName():find('Poroggo') then fights[#fights + 1] = mob end
