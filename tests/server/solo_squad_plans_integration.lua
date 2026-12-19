@@ -351,7 +351,8 @@ describe('Handheld squad tactics', function()
         local healer = mate(player, 1)
         local spells = {}
         local function watch(member)
-            member:removeAllGambits()
+            -- Nobody else may cure the owner first.
+            for slot = 1, 5 do mate(player, slot):removeAllGambits() end
             member:addListener('MAGIC_USE', 'FIXTURE_FIVE', function(_, _, spell) spells[#spells + 1] = spell:getID() end)
         end
         watch(healer)
