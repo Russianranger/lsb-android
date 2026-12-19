@@ -92,7 +92,9 @@ local function defeat(player, mobs)
                     player.actions:engage(mob)
                 end
                 if player:checkDistance(mob) > 2 then player.entities:moveTo(mob) end
-                mob:setHP(math.min(mob:getHP(), 15))
+                -- A single blow must not end it before it fights back and a mate has drawn:
+                -- some chariots call the enemies their floor counts when their fight begins.
+                if mob:isEngaged() and (joined or _ > 45) then mob:setHP(math.min(mob:getHP(), 15)) else mob:setHP(mob:getMaxHP()) end
             end
             for _, mate in ipairs(mates(player)) do
                 mate:setUnkillable(true)
@@ -423,6 +425,8 @@ describe('Handheld instances: Salvage', function()
                 local list = spawned(instance)
                 if #list == 0 then break end
                 -- The squad shows its part on every floor. The harness clears the rest.
+                -- A chariot calls the gears that count for its floor when its fight begins.
+                table.sort(list, function(a, b) return a:getName():find('Chariot') ~= nil and b:getName():find('Chariot') == nil end)
                 local fights = {}
                 for _, mob in ipairs(list) do
                     if #fights < 2 and not mob:getName():find('Gear') and not mob:getName():find('Poroggo') then fights[#fights + 1] = mob end
@@ -439,7 +443,7 @@ describe('Handheld instances: Salvage', function()
             end
             note('doors', stage, instance:getLocalVar('stageComplete'))
             if route[stage] then
-                assert(instance:getLocalVar('stageComplete') == stage, 'floor ' .. stage .. ' did not finish')
+                assert(instance:getLocalVar('stageComplete') == stage, string.format('floor %d did not finish: 6th Door %d, %d enemies left', stage, instance:getLocalVar('6th Door'), #spawned(instance)))
                 local plate = route[stage]
                 GetCachedInstanceScript(7300).onTriggerAreaEnter(player, { getTriggerAreaID = function() return plate end })
                 player.events:update(199 + plate, 1)
