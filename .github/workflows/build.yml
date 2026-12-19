@@ -150,9 +150,10 @@ jobs:
         env:
           ORIGINAL_KEYSTORE: ${{ secrets.LSB_SIGNING_KEYSTORE }}
         run: |
+          set -o pipefail # A refused key has to fail this step, not only print a line.
           if [ -z "$ORIGINAL_KEYSTORE" ]; then echo 'No original key in this repository. Nothing was signed for updates.'; exit 0; fi
           trap 'rm -f "$RUNNER_TEMP/original.jks"' EXIT
-          (umask 077; printf %s "$ORIGINAL_KEYSTORE" | base64 -d > "$RUNNER_TEMP/original.jks")
+          (umask 077; printf %s "$ORIGINAL_KEYSTORE" | base64 -di > "$RUNNER_TEMP/original.jks")
           python3 scripts/sign-apk.py --apk out/LSB-Android-0.9.0.apk --keystore "$RUNNER_TEMP/original.jks" \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" --output out/signed/LSB-Android-0.9.0.apk | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
