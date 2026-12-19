@@ -620,3 +620,107 @@ describe('Handheld instances: Dynamis', function()
         assert(mates(player)[1]:getSubLvl() == 0, 'the mate kept a locked support job')
     end)
 end)
+
+describe('Handheld instances: Aht Urhgan missions', function()
+    local log, missions = xi.mission.log_id.TOAU, xi.mission.id.toau
+
+    local function scenes(player)
+        for _ = 1, 4 do
+            tick(1)
+            if player:isInEvent() then player.events:finish(nil, 0) end
+        end
+    end
+
+    local function board(player)
+        player.entities:gotoAndTrigger('Cutter')
+        player.events:update(221, 0)
+        xi.test.world:tick(xi.tick.TIME)
+        assert(player:getInstance() and player:getInstance():getID() == 6000, 'no instance was made')
+        player.events:finish(221, 4)
+        follow(player, xi.zone.THE_ASHU_TALIF)
+        pass(8)
+        scenes(player)
+        pass(4)
+        return player:getInstance()
+    end
+
+    local function alive(instance, name)
+        local list = {}
+        for _, mob in pairs(instance:getMobs()) do
+            if mob:getName():find(name) and mob:isSpawned() and mob:isAlive() then list[#list + 1] = mob end
+        end
+        return list
+    end
+
+    it('finishes The Black Coffin with mates and moves the mission on once', function()
+        local player = spawn(xi.zone.ARRAPAGO_REEF)
+        recruit(player, 2, 75)
+        player:setUnkillable(true)
+        player:addMission(log, missions.THE_BLACK_COFFIN)
+        player.entities:gotoAndTrigger('Cutter')
+        player.events:expectNotInEvent()
+        player:addKeyItem(xi.keyItem.EPHRAMADIAN_GOLD_COIN)
+        player:setMissionStatus(log, 1) -- The scene at the pier, which has no fight.
+        callAll(player, 2)
+        local instance = board(player)
+        assert(not player:hasKeyItem(xi.keyItem.EPHRAMADIAN_GOLD_COIN), 'the coin was not used')
+        assertSquad(player, 2, 75)
+        local crew = alive(instance, 'Crew')
+        assert(#crew == 5)
+        assert(defeat(player, crew), 'the mates never joined')
+        assert(instance:getProgress() == 5 and instance:getLocalVar('wave2Spawned') == 1, 'progress ' .. instance:getProgress())
+        pass(18)
+        local captain = alive(instance, 'Captain')[1]
+        assert(captain, 'the captain did not come')
+        for _ = 1, 90 do
+            if instance:completed() then break end
+            if player:checkDistance(captain) > 2 then player.entities:moveTo(captain) end
+            if not player:isEngaged() and not captain:getUntargetable() then player.actions:engage(captain) end
+            if captain:getHPP() > 22 then captain:setHP(math.floor(captain:getMaxHP() * 0.22)) end
+            pass(1)
+        end
+        assert(instance:completed(), string.format('the captain fights on at %d%%', captain:getHPP()))
+        assert(player:getMissionStatus(log) == 2 and player:getCurrentMission(log) == missions.THE_BLACK_COFFIN)
+        player.events:finish(102, 0)
+        follow(player, xi.zone.ARRAPAGO_REEF)
+        tick(2)
+        player.events:finish(9, 0)
+        follow(player, xi.zone.NASHMAU)
+        tick(2)
+        player.events:finish(281, 0)
+        assert(player:hasCompletedMission(log, missions.THE_BLACK_COFFIN) and player:getCurrentMission(log) == missions.GHOSTS_OF_THE_PAST, 'the mission did not move on')
+        player:gotoZone(xi.zone.ARRAPAGO_REEF)
+        pass(8)
+        assertSquad(player, 2, 75)
+        player.entities:gotoAndTrigger('Cutter')
+        player.events:expectNotInEvent()
+    end)
+
+    it('lets a failed mission be tried again', function()
+        local player = spawn(xi.zone.ARRAPAGO_REEF)
+        recruit(player, 1, 75)
+        player:setUnkillable(true)
+        player:addMission(log, missions.THE_BLACK_COFFIN)
+        player:addKeyItem(xi.keyItem.EPHRAMADIAN_GOLD_COIN)
+        player:setMissionStatus(log, 1)
+        callAll(player, 1)
+        board(player)
+        assertSquad(player, 1, 75)
+        tick(1, 30 * 60 + 5)
+        tick(3, 1)
+        player.events:finish(102, 0)
+        follow(player, xi.zone.ARRAPAGO_REEF)
+        pass(10)
+        assert(player:getCurrentMission(log) == missions.THE_BLACK_COFFIN and player:getMissionStatus(log) == 1, 'a failure moved the mission')
+        assertSquad(player, 1, 75)
+        player:addKeyItem(xi.keyItem.EPHRAMADIAN_GOLD_COIN)
+        local again = board(player)
+        assert(#alive(again, 'Crew') == 5 and again:getProgress() == 0, 'the second try is not a fresh one')
+        assertSquad(player, 1, 75)
+        -- The owner walks out in the middle of it.
+        player:gotoZone(xi.zone.ARRAPAGO_REEF)
+        pass(10)
+        assert(not player:getInstance(), 'the owner is still registered')
+        assertSquad(player, 1, 75)
+    end)
+end)
