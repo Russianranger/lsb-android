@@ -21,9 +21,11 @@ local function pass(seconds) tick(seconds, 1) end
 
 -- A script asked the client to change areas. Follow it like the client does.
 local function follow(player, zone)
-    assert(player:isPendingZone(), 'the script did not ask for an area change')
     player:setHP(player:getMaxHP()) -- An unkillable owner may have one point left.
-    player:gotoZone(zone)
+    if player:getZoneID() ~= zone then
+        assert(player:isPendingZone(), 'the script did not ask for an area change')
+        player:gotoZone(zone)
+    end
     player:setUnkillable(true)
     tick(2)
     assert(player:getZoneID() == zone)
@@ -520,5 +522,101 @@ describe('Handheld instances: Salvage', function()
         zhayolm({ 2, 5, 7, 9, 10, 11 })
         zhayolm({ 3, 5, 6, 9, 10, 11 })
         zhayolm({ 4, 5, 7, 8, 10, 11 })
+    end)
+end)
+
+describe('Handheld instances: Dynamis', function()
+    local city, area = xi.zone.SOUTHERN_SAN_DORIA, xi.zone.DYNAMIS_SAN_DORIA
+
+    local function scenes(player)
+        for _ = 1, 6 do
+            tick(1)
+            if player:isInEvent() then player.events:finish(nil, 0) end
+        end
+    end
+
+    local function arrive(player, zone)
+        follow(player, zone)
+        pass(8)
+        scenes(player)
+    end
+
+    local function minutes(player)
+        local effect = player:getStatusEffect(xi.effect.DYNAMIS)
+        return effect and math.floor(effect:getTimeRemaining() / 60000 + 0.5) or 0
+    end
+
+    it('holds entry rights, time and victory to the owner while mates fight along', function()
+        local player = spawn(city)
+        recruit(player, 2, 75)
+        player:setUnkillable(true)
+        scenes(player)
+        player.entities:gotoAndTrigger('Trail_Markings')
+        player.events:expectNotInEvent()
+        player:addKeyItem(xi.keyItem.PRISMATIC_HOURGLASS)
+        player:addKeyItem(xi.keyItem.VIAL_OF_SHROUDED_SAND)
+        -- Called before the city, so they travel along without a body there.
+        player:gotoZone(xi.zone.WEST_RONFAURE)
+        tick(2)
+        callAll(player, 2)
+        player:gotoZone(city)
+        scenes(player)
+        assert(#mates(player) == 0)
+        player.entities:gotoAndTrigger('Trail_Markings', { eventId = 961, finishOption = 0 })
+        if player:isInEvent() then player.events:finish(692, 0) end
+        arrive(player, area)
+        assert(minutes(player) == 60, minutes(player) .. ' minutes')
+        assertSquad(player, 2, 75)
+        for _, mate in ipairs(mates(player)) do assert(not mate:hasStatusEffect(xi.effect.DYNAMIS), 'a mate holds its own time') end
+
+        -- A monster that extends the time pays once, whoever lands the blow.
+        local extra = zones[area].mob.TIME_EXTENSION[1]
+        assert(defeat(player, { GetMobByID(extra.mob) }), 'the mates never joined')
+        assert(player:hasKeyItem(extra.ki) and minutes(player) >= 67 and minutes(player) <= 70, minutes(player) .. ' minutes after one extension')
+        GetMobByID(extra.mob):spawn()
+        tick(2)
+        player:claimAndKillMob(GetMobByID(extra.mob))
+        assert(minutes(player) <= 70, 'the same extension was paid twice')
+
+        -- Only the area's Mega Boss wins it.
+        for _, name in ipairs({ 'Voidstreaker_Butchnotch', 'Wyrmgnasher_Bjakdek', 'Reapertongue_Gadgquok' }) do
+            local nm = player:getZone():queryEntitiesByName(name)[1]
+            if nm then
+                nm:spawn()
+                tick(2)
+                player:claimAndKillMob(nm)
+                assert(not player:hasKeyItem(xi.keyItem.HYDRA_CORPS_COMMAND_SCEPTER) and player:getCharVar('DynaSandoria_Win') == 0, name .. ' granted the victory')
+            end
+        end
+        local boss = player:getZone():queryEntitiesByName('Overlords_Tombstone')[1]
+        boss:spawn()
+        tick(2)
+        assert(defeat(player, { boss }), 'the mates never joined the last fight')
+        assert(player:hasKeyItem(xi.keyItem.HYDRA_CORPS_COMMAND_SCEPTER) and player:getCharVar('DynaSandoria_Win') == 1, 'the Mega Boss did not count')
+
+        -- The time runs out: the owner is sent outside and cannot come back today.
+        player:getStatusEffect(xi.effect.DYNAMIS):setDuration(1000)
+        tick(4, 2)
+        player.events:finish(100, 0)
+        arrive(player, city)
+        assert(not player:hasStatusEffect(xi.effect.DYNAMIS) and not player:hasKeyItem(extra.ki), 'time or its granules came along')
+        assert(#mates(player) == 0)
+        player.entities:gotoAndTrigger('Trail_Markings', { eventId = 698, finishOption = 0 }) -- The victory scene plays once.
+        player.entities:gotoAndTrigger('Trail_Markings')
+        player.events:expectNotInEvent()
+    end)
+
+    it('locks the support jobs of the mates together with the owner', function()
+        local player = spawn(xi.zone.DYNAMIS_VALKURM)
+        recruit(player, 1, 75)
+        HandheldSquadGainXp(player:getID(), 1, xi.job.MNK, 10000000)
+        assert(HandheldSquadSetProfile(player:getID(), 1, xi.job.WAR, xi.job.MNK, 'auto'))
+        callAll(player, 1)
+        assert(mates(player)[1]:getSubJob() == xi.job.MNK and mates(player)[1]:getSubLvl() == 37)
+        xi.handheldSquad.api.dismissSlot(player, 1)
+        pass(2)
+        player:addStatusEffect(xi.effect.SJ_RESTRICTION, { origin = player })
+        callAll(player, 1)
+        assert(mates(player)[1]:getSubLvl() == 0, 'the mate kept a locked support job')
     end)
 end)

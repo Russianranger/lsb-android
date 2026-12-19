@@ -13,6 +13,23 @@ index 54e87dd730c32dd5fc2a2b04029c1b87478aff37..251dced92475a2b36de6561d9f183312
      then
          return xi.msg.basic.TRUST_NO_CAST_TRUST
      end
+diff --git a/scripts/zones/Zhayolm_Remnants/mobs/Mamool_Ja_Spearman.lua b/scripts/zones/Zhayolm_Remnants/mobs/Mamool_Ja_Spearman.lua
+index eec1dfa514a30f0a7432b47638fe53a8c70e7f6d..fd32f7666bae6d6f59ce0c8d42f3feeb936e1be2 100644
+--- a/scripts/zones/Zhayolm_Remnants/mobs/Mamool_Ja_Spearman.lua
++++ b/scripts/zones/Zhayolm_Remnants/mobs/Mamool_Ja_Spearman.lua
+@@ -44,9 +44,9 @@ entity.onMobDeath = function(mob, player, optParams)
+                 })
+                 if progress == 3 then
+                     instance:setLocalVar('stageComplete', 2)
+-                    GetNPCByID(ID.npc[stage].SLOT, instance):setStatus(xi.status.NORMAL)
+-                    GetNPCByID(ID.npc[stage].SOCKET, instance):setStatus(xi.status.NORMAL)
+-                    xi.salvage.unsealDoors(instance, ID.npc[2].DOORS)
++                    GetNPCByID(ID.npc.SLOT, instance):setStatus(xi.status.NORMAL)
++                    GetNPCByID(ID.npc.SOCKET, instance):setStatus(xi.status.NORMAL)
++                    xi.salvage.unsealDoors(instance, { ID.npc.DOOR_2_1, ID.npc.DOOR_2_2, ID.npc.DOOR_2_3, ID.npc.DOOR_2_4 })
+                     xi.salvage.spawnGroup(instance, utils.slice(ID.mob.DRACO_LIZARD, 9, 16))
+                     xi.salvage.spawnGroup(instance, utils.slice(ID.mob.DRACO_LIZARD, 1, 8))
+                     xi.salvage.spawnGroup(instance, utils.slice(ID.mob.WYVERN, 1, 8))
 diff --git a/src/map/battlefield.cpp b/src/map/battlefield.cpp
 index b17aa47db09a6427b1838dfec13dd16057028618..ae3222e0961539f6bdb76ed43fa98c392204decf 100644
 --- a/src/map/battlefield.cpp
