@@ -6,7 +6,7 @@ Working record for the one-release roadmap. Update it with every milestone so th
 
 ```text
 Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8). See git log.
-Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50439055093 (server), see Evidence
+Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50452451949 (server), see Evidence
 A–H status with outstanding subfeatures: see the matrix
 Migrations applied to disposable data and rollback result: 0001 to 0003, with a failed and a killed attempt, rollback and return (tests/server/solo_upgrade_rehearsal.py)
 Next failing test or concrete action: none failing. Next: original signature, then the Thor route in TESTING-0.9.0.md
@@ -63,9 +63,10 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 
 | Check | Where | Result |
 |---|---|---|
-| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50439055093](https://github.com/Russianranger/lsb-android/actions/runs/50439055093) | Passed. 131 of 131 gameplay tests, 5 of 5 before and after a restart. A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
-| Android 13: 244 tests, changed screens again on Android 15: 61 tests, APK built and inspected. Client runtimes and Windows helper on their own jobs. | [Verify baseline 50439055124](https://github.com/Russianranger/lsb-android/actions/runs/50439055124) | Passed, 305 of 305. The two client runtime jobs draw Direct3D in software and sometimes time out on GitHub's runners. They did so in earlier releases too. Nothing they test has changed: their files are identical to 0.8.8. |
+| Server on ARM64: real 0.8.6, 0.8.8 and 0.9.0 builds, native tests, payload chain, upgrade rehearsal | [Server source compilation 50452451949](https://github.com/Russianranger/lsb-android/actions/runs/50452451949) | Passed. 132 of 132 gameplay tests, 5 of 5 before and after a restart. A populated 0.8.8 world was played, upgraded, rolled back, restored and played again with both real builds and no network. |
+| Android 13: 244 tests, changed screens again on Android 15: 61 tests, APK built and inspected. Client runtimes and Windows helper on their own jobs. | [Verify baseline 50452451959](https://github.com/Russianranger/lsb-android/actions/runs/50452451959) | Passed, 305 of 305, with a second attempt for one client runtime job. Those two jobs draw Direct3D in software and sometimes fail on GitHub's runners, usually by a timeout, as recorded in earlier releases too. The first attempt here missed one half-transparent square in one frame. Nothing they test has changed: their files are identical to 0.8.8. |
 | Packaged files against 0.8.8 | CI payload lists of both builds | 89 of 104 files identical, among them every native library, the client runtime, the display bridge and the Windows helper. Changed: the manifest, the app code and 13 server files. Added: 44 server files. None removed. |
+| The same native tests again and again | Workspace | 17 complete runs in a row without a failure, three of them on an overloaded processor. Repeating them found a healer that refused to cast on an owner behind an obstacle, now corrected. |
 | Unit tests in the workspace | `scripts/test.py`, `tests/server` (228), `tests/runtime` (202) | Passed |
 | Memory checks | Valgrind memcheck over battlefield exits and Pankration | No errors |
 | Original certificate | The published 0.8.4 APK | `f1e6b271…a035e`, checked with `apksigner`. `sign-apk.py` accepts only this one. |
