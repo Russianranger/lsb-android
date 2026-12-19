@@ -54,16 +54,15 @@ squad.refusal = function(player)
     end
 end
 
--- Brings the remembered party back to its owner. Calls wait for a cutscene to end.
+-- Brings the remembered party back to its owner. Calls wait for a cutscene or an
+-- attack at the entrance to end, for as long as the given number of tries.
 local function rejoin(player, delay, tries)
     local serial = player:getLocalVar('HH_REJOIN') + 1
     player:setLocalVar('HH_REJOIN', serial)
     player:timer(delay, function(owner)
         if owner:getLocalVar('HH_REJOIN') ~= serial or not owner:isAlive() then return end
-        if owner:isInEvent() then
-            if tries > 0 then rejoin(owner, 3000, tries - 1) end
-            return
-        end
+        if tries > 0 and (owner:isInEvent() or owner:hasEnmity()) then return rejoin(owner, 3000, tries - 1) end
+        if owner:isInEvent() then return end
         local order, roster, outside = squad.api.recallOrder(owner), nil, {}
         for digit in order:gmatch('[1-6]') do
             local slot = tonumber(digit)
@@ -178,6 +177,17 @@ module:addOverride('xi.nyzul.onGearDeath', function(mob, player, optParams)
     super(mob, player, optParams)
     if optParams.isKiller or optParams.noKiller then shareInside(mob:getInstance()) end
 end)
+
+-----------------------------------
+-- Salvage doors
+-----------------------------------
+-- The pinned server has the Remnants permit and complete floors for these areas,
+-- but leaves every entrance shut. Arrapago and the Silver Sea stay shut.
+for door, area in pairs({ _20v = xi.zone.ZHAYOLM_REMNANTS, _20w = xi.zone.BHAFLAU_REMNANTS }) do
+    module:addOverride('xi.zones.Alzadaal_Undersea_Ruins.npcs.' .. door .. '.onTrigger', function(player, npc)
+        if not xi.instance.onTrigger(player, npc, area) then super(player, npc) end
+    end)
+end
 
 -----------------------------------
 -- Nyzul Isle

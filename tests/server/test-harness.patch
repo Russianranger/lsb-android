@@ -1,11 +1,29 @@
 diff --git a/src/test/lua/lua_simulation.cpp b/src/test/lua/lua_simulation.cpp
-index d8c4a710..f61d1094 100644
+index d8c4a710..563951d6 100644
 --- a/src/test/lua/lua_simulation.cpp
 +++ b/src/test/lua/lua_simulation.cpp
+@@ -461,7 +461,7 @@ void CLuaSimulation::tick(const Maybe<TickType> boundary) const
+             const auto timePoint = timer::now() + 1ms;
+             for (auto* PZone : g_PZoneList | std::views::values)
+             {
+-                if (!PZone->GetZoneEntities()->CharListEmpty()) // Only tick zones with players
++                if (!PZone->GetZoneEntities()->CharListEmpty() || (PZone->GetTypeMask() & xi::ZoneType::Instanced) != xi::ZoneType::Unknown) // Only tick zones with players. Instances keep their own lists.
+                 {
+                     // We cannot co_await within a Lua binding - the suspension will obliterate the Lua stack.
+                     engine_->scheduler().blockOnMainThread(PZone->ZoneServer(timePoint));
+@@ -476,7 +476,7 @@ void CLuaSimulation::tick(const Maybe<TickType> boundary) const
+             const auto timePoint = timer::now() + 1ms;
+             for (auto* PZone : g_PZoneList | std::views::values)
+             {
+-                if (!PZone->GetZoneEntities()->CharListEmpty())
++                if (!PZone->GetZoneEntities()->CharListEmpty() || (PZone->GetTypeMask() & xi::ZoneType::Instanced) != xi::ZoneType::Unknown)
+                 {
+                     // CheckTriggerAreas _only_ adds a trigger area to the player list.
+                     // ZoneServer processes the actual events.
 @@ -620,7 +620,11 @@ auto CLuaSimulation::spawnPlayer(sol::optional<sol::table> params) -> CLuaClient
-
+ 
      ShowInfoFmt("Created test character ID: {} in zone: {}", testChar->charId(), zoneId);
-
+ 
 -    testChar->setIpp(IPP(testChar->charId(), 12345));
 +    // Only explicitly local simulated clients use the handheld's actual peer address.
 +    const bool local = params.has_value() && params.value().get_or("loopback", false);
@@ -26,7 +44,7 @@ index d8c4a710..f61d1094 100644
      {
 @@ -638,6 +642,7 @@ auto CLuaSimulation::spawnPlayer(sol::optional<sol::table> params) -> CLuaClient
      }
-
+ 
      auto* session             = engine_->networking().sessions().createSession(testChar->ipp());
 +    session->accountID        = testChar->accountId(); // Assigned by map networking on a normal login.
      session->client_packet_id = 0;

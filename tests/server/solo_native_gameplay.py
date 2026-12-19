@@ -42,7 +42,8 @@ def prepare(root, logs):
     # CI-only executable as well so static registrars and Lua bindings are live.
     # The upstream simulation derives synthetic remote addresses from the character ID.
     # Let this test explicitly create a loopback peer through the same stock login/session path.
-    subprocess.run(['git', 'apply', str(Path(__file__).with_name('squad-menu-loopback.patch'))],
+    # It also ticks only areas that list players themselves, which leaves instances frozen.
+    subprocess.run(['git', 'apply', str(Path(__file__).with_name('test-harness.patch'))],
                    cwd=root, check=True)
     sources = sorted((root / 'modules/handheld_squad/cpp').glob('*.cpp'))
     with (root / 'src/test/CMakeLists.txt').open('a') as cmake:
