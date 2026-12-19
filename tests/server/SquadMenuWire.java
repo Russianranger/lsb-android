@@ -72,7 +72,7 @@ public final class SquadMenuWire {
 
     /** Moves use the game's own transactions. Nothing may appear, vanish or be moved twice. */
     private static void checkStorage(Path directory, SquadMenuClient client, JSONObject list) throws Exception {
-        final int bag = 0, box = 7, safe = 1, wardrobe = 8, crystal = 4096, cap = 12440;
+        final int bag = 0, sack = 6, box = 7, safe = 1, wardrobe = 8, crystal = 4096, cap = 12440;
         String context = list.getString("context");
         JSONObject storage = success(client.request("storage", "", new JSONObject())).getJSONObject("storage");
         JSONArray containers = storage.getJSONArray("containers");
@@ -125,6 +125,19 @@ public final class SquadMenuWire {
         JSONObject kept = entry(box(client, wardrobe).getJSONArray("items"), "id", cap);
         check(kept != null && kept.getString("note").equals(signed.getString("note")), "The signature did not travel with the item");
         check(count(box(client, bag), cap) == 1, "The other cap moved as well");
+
+        // The sack has one slot. A full destination refuses without taking anything.
+        success(client.request("storage_move", context, move(plain, bag, sack, 1)));
+        check(count(box(client, sack), cap) == 1 && count(box(client, bag), cap) == 0, "The plain cap got lost");
+        stack = entry(box(client, bag).getJSONArray("items"), "id", crystal);
+        for (int part : new int[]{1, 3}) {
+            JSONObject full = client.request("storage_move", context, move(stack, bag, sack, part));
+            check(!full.getBoolean("ok") && full.getInt("moved") == 0
+                && full.getString("message").contains(part == 3 ? "is full" : "needs one free slot"), "Moved into a full container: " + full);
+        }
+        check(count(box(client, bag), crystal) == 3 && count(box(client, sack), crystal) == 0, "A refused move changed a stack");
+        success(client.request("storage_move", context, move(entry(box(client, sack).getJSONArray("items"), "id", cap), sack, bag, 1)));
+        check(count(box(client, bag), cap) == 1 && count(box(client, sack), cap) == 0, "The plain cap did not come back");
     }
 
     private static void checkPlans(SquadMenuClient client, JSONObject current) throws Exception {

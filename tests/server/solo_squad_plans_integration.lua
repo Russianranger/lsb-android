@@ -337,6 +337,78 @@ describe('Handheld squad tactics', function()
         assert(fight(player, rabbit, 12, function() return mate(player, 1):isEngaged() end), 'the role default did not return')
     end)
 
+    it('keeps five mates and their rules through a spell above their level, a zone line in mid-cast and a deleted outfit', function()
+        local player = owner()
+        recruit(player, { { 'Mira', 'WHM', 70 }, { 'Pax', 'PLD', 60 }, { 'Kay', 'WAR', 60 }, { 'Lune', 'BLM', 60 }, { 'Brio', 'RDM', 60 } })
+        local ring = 14667 -- Carect Ring, MP +20
+        HandheldSquadSaveGearSet(player:getID(), 1, xi.job.WHM, 'cast', { [13] = ring })
+        plan(player, 1, { rule('party', 'hp_below', 75, 'spell', xi.magic.spell.CURE_V), rule('party', 'hp_below', 75, 'cure', 0, { gear = 'cast' }) })
+        -- At the owner's level the first rule names a spell that the healer does not know yet.
+        player:setLevel(50)
+        for slot = 1, 5 do must(player, 'call', { slot = slot }) end
+        follow(player)
+        assert(#player:getPartyWithTrusts() == 6 and mate(player, 1):getMainLvl() == 50, 'not everyone came')
+        local healer = mate(player, 1)
+        local spells = {}
+        local function watch(member)
+            member:removeAllGambits()
+            member:addListener('MAGIC_USE', 'FIXTURE_FIVE', function(_, _, spell) spells[#spells + 1] = spell:getID() end)
+        end
+        watch(healer)
+        local rabbit = rabbitFor(player, 50)
+        rabbit:setMod(xi.mod.ATT, -500)
+        player.actions:engage(rabbit)
+        player:setHP(math.floor(player:getMaxHP() * 0.4))
+        assert(fight(player, rabbit, 12, function() return #spells > 0 end), 'the second rule was never reached: ' .. tostring(healer:getData().handheldPlan.rejected))
+        assert(spells[1] ~= xi.magic.spell.CURE_V, 'cast a spell above its level')
+        for slot = 1, 5 do assert(mate(player, slot), 'mate ' .. slot .. ' left the fight') end
+        player:disengage()
+        player:setHP(player:getMaxHP())
+        pass(16)
+
+        -- The owner crosses a zone line while the healer is casting in the casting outfit.
+        local before = healer:getMaxMP()
+        HandheldMateAct(healer, 'spell', xi.magic.spell.CURE, player)
+        assert(healer:getMaxMP() ~= before, 'the casting outfit was not worn')
+        local order = player:getCharVar('[HHSquad]Recall')
+        player:gotoZone(xi.zone.EAST_RONFAURE)
+        pass(12)
+        assert(player:getCharVar('[HHSquad]Recall') == order and #player:getPartyWithTrusts() == 6, 'the squad did not follow')
+        healer = mate(player, 1)
+        assert(healer:getMaxMP() == before, string.format('the casting outfit stayed on: %d instead of %d', healer:getMaxMP(), before))
+
+        -- A rule may name an outfit that is deleted later. It still acts, in combat gear.
+        must(player, 'outfit_edit', { slot = 1, set = 'cast', edit = 'clear' })
+        assert(#must(player, 'tactics', { slot = 1, page = 'rules' }).data.rules == 2, 'deleting an outfit cost a rule')
+        follow(player)
+        watch(healer)
+        local count = #spells
+        player:setHP(math.floor(player:getMaxHP() * 0.4))
+        for _ = 1, 12 do
+            if #spells > count then break end
+            squad.think(healer, player)
+            pass(2)
+        end
+        assert(#spells > count and healer:getMaxMP() == before, 'the rule died with its outfit')
+    end)
+
+    it('holds a weakened mate back until it has recovered', function()
+        local player = owner()
+        recruit(player, { { 'Pax', 'WAR', 60 } })
+        must(player, 'behave', { slot = 1, setting = 'weak', value = 1 })
+        must(player, 'call', { slot = 1 })
+        follow(player)
+        local fighter = mate(player, 1)
+        fighter:setUnkillable(true)
+        fighter:addStatusEffect(xi.effect.WEAKNESS, { power = 1, duration = 300, origin = fighter })
+        local rabbit = rabbitFor(player)
+        player.actions:engage(rabbit)
+        fight(player, rabbit, 8, function() return false end)
+        assert(not fighter:isEngaged(), 'a weakened mate fights on')
+        fighter:delStatusEffect(xi.effect.WEAKNESS)
+        assert(fight(player, rabbit, 12, function() return fighter:isEngaged() end), 'a recovered mate never came back')
+    end)
+
     it('picks the weakest element and never feeds a target that absorbs it', function()
         local player = owner()
         recruit(player, { { 'Pax', 'BLM', 70 } })

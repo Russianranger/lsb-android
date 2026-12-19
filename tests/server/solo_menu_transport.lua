@@ -41,6 +41,7 @@ describe('Android squad menu transport', function()
         for _, container in ipairs({ xi.inv.MOGCASE, xi.inv.WARDROBE }) do
             if character:getContainerSize(container) == 0 then character:changeContainerSize(container, 30) end
         end
+        character:changeContainerSize(xi.inv.MOGSACK, 1 - character:getContainerSize(xi.inv.MOGSACK)) -- One slot is soon full.
         character:addItem(xi.item.LEATHER_BANDANA)
         character:addItem({ id = xi.item.LEATHER_BANDANA, signature = 'Mira' })
         character:addItem(xi.item.BRONZE_CAP)
