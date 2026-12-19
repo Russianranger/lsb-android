@@ -32,6 +32,8 @@ FIXTURES = {
     'upstream/battlefield_monarch_linn_enm.lua': 'systems/battlefield/handheld_monarch_linn_enm.lua',
     'upstream/battlefield_monarch_linn_quest.lua': 'systems/battlefield/handheld_monarch_linn_quest.lua',
 }
+# Two upstream files write one test for every battle in a list.
+GENERATED = {'handheld_monarch_linn_cooldown.lua': 5, 'handheld_monarch_linn_enm.lua': 9}
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
          'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',
          'Lower_Jeuno', 'Port_Jeuno', 'Upper_Jeuno', 'Aht_Urhgan_Whitegate', 'Wajaom_Woodlands',
@@ -85,7 +87,8 @@ def run(root, logs, env):
     for source, destination in FIXTURES.items():
         fixture = Path(__file__).parent / source
         shutil.copyfile(fixture, root / 'scripts/tests' / destination)
-        expected[Path(destination).name] = len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
+        name = Path(destination).name
+        expected[name] = GENERATED.get(name) or len(re.findall(r"^\s*it\(['\"]", fixture.read_text(), re.M))
     # Other specs move the simulated wall clock by days. The two processes that
     # compare saved dates run first, on the real clock and over the same database.
     schedules = {name: expected[name] for name in ('handheld_solo_nms.lua', 'handheld_solo_nms_schedule.lua')}
