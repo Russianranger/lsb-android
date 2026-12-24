@@ -20,6 +20,7 @@ static int WINAPI many(int a,int b,int c,int d,int e,int f,int g,int h,int i,int
 /* Exported so that GetProcAddress hands back a wrapped pointer to each. */
 __declspec(dllexport) int WINAPI game_many(int a,int b,int c,int d,int e,int f,int g,int h,int i,int j){return many(a,b,c,d,e,f,g,h,i,j);}
 #define EXPORT_ASM(name) ".section .drectve\n  .ascii \" -export:" name "\"\n.text\n.globl _" name "\n_" name ":\n"
+__declspec(dllexport) ULONGLONG WINAPI game_wide(void){return 0x1122334455667788ull;}
 /* Ends in a jump, not a call: the wrapped target returns for both. */
 DWORD (WINAPI *volatile tail_target)(void);
 __asm__(EXPORT_ASM("game_tail") "  jmp *_tail_target\n");
@@ -46,7 +47,8 @@ static DWORD WINAPI other_thread(void *stop){
 /* Returns zero, or the number of the check that failed. */
 __declspec(dllexport) int WINAPI game_checks(void){
     volatile double x=atof("2.5"),y=fmod(x,1.0);if(x!=2.5||y!=.5)return 1;       /* x87 results survive */
-    if(VerSetConditionMask(0,VER_MAJORVERSION,VER_GREATER_EQUAL)!=(ULONGLONG)VER_GREATER_EQUAL<<3)return 2; /* so does edx:eax */
+    ULONGLONG (WINAPI *wide)(void)=(ULONGLONG(WINAPI*)(void))(void*)GetProcAddress(module,"game_wide");
+    if(!wide||wide()!=0x1122334455667788ull)return 2;                                                     /* so does edx:eax */
     int numbers[64];for(int i=0;i<64;i++)numbers[i]=(i*37)%64;
     qsort(numbers,64,sizeof(int),compare);for(int i=0;i<64;i++)if(numbers[i]!=i)return 3;
     for(volatile int round=0;round<100;round++){if(!setjmp(escape))qsort(numbers,64,sizeof(int),leave);if(GetFileAttributesA("C:\\")==INVALID_FILE_ATTRIBUTES)return 4;}

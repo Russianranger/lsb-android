@@ -190,12 +190,11 @@ jobs:
         with:
           name: runtime-device-build
           path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: fex-runtime
-          path: out/fex-runtime
-          run-id: 35932750549
-          github-token: ${{ github.token }}
+      # The published release holds the pinned build. The CI artifact it came from has expired.
+      - name: Download the pinned FEX runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download runtime-fex-v3 --pattern runtime-fex-arm64.tar.gz --pattern fex-bundle.json --dir out/fex-runtime
       - name: Verify pinned FEX comparison artifact
         run: python3 scripts/verify-fex-artifact.py
       - uses: actions/cache@v4
@@ -285,12 +284,11 @@ jobs:
         with:
           name: runtime-device-build
           path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: fex-runtime
-          path: out/fex-runtime
-          run-id: 35932750549
-          github-token: ${{ github.token }}
+      # The published release holds the pinned build. The CI artifact it came from has expired.
+      - name: Download the pinned FEX runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download runtime-fex-v3 --pattern runtime-fex-arm64.tar.gz --pattern fex-bundle.json --dir out/fex-runtime
       - name: Verify pinned FEX artifact identity
         run: python3 scripts/verify-fex-artifact.py
       - uses: actions/setup-java@v4
