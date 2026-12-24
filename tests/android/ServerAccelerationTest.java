@@ -40,7 +40,9 @@ public class ServerAccelerationTest {
         for(int scenario=0;scenario<4;scenario++){
             final boolean enabled=scenario!=0,probePass=scenario!=1,launchPass=scenario==3;
             Context context=context();File home=new File(context.getFilesDir(),"server-runtime");FilesEx.delete(home);
-            context.getSharedPreferences("server",0).edit().putBoolean("proot_acceleration",enabled).commit();
+            android.content.SharedPreferences.Editor saved=context.getSharedPreferences("server",0).edit().putBoolean("proot_acceleration",enabled);
+            if(scenario==1)saved.putBoolean("game_first",false); // on unless switched off
+            saved.commit();
             int[] probes={0},gates={0},ordinary={0};Child[] gate={null};
             ServerRuntime runtime=new ServerRuntime(context,builder->{
                 assertEquals("keep player data",FilesEx.read(new File(home,"state/sentinel"),1024));
@@ -62,6 +64,7 @@ public class ServerAccelerationTest {
             try{
                 FilesEx.text(new File(runtime.root,"lsb-server-ready"),"ready");FilesEx.text(new File(runtime.state,"sentinel"),"keep player data");
                 runtime.perform("start",false,value->{});
+                assertEquals(scenario!=1,new JSONObject(FilesEx.read(new File(runtime.run,"request.json"),4096)).getBoolean("game_first"));
                 assertEquals(enabled?1:0,probes[0]);assertEquals(enabled&&probePass?1:0,gates[0]);assertEquals(launchPass?0:1,ordinary[0]);
                 if(gate[0]!=null)assertEquals(launchPass?"LSB_SERVER_FILTER_GO_V1\n":"",gate[0].input.toString());
                 JSONObject receipt=new JSONObject(FilesEx.read(new File(runtime.logs,"proot-acceleration.json"),65536));

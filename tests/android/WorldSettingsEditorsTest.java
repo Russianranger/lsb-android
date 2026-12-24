@@ -162,6 +162,7 @@ public class WorldSettingsEditorsTest {
         try {
             LinearLayout form = open(WorldSettingsEditors.server(activity));
             assertFalse(form.findViewWithTag("proot_acceleration").isEnabled());
+            assertFalse(form.findViewWithTag("game_first").isEnabled());
             Spinner keep = form.findViewWithTag("checkpoint_keep");
             assertTrue(keep.isEnabled());
             assertEquals(4, keep.getCount());
@@ -171,5 +172,9 @@ public class WorldSettingsEditorsTest {
         } finally {
             active.setBoolean(server, false);
         }
+        Switch first = open(WorldSettingsEditors.server(activity)).findViewWithTag("game_first");
+        assertTrue(first.isEnabled() && first.isChecked());
+        first.setChecked(false);
+        assertFalse(activity.getSharedPreferences("server", 0).getBoolean("game_first", true));
     }
 }
