@@ -81,7 +81,7 @@ local function boot(zone)
            darkRider = { addHoofprints = noop }, treasure = { initZone = noop } }
     zones = { { mob = { ROSE_GARDEN = 2, VOLUPTUOUS_VILMA = 3, SNOW_MAIDEN = 2, FATHER_FROST = 3,
                         TAISAIJIN = 4, LESHY_OFFSET = 1, COLORFUL_LESHY = 9, ARGUS = 1, LEECH_KING = 2, CERBERUS = 1 } } }
-    for _, file in ipairs({ 'growth_nms', 'timed_nms' }) do dofile(modules .. '/' .. file .. '.lua') end
+    for _, file in ipairs({ 'rules', 'growth_nms', 'timed_nms' }) do dofile(modules .. '/' .. file .. '.lua') end
     for i, name in ipairs(names[zone]) do make(zone, name, i) end
     for _, e in ipairs(entities) do fire(e.path .. 'onMobInitialize', e) end
     for i, e in ipairs(entities) do

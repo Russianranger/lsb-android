@@ -28,6 +28,8 @@ public final class RuntimeActivity extends Activity {
     private boolean failureShown;
     private ControllerInput controller;
     private SquadmatesDialog squadDialog;
+    private CompanionWindow companionWindow;
+    private CompanionInput afterCompanion;
     private CompanionDisplay companion;
     private volatile int focusGeneration;
     private volatile boolean sendingCompanionInput;
@@ -84,7 +86,10 @@ public final class RuntimeActivity extends Activity {
         DisplaySession display = displaySession;
         if(display != null && ClientRuntime.get(this).gameWindowReady(display.id))
             actions.add(5, CompanionDisplay.enabled(this) ? "Turn off second screen" : "Turn on second screen");
-        if(RuntimeService.squadMenu(this)!=null)actions.add(1,"Squadmates");
+        if(RuntimeService.squadMenu(this)!=null){
+            actions.add(1,"Squadmates");
+            if(!companion.showing())actions.add(2,"Companion panels");
+        }
         new AlertDialog.Builder(this).setTitle("FFXI").setItems(actions.toArray(new String[0]),(d,which)->{
             switch(actions.get(which)) {
                 case "Back to launcher": finish(); break;
@@ -93,6 +98,7 @@ public final class RuntimeActivity extends Activity {
                     if (squad == null) { Toast.makeText(this,"The local squad server stopped. Reopen the game menu after signing in.",Toast.LENGTH_LONG).show(); break; }
                     squadDialog = new SquadmatesDialog(this, squad);
                     squadDialog.show(); break;
+                case "Companion panels": openCompanion(); break;
                 case "Keyboard": keyboard(); break;
                 case "Send Esc": tapKey(0xff1b); break;
                 case "Controller mapping": startActivity(new android.content.Intent(this,MainActivity.class).putExtra("tab","Settings").putExtra("settings_group","controller").putExtra("from_game",true)); break;
@@ -143,6 +149,7 @@ public final class RuntimeActivity extends Activity {
         companion.pause();
         companion.setRunning(false);
         if(squadDialog!=null){squadDialog.close();squadDialog=null;}
+        if(companionWindow!=null){afterCompanion=null;companionWindow.dismiss();}
         viewing=false;
         ui.removeCallbacks(refresh);
         ui.removeCallbacks(padTick);
@@ -245,12 +252,36 @@ public final class RuntimeActivity extends Activity {
         return sendCompanion(CompanionInput.command(command));
     }
 
+    /** One screen: the same panels over the game, until Back. */
+    private void openCompanion() {
+        if (companionWindow != null || !viewing) return;
+        companionWindow = new CompanionWindow(this);
+        companionWindow.setOnDismissListener(closed -> {
+            companionWindow = null;
+            CompanionInput next = afterCompanion;
+            afterCompanion = null;
+            // The game takes keys again as soon as its own window has the focus back.
+            if (next != null) ui.postDelayed(() -> deliver(next, companion.windowToken()), 300);
+        });
+        companionWindow.show();
+    }
+
     private boolean sendCompanion(CompanionInput action) {
+        if (action != null && companionWindow != null) {
+            // FFXI's own menus need the screen that the panels cover.
+            afterCompanion = action;
+            companionWindow.dismiss();
+            return true;
+        }
+        Object panel = companion.windowToken();
+        return panel != null && deliver(action, panel);
+    }
+
+    private boolean deliver(CompanionInput action, Object panel) {
         DisplaySession display = displaySession;
         ClientRuntime runtime = ClientRuntime.get(this);
-        Object panel = companion.windowToken();
         long now = SystemClock.uptimeMillis();
-        if (action == null || panel == null || !viewing || !hasWindowFocus() || !held.isEmpty()
+        if (action == null || !viewing || !hasWindowFocus() || !held.isEmpty()
             || display == null || connection != display.connection || !runtime.gameWindowReady(display.id)
             || input.isShutdown() || sendingCompanionInput || now < nextCompanionInput) return false;
         int focus = focusGeneration;

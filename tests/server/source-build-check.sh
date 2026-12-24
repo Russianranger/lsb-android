@@ -35,3 +35,11 @@ if [[ ${LSB_PROFILE_ONLY:-0} != 1 ]]; then
     python3 -m unittest discover -s /src/tests/server -p 'test_solo_*.py'
 fi
 python3 -u /src/tests/server/source_build_integration.py
+if [[ ${LSB_PROFILE_ONLY:-0} != 1 ]]; then
+    # The same source and both real builds: every way to install the payload, then
+    # a populated 0.8.8 world upgraded, played, restored and rolled back.
+    build=/tmp/lsb-real-source-build
+    source=$(echo "$build"/import/server-*)
+    python3 -u /src/tests/server/solo_payload_chain.py "$source" /src/out/baseline-0.8.8/server /src/out/baseline-0.8.6/server
+    python3 -u /src/tests/server/solo_upgrade_rehearsal.py /src/out/baseline-0.8.8/server "$build/released-0.8.8" "$build/candidate" "$source"
+fi

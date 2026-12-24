@@ -147,7 +147,10 @@ std::string claim(uint32 owner, uint8 slot)
             outcome = "mailbox";
             return;
         }
-        if (!handheld::awardMateXp(owner, slot, row->get<uint8>("job"), row->get<uint32>("xp"), true))
+        // The job was recorded at departure. Changing jobs while a mate is away changes neither it nor the ceiling.
+        const uint8 levelCap = handheld::earnedLevelCap(owner);
+        const uint8 level    = handheld::awardMateXp(owner, slot, row->get<uint8>("job"), row->get<uint32>("xp"), true, levelCap);
+        if (!level)
         {
             throw std::runtime_error("Could not grant squad venture experience");
         }
@@ -164,7 +167,7 @@ std::string claim(uint32 owner, uint8 slot)
         {
             throw std::runtime_error("Could not finish squad venture");
         }
-        outcome = "claimed";
+        outcome = level >= levelCap && levelCap < 75 ? "capped" : "claimed";
     });
     return committed ? outcome : "retry";
 }

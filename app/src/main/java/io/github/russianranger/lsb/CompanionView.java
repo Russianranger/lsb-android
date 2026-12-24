@@ -16,18 +16,19 @@ import java.util.concurrent.Executors;
 
 import static io.github.russianranger.lsb.CompanionStyle.*;
 
-/** One touch-only panel per presentation, sharing the current game launch's private mailbox. */
+/** One touch-only set of panels per presentation, sharing the current game launch's private mailbox. */
 final class CompanionView extends LinearLayout implements CompanionPanel.Host, CompanionPanel.Keys {
     private final RuntimeActivity game;
     private final FrameLayout body;
     private final SharedPreferences preferences;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final String[] tabs = {"Squadmates", "Map", "Inventory", "Actions"};
+    private final String[] tabs = {"Squadmates", "Map", "Inventory", "Guilds", "Actions"};
     private final Button[] selectors = new Button[tabs.length];
     private int selected;
     private CompanionPanel active;
     private SquadMenuClient menu;
     private boolean extended;
+    private JSONObject features = new JSONObject();
     private volatile int generation;
     private ExecutorService worker;
 
@@ -51,7 +52,7 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
             Button button = button(context, i == 0 && compact ? "Squad" : tabs[i], () -> switchTab(index));
             button.setContentDescription(tabs[i]);
             button.setPadding(dp(context, 2), edge, dp(context, 2), edge);
-            button.setTextSize(compact ? 13 : 16);
+            button.setTextSize(compact ? 12 : 15);
             button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             LayoutParams slot = new LayoutParams(0, -1, 1);
             if (i > 0) slot.leftMargin = edge;
@@ -62,6 +63,11 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         LayoutParams fill = new LayoutParams(-1, 0, 1);
         fill.topMargin = edge;
         addView(body, fill);
+    }
+
+    /** On the main screen the controller belongs to the panels while they are open. */
+    void takeFocus() {
+        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
     }
 
     @Override protected void onAttachedToWindow() {
@@ -92,6 +98,7 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         active = null;
         menu = null;
         extended = false;
+        features = new JSONObject();
         body.removeAllViews();
     }
 
@@ -104,7 +111,10 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         }
         switch (tabs[selected]) {
             case "Map": active = new CompanionMap(getContext(), this); break;
-            case "Inventory": active = new CompanionInventory(getContext(), this, this); break;
+            case "Inventory":
+                active = supports("storage") ? new CompanionStorage(getContext(), this, this) : new CompanionInventory(getContext(), this, this);
+                break;
+            case "Guilds": active = new CompanionGuilds(getContext(), this); break;
             case "Actions": active = new CompanionActions(getContext(), this, this); break;
             default: active = new CompanionSquad(getContext(), this);
         }
@@ -117,10 +127,13 @@ final class CompanionView extends LinearLayout implements CompanionPanel.Host, C
         if (menu == null && worker != null) {
             menu = RuntimeService.squadMenu(game);
             extended = menu != null && menu.supportsCompanion();
+            if (menu != null) features = menu.features();
         }
         return menu != null;
     }
     @Override public boolean extended() { return connected() && extended; }
+    @Override public boolean supports(String feature) { return connected() && features.optInt(feature) > 0; }
+    @Override public void reopen() { if (worker != null) { closePanel(); showPanel(); } }
     @Override public boolean command(String command) { return game.companionCommand(command); }
     @Override public boolean shortcut(char letter) { return game.companionShortcut(letter); }
     @Override public boolean key(int keysym) { return game.companionKeys(keysym); }

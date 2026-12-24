@@ -149,4 +149,44 @@ public class CompanionMapTest {
             assertThrows(IOException.class, () -> CompanionMapMesh.read(file));
         }
     }
+
+    /** Two halls of the same size, the second ten yalms above the first. */
+    private static byte[] building() {
+        int vertices = 148, polygons = vertices + 8 * 12;
+        ByteBuffer data = ByteBuffer.allocate(polygons + 2 * 32).order(ByteOrder.LITTLE_ENDIAN);
+        data.putInt(0x4d534554).putInt(1).putInt(1);
+        data.position(40);
+        data.putInt(1).putInt(data.capacity() - 48).putInt(0x444e4156).putInt(7);
+        data.putInt(48 + 24, 2).putInt(48 + 28, 8);
+        data.putFloat(48 + 84, 100).putFloat(48 + 92, 100);
+        data.position(vertices);
+        for (int floor = 0; floor < 2; floor++) for (int[] corner : new int[][]{{0, 0}, {95, 0}, {95, 95}, {0, 95}}) {
+            data.putFloat(5 * floor + corner[0] * (floor == 0 ? 1f : .9f)).putFloat(10 * floor).putFloat(corner[1]);
+        }
+        for (int floor = 0; floor < 2; floor++) {
+            int polygon = polygons + floor * 32;
+            for (int i = 0; i < 4; i++) data.putShort(polygon + 4 + i * 2, (short) (floor * 4 + i));
+            data.putShort(polygon + 28, (short) 1).put(polygon + 30, (byte) 4);
+        }
+        return data.array();
+    }
+
+    @Test public void separateFloorsAreDrawnOneAtATimeAndUnknownHeightsKeepTheWholeZone() throws Exception {
+        Context ctx = RuntimeEnvironment.getApplication();
+        File file = new File(ctx.getCacheDir(), "building.nav");
+        Files.write(file.toPath(), building());
+        CompanionMapMesh zone = CompanionMapMesh.read(file);
+        assertEquals(2, zone.floors.count());
+        // The server's Y axis points down, so a character at Y -10 stands on the upper floor.
+        assertEquals(0, zone.floors.at(50, 50, 10));
+        assertEquals(1, zone.floors.at(50, 50, 0));
+        assertEquals(-1, zone.floors.at(50, 50, 80));
+        // Only the lower hall reaches the western edge. It is bright there on its own floor and faded on the other.
+        int edge = Math.round(zone.image.getWidth() * .025f), middle = zone.image.getHeight() / 2;
+        Bitmap upper = zone.floor(0), lower = zone.floor(1);
+        assertNotEquals(lower.getPixel(edge, middle), upper.getPixel(edge, middle));
+        assertEquals(zone.image.getPixel(edge, middle), lower.getPixel(edge, middle));
+        Files.write(file.toPath(), mesh());
+        assertEquals("a single surface has no floor selector", 1, CompanionMapMesh.read(file).floors.count());
+    }
 }

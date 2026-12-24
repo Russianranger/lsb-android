@@ -1,4 +1,38 @@
+-- Forget a shop completely: the map's memory and everything it saved.
+local function forget(name, items)
+    xi.guildShops.state[name] = nil
+    for _, key in ipairs({ 'start', 'trade', 'full' }) do SetServerVariable('[HHGuild]' .. name .. ':' .. key, 0) end
+    for _, id in ipairs(items or {}) do
+        SetServerVariable('[HHGuild]' .. name .. ':' .. id, 0)
+        SetServerVariable('[HHGuild]' .. name .. ':' .. id .. ':open', 0)
+    end
+end
+
 describe('Handheld daily guild shop stock', function()
+    it('opens a new shop with its full regular shelf, once', function()
+        local player = xi.test.world:spawnPlayer({ zone = xi.zone.MHAURA })
+        local sheet = xi.item.BRONZE_SHEET -- The catalogue starts at 34 and targets 100
+        xi.test.world:setVanaDay(xi.day.WINDSDAY)
+        xi.test.world:setVanaTime(9, 0)
+        player:setGil(1000000)
+        forget('Kamilah', { sheet, xi.item.CHAINMAIL })
+        player.entities:gotoAndTrigger('Kamilah')
+        local function count() return player.actions:guildBuyList()[sheet].count end
+        assert(count() == 100, 'new shop did not open full: ' .. count())
+        xi.test.world:skipTime(1)
+        player.actions:guildBuy(sheet, 12)
+        for _ = 1, 2 do
+            xi.guildShops.state.Kamilah = nil
+            player.entities:gotoAndTrigger('Kamilah')
+            assert(count() == 88, 'restart refilled the opening stock')
+        end
+        xi.test.world:skipToNextVanaDay()
+        xi.test.world:setVanaTime(9, 0)
+        xi.guildShops.state.Kamilah = nil
+        player.entities:gotoAndTrigger('Kamilah')
+        assert(count() == 100, 'next day did not return to the regular target')
+    end)
+
     it('keeps same-day purchases, replenishes one finite delivery, and carries player sales across shutdowns', function()
         local player = xi.test.world:spawnPlayer({ zone = xi.zone.MHAURA })
         local sheet = xi.item.BRONZE_SHEET  -- Kamilah starts with 34 and targets 100
@@ -6,6 +40,10 @@ describe('Handheld daily guild shop stock', function()
         xi.test.world:setVanaDay(xi.day.WINDSDAY)
         xi.test.world:setVanaTime(9, 0)
         player:setGil(1000000)
+        -- A shop that release 0.8.8 opened earlier today keeps its smaller stock
+        -- and the prices quoted from it until the next game day.
+        forget('Kamilah', { sheet, armor })
+        SetServerVariable('[HHGuild]Kamilah:start', VanadielUniqueDay())
         player.entities:gotoAndTrigger('Kamilah')
 
         -- Purchase packets from the same character have a 250 ms cooldown.

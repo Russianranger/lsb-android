@@ -40,6 +40,9 @@ PROFILE_ONLY = os.environ.get('LSB_PROFILE_ONLY') == '1'
 SOURCE_BUILD = WORK / 'state/source-build'
 STAGING = WORK / 'staging' if PROFILE_ONLY else SOURCE_BUILD / 'incremental/server'
 APP_TOOLS = WORK / 'app-server-tools'
+# Both finished builds stay behind for solo_upgrade_rehearsal.py.
+RELEASED = WORK / 'released-0.8.8'
+CANDIDATE = WORK / 'candidate'
 
 
 def sha256(path):
@@ -188,57 +191,106 @@ def load_backend(directory):
     return backend
 
 
-def upgrade_app_tools():
+MODULE = 'src/map/CMakeFiles/xi_map.dir/__/__/modules/handheld_squad/cpp/'
+# Two real releases on the way to this one. Each step must compile only what its
+# own changes touch, so a device keeps everything else from the previous Step 2.
+FROM_086_TO_088 = {
+    'src/map/CMakeFiles/xi_map_core.dir/guild.cpp.o',
+    'src/map/CMakeFiles/xi_map_packets_c2s.dir/packets/c2s/0x0ac_guild_sell.cpp.o',
+}
+FROM_088_TO_090 = {
+    MODULE + 'handheld_menu.cpp.o', MODULE + 'handheld_storage.cpp.o',
+    MODULE + 'handheld_trust.cpp.o', MODULE + 'handheld_ventures.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/ai/controllers/trust_controller.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/ai/helpers/gambits_container.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/utils/battleutils.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/battlefield_handler.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/mob_spell_container.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/spell.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/zone_entities.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/lua_battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/luautils.cpp.o',
+}
+NEW_IN_090 = {MODULE + 'handheld_items.cpp.o', MODULE + 'handheld_plans.cpp.o', MODULE + 'handheld_tactics.cpp.o',
+              MODULE.replace('handheld_squad', 'handheld_pit') + 'handheld_pit.cpp.o'}
+
+
+def replace_app_tools(source):
     # The APK replaces its tools at a stable path. CMake keeps that path for
-    # the jemalloc hook, so pointing CMake at two separate checkouts would
+    # the jemalloc hook, so pointing CMake at separate checkouts would
     # accidentally test a clean configuration instead of a device upgrade.
-    shutil.copytree('/src/out/baseline-0.8.6/server', APP_TOOLS)
-    subprocess.run([sys.executable, '-u', __file__, '--seed-0.8.6'], check=True)
-    previous = json.loads((SOURCE_BUILD / 'server/android-build.json').read_text())
-    assert previous['state'] == 'passed' and previous['solo_world'] == 5
-    assert previous['incremental']['mode'] == 'first'
-    shutil.rmtree(APP_TOOLS)
-    shutil.copytree('/src/server', APP_TOOLS)
-    return previous
+    shutil.rmtree(APP_TOOLS, ignore_errors=True)
+    shutil.copytree(source, APP_TOOLS)
+
+
+def build_with_installed_tools():
+    subprocess.run([sys.executable, '-u', __file__, '--build-with-installed-tools'], check=True)
+    return json.loads((SOURCE_BUILD / 'server/android-build.json').read_text())
+
+
+def compare_outputs(before, after, programs, changed, added):
+    objects, links = after
+    known, linked = before
+    assert objects.keys() - known.keys() == added, sorted(objects.keys() ^ known.keys())
+    assert not known.keys() - objects.keys(), sorted(known.keys() - objects.keys())
+    rebuilt = {name for name in known if objects[name] != known[name]}
+    relinked = sorted(name for name in links if links[name] != linked[name])
+    assert rebuilt == changed, sorted(rebuilt ^ changed)
+    assert relinked == ['xi_map'], relinked
+    return dict(native_objects_reused=len(known) - len(rebuilt), native_objects_rebuilt=sorted(rebuilt),
+                native_objects_added=sorted(added), native_targets_relinked=relinked)
+
+
+def upgrade_app_tools():
+    """Build with the real 0.8.6 and then the real 0.8.8 tools, as a device did over time."""
+    replace_app_tools('/src/out/baseline-0.8.6/server')
+    first = build_with_installed_tools()
+    assert first['state'] == 'passed' and first['solo_world'] == 5 and first['incremental']['mode'] == 'first'
+    programs = sorted(first['binaries'])
+    oldest = native_outputs(programs)
+    replace_app_tools('/src/out/baseline-0.8.8/server')
+    previous = build_with_installed_tools()
+    assert previous['state'] == 'passed' and previous['solo_world'] == 6 and previous['incremental']['mode'] == 'incremental'
+    shutil.copytree(SOURCE_BUILD / 'server', RELEASED, symlinks=True)
+    step = compare_outputs(oldest, native_outputs(programs), programs, FROM_086_TO_088, set())
+    step.update(previous_solo_format=5, updated_solo_format=6, elapsed_seconds=previous['elapsed_seconds'])
+    print('0.8.6 → 0.8.8 Step 2: ' + json.dumps(step), flush=True)
+    replace_app_tools('/src/server')
+    return previous, step
 
 
 def incremental_solo_build(backend, programs, previous):
+    previous, older_step = previous
     request = solo_request()
+    import solo_world
     from update_preview import preview
 
     # Step 1 keeps its acquisition receipt next to the nested source snapshot.
     selection = SOURCE.parent
     (selection / 'source-identity.json').write_text(json.dumps(request['source_identity']))
-    baseline_objects, baseline_links = native_outputs(programs)
+    baseline = native_outputs(programs)
     before = preview(selection, backend.STATE, True)
-    assert before['built']['solo_world'] == 5 and before['next_step'] == 2, before
-    assert before['patches']['state'] == 'compatible' and before['patches']['checked'] == 9, before
+    assert before['built']['solo_world'] == 6 and before['next_step'] == 2, before
+    assert before['patches']['state'] == 'compatible' and before['patches']['checked'] == len(solo_world.PATCHES), before
     assert before['workspace']['state'] == 'reusable', before
-    assert native_outputs(programs) == (baseline_objects, baseline_links)
+    assert native_outputs(programs) == baseline
     backend.build_source(request)
     _, updated = backend.load_build()
     assert updated['selected_source'] == previous['selected_source']
     assert updated['incremental']['mode'] == 'incremental'
-    assert updated['solo_world'] == 6 and updated['content_sha256'] != previous['content_sha256']
+    assert updated['solo_world'] == solo_world.FORMAT == 7 and updated['content_sha256'] != previous['content_sha256']
     original = native_outputs(programs)
+    shutil.copytree(SOURCE_BUILD / 'server', CANDIDATE, symlinks=True)
     after = preview(selection, backend.STATE, True)
     assert after['next_step'] == 3 and after['built']['build_id'] == updated['build_id'], after
     assert after['workspace']['state'] == 'reusable' and after['selected']['expected_client'] == EXPECTED_CLIENT, after
     assert native_outputs(programs) == original
     (ARTIFACTS / 'logs/update-preview.json').write_text(json.dumps({'before_build': before, 'after_build': after}, indent=2))
-    objects, links = original
-    assert objects.keys() == baseline_objects.keys()
-    rebuilt = sorted(name for name in objects if objects[name] != baseline_objects[name])
-    relinked = sorted(name for name in links if links[name] != baseline_links[name])
-    upgrade = dict(previous_solo_format=5, updated_solo_format=6,
-                   native_objects_reused=len(objects) - len(rebuilt), native_objects_rebuilt=rebuilt,
-                   native_targets_relinked=relinked, elapsed_seconds=updated['elapsed_seconds'])
-    print('0.8.6 → 0.8.7 Step 2: ' + json.dumps(upgrade), flush=True)
-    assert rebuilt == [
-        'src/map/CMakeFiles/xi_map_core.dir/guild.cpp.o',
-        'src/map/CMakeFiles/xi_map_packets_c2s.dir/packets/c2s/0x0ac_guild_sell.cpp.o',
-    ], rebuilt
-    assert relinked == ['xi_map'], relinked
+    upgrade = compare_outputs(baseline, original, programs, FROM_088_TO_090, NEW_IN_090)
+    upgrade.update(previous_solo_format=6, updated_solo_format=7, elapsed_seconds=updated['elapsed_seconds'], older_release=older_step)
+    print('0.8.8 → 0.9.0 Step 2: ' + json.dumps(upgrade), flush=True)
+    relinked = upgrade['native_targets_relinked']
     assert updated['incremental']['rebuilt_programs'] == relinked
     for name in programs:
         if name not in relinked:
@@ -405,9 +457,9 @@ def main():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--seed-0.8.6']:
-        # A separate interpreter exits before we install and import the new
-        # code, exactly as when the launcher starts a later Step 2 operation.
+    if sys.argv[1:] == ['--build-with-installed-tools']:
+        # A separate interpreter exits before we install and import the next
+        # release, exactly as when the launcher starts a later Step 2 operation.
         backend = load_backend(APP_TOOLS)
         try:
             backend.build_source(solo_request())

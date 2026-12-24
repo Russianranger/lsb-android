@@ -307,6 +307,18 @@ final class ServerRuntime {
         for(int n=0;n<20&&!filterProcesses(owner).isEmpty();n++)Thread.sleep(100);
         if(!filterProcesses(owner).isEmpty())throw new IOException("Server acceleration check has not stopped; restart the app before retrying");
     }
+    // The supervisor gives the map 60 seconds and MariaDB 10 minutes to save.
+    // Ending PRoot any earlier would kill a database that is still writing.
+    static final int SAVE_LIMIT_SECONDS=12*60;
+    private void awaitClose(Process child)throws InterruptedException {
+        if(child==null)return;
+        for(int waited=0;!child.waitFor(1,TimeUnit.SECONDS);waited++){
+            String phase="";
+            try{JSONObject now=new JSONObject(FilesEx.read(new File(run,"status.json"),65536));phase=now.optString("phase");status=now.optString("message",status);}catch(Exception ignored){}
+            boolean saving=phase.equals("closing_database")||phase.equals("stopping");
+            if(waited>=(saving?SAVE_LIMIT_SECONDS:35))return;
+        }
+    }
     private void execute(List<String> guest,SafeZip.Progress progress,ServerAccountRequest account)throws Exception {
         ProotAcceleration acceleration=null;String filterOwner=UUID.randomUUID().toString();boolean gateReleased=false;
         try{
@@ -354,7 +366,7 @@ final class ServerRuntime {
             if(process.exitValue()!=0)throw new IOException(status+" (see Server operation log)");
         }catch(InterruptedException e){
             FilesEx.text(new File(run,"stop"),"stop\n");Thread.interrupted();
-            try{if(process!=null)process.waitFor(35,TimeUnit.SECONDS);}catch(InterruptedException again){Thread.currentThread().interrupt();}
+            try{awaitClose(process);}catch(InterruptedException again){Thread.currentThread().interrupt();}
             throw new InterruptedIOException("Server operation interrupted; check status before retrying");
         }finally{
             Process child=process;
@@ -442,6 +454,7 @@ final class ServerRuntime {
     }
     void exportLogs(ZipOutputStream zip)throws Exception {
         File filter=new File(logs,"proot-acceleration.json");if(filter.isFile())SafeZip.entry(zip,"server/proot-acceleration.json",FilesEx.read(filter,65536));
+        File timing=new File(logs,"startup-timing.json");if(timing.isFile())SafeZip.entry(zip,"server/startup-timing.json",redactCredentials(FilesEx.read(timing,1048576)));
         File entryTrace=new File(logs,"zone-entry.log");if(entryTrace.isFile())SafeZip.entry(zip,"server/zone-entry.log",redactCredentials(ServerLogTail.read(entryTrace,131072)));
         SafeZip.entry(zip,"server/deployment.json",deployment().toString(2));
         File s=new File(run,"status.json");if(s.isFile())SafeZip.entry(zip,"server/status.json",FilesEx.read(s,65536));
