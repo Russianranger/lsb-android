@@ -16,7 +16,13 @@ Android version 0.9.1, code 94. Server pin, client and solo format are unchanged
 
 # 0.9.0: one release for the handheld solo world
 
-Continue on `feature/one-release-0.9.0`, based on 0.8.8 (`d6f26a1`, the tip of the stacked PRs #9 to #12). The [status matrix](release-0.9.0-status.md) says what is done, what waits for the device, and what is blocked. [Release notes](RELEASE-NOTES-0.9.0.md), [test route](TESTING-0.9.0.md), [sources](provenance-0.9.0.md).
+**On `main` and published as [v0.9.0](https://github.com/Russianranger/lsb-android/releases/tag/v0.9.0).** Start new work from `main`. PRs #9 to #13 were stacked, and merging each into the branch below it left `main` at 0.8.5. The PR from `release/0.9.0` brought the rest, with the content unchanged.
+
+A push to `main` signs the package that passed the tests with the owner's key from the repository secret `LSB_ANDROID_KEYSTORE` and uploads it as `LSB-Android-<version>-original-signature`. The release holds that file. CI takes the pinned FEX runtime from the release `runtime-fex-v3`, because the build artifact it used before has expired.
+
+Drafts #3 to #6 (0.7.1 to 0.7.6) are in no release. 0.8.8 covers the storage overview and import cleanup of #3. The single combined graphics check of #4 and the trials of #5 and #6 were left out when 0.7.7 started again from Beta 0.7.
+
+The [status matrix](release-0.9.0-status.md) says what is done, what waits for the device, and what is blocked. [Release notes](RELEASE-NOTES-0.9.0.md), [test route](TESTING-0.9.0.md), [sources](provenance-0.9.0.md).
 
 Android version 0.9.0, code 93, solo format 7. The server pin and the expected client are unchanged. An APK for the owner's installation needs the original certificate `f1e6b27114c823eaf938d0b43316572303ae9e88743776112a705356c46a035e` from the private signing checkpoint. Check the certificate before calling `scripts/build-apk.py`, because a missing key path creates a new one.
 

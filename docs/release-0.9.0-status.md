@@ -5,12 +5,12 @@ Working record for the one-release roadmap. Update it with every milestone so th
 ## Handoff block
 
 ```text
-Branch / HEAD / uncommitted work: feature/one-release-0.9.0, based on d6f26a1 (0.8.8). See git log.
+Branch / HEAD / uncommitted work: merged to main and published as v0.9.0. Start new work from main.
 Last green test and evidence link: https://github.com/Russianranger/lsb-android/actions/runs/50452451949 (server), see Evidence
 A–H status with outstanding subfeatures: see the matrix
 Migrations applied to disposable data and rollback result: 0001 to 0003, with a failed and a killed attempt, rollback and return (tests/server/solo_upgrade_rehearsal.py)
-Next failing test or concrete action: none failing. Next: original signature, then the Thor route in TESTING-0.9.0.md
-Device-only checks and unresolved owner decisions: original signing key; Thor and Odin measurements
+Next failing test or concrete action: none failing. Next: the Thor route in TESTING-0.9.0.md
+Device-only checks and unresolved owner decisions: Thor and Odin measurements
 ```
 
 ## Matrix
@@ -57,7 +57,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. Built in full here, staged on the same world, deployed and played. All solo data is kept. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
 | H4 advanced scenarios | done | `solo_test_world.py` | | A ready-made world with six prepared characters. The map engine signs in as each and passes its entrance. Imported, started and rolled back through the launcher's own actions. | |
-| H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_ANDROID_KEYSTORE` (base64), or signing it on a PC |
+| H4 signed APK | done | `scripts/sign-apk.py`, `build.yml` | | A push to `main` signs the package that passed the tests with the owner's key from the repository secret `LSB_ANDROID_KEYSTORE`. Any other certificate stops the job. The [0.9.0 release](https://github.com/Russianranger/lsb-android/releases/tag/v0.9.0) carries that APK. | |
 
 ## Evidence
 

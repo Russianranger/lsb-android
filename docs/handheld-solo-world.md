@@ -42,7 +42,7 @@ These rules belong to the active world and are stored in it. Each one says when 
 ### Update from 0.8.8 to 0.9.0
 
 1. Stop play and the managed server. Choose **Tools → Backup and recovery → Export complete session backup** and save it outside the app.
-2. Install the **original-signed** 0.9.0 APK over the launcher. Never uninstall, because that deletes the app's data.
+2. Install the **original-signed** [0.9.0 APK](https://github.com/Russianranger/lsb-android/releases/tag/v0.9.0) over the launcher. Never uninstall, because that deletes the app's data.
 3. You can keep playing your current world on the new launcher for as long as you like. The new panels say that they need the server update.
 4. Open **Build → Preview update** with the same source and **Build with handheld solo features** on. It names the next step. Keep the incremental build workspace.
 5. Run **Step 2**. Only the changed parts are compiled.
@@ -51,6 +51,15 @@ These rules belong to the active world and are stored in it. Each one says when 
 8. Start offline, sign in with the same character, and look at your squad and guilds.
 
 If you play between Step 3 and Step 5, the launcher asks you to stage the copy again, so nothing you did in between is lost.
+
+### Update from 0.8.3 or 0.8.4 to 0.9.0
+
+0.8.5 to 0.8.8 were not published as releases, so 0.9.0 follows 0.8.4. Take the same steps with two differences:
+
+- Before Step 2, reuse the supported source at `6d5a513` or choose **Build → Step 1 → Fetch supported solo source**, and turn on **Build with handheld solo features** under **Change build defaults**.
+- The first Step 2 compiles the whole server. Later updates compile only what changed.
+
+Until then the new launcher runs your 0.8.3 or 0.8.4 world with the basic squadmate controls.
 
 ### Go back to 0.8.8
 
@@ -126,13 +135,13 @@ Install the signed 0.8.5 APK over your existing app. With a 0.8.3 or 0.8.4 solo 
 
 ## Update an existing world
 
-### From a working 0.8.3 solo world
+### From a working 0.8.3 or 0.8.4 solo world
 
-Finish your session and stop the client and managed server. Install the signed **LSB-Android-0.8.4.apk** over your existing app, then open **Play → Quick login** as usual. The launcher uses your existing deployment, characters and squadmates. You can skip all five Build steps. [Download the signed APK](https://github.com/Russianranger/lsb-android/releases/download/v0.8.4/LSB-Android-0.8.4.apk)
+Finish your session and stop the client and managed server. Install the signed **LSB-Android-0.9.0.apk** over your existing app, then open **Play → Quick login** as usual. The launcher uses your existing deployment, characters and squadmates. The five Build steps can wait until you want [the new features](#update-from-083-or-084-to-090). [Download the signed APK](https://github.com/Russianranger/lsb-android/releases/download/v0.9.0/LSB-Android-0.9.0.apk)
 
 ### Add the Squadmates menu to an older deployment
 
-1. Finish your session, stop the client and managed server, and install the signed 0.8.4 APK over the standard LSB Android app.
+1. Finish your session, stop the client and managed server, and install the signed 0.9.0 APK over the standard LSB Android app.
 2. Open **Build**. In step 1, reuse LandSandBoat commit `6d5a5137024e21602e37032f6e55a682971329be` if it is already selected. Otherwise choose **Fetch supported solo source**. Fetching source and missing build dependencies requires connectivity during preparation.
 3. In step 2, tap **Change build defaults** and enable **Build with handheld solo features**. Return to step 2 and tap **Build fetched source with jemalloc**. This one-time rebuild adds the Squadmates menu connection to an older map server, including the 0.8.2 solo server. Wait for **Handheld solo features included**.
 4. In step 3, choose **Keep current player data · copy and update**, then **Prepare database and stage this build**. Review the character count, database and expected client in step 4, then tap **Check staged build and database**.
