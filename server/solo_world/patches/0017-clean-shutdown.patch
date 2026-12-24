@@ -1,0 +1,36 @@
+diff --git a/src/map/lua/luautils.cpp b/src/map/lua/luautils.cpp
+index 2be91ac4db14f2c7ec63fc862a60b49cd7933f0a..6da966ff3cc345f89aa7f2d7638296b35a90712d 100644
+--- a/src/map/lua/luautils.cpp
++++ b/src/map/lua/luautils.cpp
+@@ -571,6 +571,7 @@ void init(IPP mapIPP, bool isRunningInCI)
+ void cleanup()
+ {
+     luaCache.clear();
++    customMenuContext.clear(); // An unanswered menu must not outlive the Lua state.
+ 
+     moduleutils::CleanupLuaModules();
+ }
+diff --git a/src/map/zone_entities.cpp b/src/map/zone_entities.cpp
+index ee0d9294fa897540a09f33e886ed961bed06c441..27c5c6736c8ad245faf3599748889203e3b41e07 100644
+--- a/src/map/zone_entities.cpp
++++ b/src/map/zone_entities.cpp
+@@ -114,6 +114,19 @@ CZoneEntities::CZoneEntities(Scheduler& scheduler, MapConfig config, CZone* zone
+ 
+ CZoneEntities::~CZoneEntities()
+ {
++    // Monsters that fight each other refer to each other. Release that before the
++    // first one is deleted, or the second one writes into freed memory.
++    for (const auto* list : { &m_mobList, &m_petList })
++    {
++        for (const auto& [_, PEntity] : *list)
++        {
++            if (auto* PMob = dynamic_cast<CMobEntity*>(PEntity); PMob && PMob->PEnmityContainer)
++            {
++                PMob->PEnmityContainer->Clear();
++            }
++        }
++    }
++
+     for (auto ally : m_allyList)
+     {
+         destroy(ally.second);

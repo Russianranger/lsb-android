@@ -15,6 +15,7 @@ import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
@@ -177,6 +178,21 @@ final class CompanionDisplay implements DisplayManager.DisplayListener, AutoClos
         schedule();
     }
 
+    /** Keeps controls clear of system bars and rounded or cut-out corners. */
+    static WindowInsets insideTheFrame(View v, WindowInsets insets) {
+        int left = insets.getSystemWindowInsetLeft(), top = insets.getSystemWindowInsetTop();
+        int right = insets.getSystemWindowInsetRight(), bottom = insets.getSystemWindowInsetBottom();
+        if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            left = Math.max(left, cutout.getSafeInsetLeft());
+            top = Math.max(top, cutout.getSafeInsetTop());
+            right = Math.max(right, cutout.getSafeInsetRight());
+            bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+        }
+        v.setPadding(left, top, right, bottom);
+        return insets;
+    }
+
     private static final class Panel extends Presentation {
         final FrameLayout content;
         private final DisplayMetrics metrics = new DisplayMetrics();
@@ -200,19 +216,7 @@ final class CompanionDisplay implements DisplayManager.DisplayListener, AutoClos
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             content = new FrameLayout(getContext());
             content.setBackgroundColor(0xff071023);
-            content.setOnApplyWindowInsetsListener((v, insets) -> {
-                int left = insets.getSystemWindowInsetLeft(), top = insets.getSystemWindowInsetTop();
-                int right = insets.getSystemWindowInsetRight(), bottom = insets.getSystemWindowInsetBottom();
-                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
-                    DisplayCutout cutout = insets.getDisplayCutout();
-                    left = Math.max(left, cutout.getSafeInsetLeft());
-                    top = Math.max(top, cutout.getSafeInsetTop());
-                    right = Math.max(right, cutout.getSafeInsetRight());
-                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
-                }
-                v.setPadding(left, top, right, bottom);
-                return insets;
-            });
+            content.setOnApplyWindowInsetsListener(CompanionDisplay::insideTheFrame);
             setContentView(content);
             window.setLayout(-1, -1);
         }

@@ -8,15 +8,19 @@ import android.hardware.display.DisplayManager;
 import android.os.Looper;
 import android.view.Display;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ListView;
 import android.widget.Switch;
+import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -201,6 +205,89 @@ public class CompanionDisplayTest {
             } finally {
                 ShadowDisplayManager.removeDisplay(id);
             }
+        } finally {
+            controller.pause().stop().destroy();
+            rt.starting = false;
+        }
+    }
+
+    private static View labelled(View root, String label) {
+        if (root instanceof TextView && label.contentEquals(((TextView)root).getText())) return root;
+        if (root instanceof ViewGroup) for (int i = 0; i < ((ViewGroup)root).getChildCount(); i++) {
+            View found = labelled(((ViewGroup)root).getChildAt(i), label);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static CompanionWindow openOnMainScreen(RuntimeActivity game) throws Exception {
+        Method open = RuntimeActivity.class.getDeclaredMethod("openCompanion");
+        open.setAccessible(true);
+        open.invoke(game);
+        idle();
+        CompanionWindow window = (CompanionWindow)field(RuntimeActivity.class,"companionWindow").get(game);
+        assertNotNull(window);
+        assertTrue(window.isShowing());
+        return window;
+    }
+
+    @Test public void oneScreenShowsTheSamePanelsWithControllerFocusAndGivesTheGameItsKeysBack() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        // This tab needs no server reply.
+        context.getSharedPreferences("companion",0).edit().putString("last_tab","Actions").commit();
+        ClientRuntime rt = ClientRuntime.get(context);
+        rt.starting = true;
+        field(ClientRuntime.class,"sessionId").set(rt, "current");
+        rt.observeGameWindow(new JSONObject().put("session_id","current").put("phase","game_window_observed").put("action","launch"));
+        ActivityController<RuntimeActivity> controller = Robolectric.buildActivity(RuntimeActivity.class).setup().visible();
+        try {
+            RuntimeActivity game = controller.get();
+            controller.windowFocusChanged(true);
+            ByteArrayOutputStream sent = new ByteArrayOutputStream();
+            RfbConnection connection = new RfbConnection(new ByteArrayInputStream(new byte[0]),sent,null,true,true);
+            Constructor<?> constructor = Class.forName(RuntimeActivity.class.getName() + "$DisplaySession")
+                .getDeclaredConstructor(RfbConnection.class,String.class,boolean.class,int.class);
+            constructor.setAccessible(true);
+            field(RuntimeActivity.class,"connection").set(game,connection);
+            field(RuntimeActivity.class,"displaySession").set(game,constructor.newInstance(connection,"current",true,30));
+            assertFalse(menu(game,"Companion panels",false)); // No solo world is running.
+
+            CompanionWindow window = openOnMainScreen(game);
+            View content = window.getWindow().getDecorView();
+            for (String tab : new String[]{"Squadmates","Map","Inventory","Guilds","Actions"}) assertNotNull(tab, labelled(content,tab));
+            ArrayList<View> reachable = new ArrayList<>(); // With a controller, outside touch mode
+            content.addFocusables(reachable,View.FOCUS_DOWN,View.FOCUSABLES_ALL);
+            assertTrue(reachable.contains(labelled(content,"Guilds")));
+            assertTrue(reachable.contains(labelled(content,"Back to the game")));
+            labelled(content,"Back to the game").performClick();
+            idle();
+            assertFalse(window.isShowing());
+            assertNull(field(RuntimeActivity.class,"companionWindow").get(game));
+            assertEquals(0,sent.size());
+
+            // A shortcut first returns the screen, then presses its keys exactly once.
+            window = openOnMainScreen(game);
+            labelled(window.getWindow().getDecorView(),"Magic").performClick();
+            assertFalse(window.isShowing());
+            assertEquals(0,sent.size());
+            controller.windowFocusChanged(true);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
+            ((ExecutorService)field(RuntimeActivity.class,"input").get(game)).submit(()->{}).get(5,TimeUnit.SECONDS);
+            ByteBuffer events = ByteBuffer.wrap(sent.toByteArray());
+            expect(events,0xffe3,true);
+            expect(events,'m',true);
+            expect(events,'m',false);
+            expect(events,0xffe3,false);
+            assertFalse(events.hasRemaining());
+
+            // Leaving the game closes the panels and forgets a pending shortcut.
+            sent.reset();
+            window = openOnMainScreen(game);
+            controller.pause();
+            assertFalse(window.isShowing());
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
+            controller.resume();
+            assertNull(field(RuntimeActivity.class,"companionWindow").get(game));
         } finally {
             controller.pause().stop().destroy();
             rt.starting = false;

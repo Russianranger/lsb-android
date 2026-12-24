@@ -49,9 +49,15 @@ Client macros, configuration and user files are preserved as ordinary files.
 
 Both runtimes must be stopped. Export refuses owned orphan processes, reserves
 server operations, performs a logical database backup and waits for database
-shutdown before reading raw database files. Only private process run/tmp trees
-and the internal restore-settings marker are excluded. These contain sockets,
-PIDs and other temporary process state that must be recreated on launch.
+shutdown before reading raw database files. The archive skips private run/tmp
+directories, the internal restore marker, compiler caches and unfinished build
+inputs. It preserves the published Step 2 build, including its binaries and
+receipt. After a restore, that build can be staged immediately. Running Step 2
+again creates a fresh incremental workspace.
+
+To reclaim compiler workspace storage between updates, stop the client and
+server, open **Manage backups and storage**, and remove **Incremental server
+build files**. The next Step 2 build recreates them.
 
 The streaming ZIP64 container stores bounded binary records with SHA-256 for
 each regular file and a required SHA-256 completion record for the header and

@@ -79,6 +79,7 @@ public class RuntimeActivityTest {
             ClientRuntime.write(new File(server.run,"status.json"),"{\"phase\":\"running\"}");
             menu.invoke(viewer); game = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
             assertEquals("Squadmates",game.getListView().getItemAtPosition(1));
+            assertEquals("Companion panels",game.getListView().getItemAtPosition(2));
             game.getListView().performItemClick(null,1,1); shadowOf(Looper.getMainLooper()).idle();
             android.app.AlertDialog panel = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
             assertEquals("Create squadmate",panel.getButton(android.content.DialogInterface.BUTTON_POSITIVE).getText()); panel.dismiss();

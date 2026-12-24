@@ -2,8 +2,11 @@
 // atomically without overwriting another gain or splitting a level-up over two saves.
 #include "common/database.h"
 #include "common/lua.h"
+#include "common/settings.h"
+#include "map/entities/char_entity.h"
 #include "map/utils/charutils.h"
 #include "map/utils/moduleutils.h"
+#include "map/utils/zoneutils.h"
 #include "handheld_mate_rules.h"
 #include "handheld_squad_db.h"
 
@@ -184,18 +187,38 @@ bool handheld::withHomeMate(uint32 owner, uint8 slot, FnRef<void(uint8) const> w
     return available && committed;
 }
 
-uint8 handheld::awardMateXp(uint32 owner, uint8 slot, uint8 job, uint32 gain, bool ventureClaim)
+uint8 handheld::earnedLevelCap(uint32 owner)
+{
+    uint8 cap = 0;
+    if (const auto* player = zoneutils::GetChar(owner))
+    {
+        cap = player->jobs.genkai;
+    }
+    else if (const auto row = db::preparedStmt("SELECT genkai FROM char_jobs WHERE charid=?", owner); row && row->next())
+    {
+        cap = row->get<uint8>("genkai");
+    }
+    if (cap == 0) // No limit break recorded. Every character starts at the world's initial cap.
+    {
+        cap = settings::get<uint8>("main.INITIAL_LEVEL_CAP");
+    }
+    return std::clamp<uint8>(cap, 1, MaxLevel);
+}
+
+uint8 handheld::awardMateXp(uint32 owner, uint8 slot, uint8 job, uint32 gain, bool ventureClaim, uint8 levelCap)
 {
     if (gain == 0 || slot < 1 || slot > 6 || job < 1 || job > handheld::lastEraJob)
     {
         return 0;
     }
-    static const uint32 cap = xpToReach(MaxLevel);
+    // Below 75 a mate can fill the bar of its last unlocked level, as a player does at a limit break.
+    levelCap         = std::clamp<uint8>(levelCap, 1, MaxLevel);
+    const uint32 cap = levelCap == MaxLevel ? xpToReach(MaxLevel) : xpToReach(levelCap + 1) - 1;
     const auto updated = db::preparedStmt(
         "INSERT INTO handheld_squad_jobs (charid, slot, job, total_xp) "
         "SELECT m.charid,m.slot,?,? FROM handheld_squad_mates m WHERE m.charid=? AND m.slot=? "
         "AND (? OR NOT EXISTS (SELECT 1 FROM handheld_squad_ventures v WHERE v.charid=m.charid AND v.slot=m.slot)) "
-        "ON DUPLICATE KEY UPDATE total_xp=LEAST(total_xp+VALUES(total_xp), ?)",
+        "ON DUPLICATE KEY UPDATE total_xp=GREATEST(total_xp, LEAST(total_xp+VALUES(total_xp), ?))",
         job, std::min(gain, cap), owner, slot, ventureClaim, cap);
     if (!updated)
     {

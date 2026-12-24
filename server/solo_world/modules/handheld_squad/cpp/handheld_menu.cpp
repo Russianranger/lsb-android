@@ -1,5 +1,8 @@
-// Local Android squad-menu requests run on the map thread with a live player.
+// Local Android companion requests run on the map thread with a live player.
+#include "handheld_items.h"
+
 #include "common/database.h"
+#include "common/logging.h"
 #include "common/lua.h"
 #include "common/timer.h"
 #include "map/entities/char_entity.h"
@@ -13,6 +16,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -29,6 +33,52 @@ namespace
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
 constexpr size_t MaxRequestBytes = 4096;
+// Android stops reading a reply at 96 KiB. Leave room for the envelope.
+constexpr size_t MaxReplyBytes = 92 * 1024;
+
+enum class Kind
+{
+    Snapshot, // Answered here without arguments. Never changes anything
+    Read,     // Never changes anything, so it keeps the menu context and needs no receipt
+    Change,   // Handled once per request, even when the reply is lost
+};
+
+struct Action
+{
+    const char* name;
+    Kind        kind;
+};
+
+// Every request the companion can make. Anything else is refused by name.
+constexpr std::array Actions{
+    Action{ "map", Kind::Snapshot }, Action{ "inventory", Kind::Snapshot },
+    Action{ "storage", Kind::Read }, Action{ "storage_move", Kind::Change },
+    Action{ "list", Kind::Change }, Action{ "new", Kind::Change }, Action{ "call", Kind::Change }, Action{ "dismiss", Kind::Change },
+    Action{ "dismiss_all", Kind::Change }, Action{ "job", Kind::Change }, Action{ "sub", Kind::Change }, Action{ "role", Kind::Change },
+    Action{ "equip", Kind::Change }, Action{ "unequip", Kind::Change }, Action{ "release", Kind::Change },
+    Action{ "venture_start", Kind::Change }, Action{ "venture_claim", Kind::Change },
+    Action{ "preset_check", Kind::Read }, Action{ "preset_save", Kind::Change }, Action{ "preset_call", Kind::Change },
+    Action{ "preset_rename", Kind::Change }, Action{ "preset_delete", Kind::Change }, Action{ "preset_order", Kind::Change },
+    Action{ "tactics", Kind::Read }, Action{ "behave", Kind::Change }, Action{ "rule_edit", Kind::Change },
+    Action{ "order", Kind::Change }, Action{ "raise", Kind::Change },
+    Action{ "outfit", Kind::Read }, Action{ "outfit_edit", Kind::Change },
+    Action{ "guilds", Kind::Read },
+};
+
+const Action* findAction(const std::string& name)
+{
+    const auto found = std::ranges::find_if(Actions, [&](const Action& action) { return name == action.name; });
+    return found == Actions.end() ? nullptr : &*found;
+}
+
+// Advertised one by one, so an app can keep the controls that an older world
+// offers and explain the ones it does not.
+const Json& features()
+{
+    static const Json value{ { "presets", 1 }, { "tactics", 1 }, { "orders", 1 }, { "outfits", 1 }, { "guilds", 1 },
+                             { "storage", 1 }, { "moves", 1 }, { "world_rules", 1 } };
+    return value;
+}
 
 std::string textField(const Json& src, const char* key)
 {
@@ -110,22 +160,49 @@ bool publish(int directory, const char* name, const Json& value)
     return false;
 }
 
-// Decode only the menu's primitive argument types. Nested objects, non-integral
-// numbers and out-of-range slot/level inputs are not meaningful for these actions.
-bool makeArgs(const Json& input, sol::table& args)
+// Every argument has one type and one range. Unknown names, nested objects,
+// fractions and oversized text are refused before anything reaches Lua.
+struct IntegerArgument
 {
-    if (!input.is_object() || input.size() > 6) return false;
-    for (auto& [key, value] : input.items())
+    const char* name;
+    int64_t     lowest;
+    int64_t     highest;
+};
+constexpr std::array IntegerArguments{
+    IntegerArgument{ "slot", 0, 99 }, IntegerArgument{ "level", 0, 99 }, IntegerArgument{ "preset", 1, 5 }, IntegerArgument{ "index", 0, 16 },
+    IntegerArgument{ "value", 0, 1000 }, IntegerArgument{ "id", 0, 65535 }, IntegerArgument{ "equip", 0, 15 }, IntegerArgument{ "item", 0, 65535 },
+    IntegerArgument{ "from", 0, 17 }, IntegerArgument{ "to", 0, 17 }, IntegerArgument{ "quantity", 1, 999999 },
+    IntegerArgument{ "arg1", 0, 10000 }, IntegerArgument{ "arg2", 0, 10000 }, IntegerArgument{ "choice", 0, 65535 }, IntegerArgument{ "cooldown", 0, 600 },
+};
+constexpr std::array TextArguments{ "revision", "name", "job", "role", "task", "page", "setting", "set", "kind", "edit", "stamp", "order",
+                                    "target", "cond1", "cond2", "action", "gear" };
+constexpr std::array SwitchArguments{ "confirm", "partial", "enabled" };
+
+bool makeArgs(const Json& input, sol::table& args, bool nested = false)
+{
+    if (!input.is_object() || input.size() > 12) return false;
+    for (const auto& [key, value] : input.items())
     {
-        if (key == "slot" || key == "level")
+        if (const auto number = std::ranges::find_if(IntegerArguments, [&](const auto& entry) { return key == entry.name; }); number != IntegerArguments.end())
         {
-            if (!value.is_number_integer() || value < 0 || value > 99) return false;
-            args[key] = value.get<int>();
+            if (!value.is_number_integer() || value < number->lowest || value > number->highest) return false;
+            args[key] = value.get<int64_t>();
         }
-        else if (key == "revision" || key == "name" || key == "job" || key == "role" || key == "task")
+        else if (std::ranges::find_if(TextArguments, [&](const char* name) { return key == name; }) != TextArguments.end())
         {
-            if (!value.is_string()) return false;
+            if (!value.is_string() || value.get_ref<const std::string&>().size() > 64) return false;
             args[key] = value.get<std::string>();
+        }
+        else if (std::ranges::find_if(SwitchArguments, [&](const char* name) { return key == name; }) != SwitchArguments.end())
+        {
+            if (!value.is_boolean()) return false;
+            args[key] = value.get<bool>();
+        }
+        else if (key == "rule" && !nested)
+        {
+            auto rule = ::lua.create_table();
+            if (!makeArgs(value, rule, true)) return false;
+            args[key] = rule;
         }
         else return false;
     }
@@ -134,18 +211,31 @@ bool makeArgs(const Json& input, sol::table& args)
 
 // Lua has a single table type. Mark our list fields explicitly so an empty
 // roster or task list reaches Android as [] as well.
+bool isList(const std::string& key)
+{
+    static constexpr std::array lists{ "slots", "jobs", "tasks", "presets", "members", "missing", "leaving", "settings", "choices", "rules", "starters", "targets",
+                                       "conditions", "deeds", "statuses", "elements", "percents", "tps", "skills", "spells", "abilities", "sets", "pieces",
+                                       "candidates", "reasons", "guilds", "ventures", "offers" };
+    return std::ranges::find_if(lists, [&](const char* name) { return key == name; }) != lists.end();
+}
+
 Json toJson(const sol::object& object, const std::string& key = "", int depth = 0)
 {
-    if (depth > 5) throw std::runtime_error("Unexpected squad menu response");
+    if (depth > 7) throw std::runtime_error("Unexpected squad menu response");
     switch (object.get_type())
     {
         case sol::type::string: return object.as<std::string>();
         case sol::type::boolean: return object.as<bool>();
-        case sol::type::number: return object.as<int64_t>();
+        case sol::type::number:
+        {
+            const double number = object.as<double>();
+            if (!std::isfinite(number)) throw std::runtime_error("Unexpected squad menu response");
+            return number == std::floor(number) && std::abs(number) < 9.0e15 ? Json(static_cast<int64_t>(number)) : Json(number);
+        }
         case sol::type::table:
         {
             auto t = object.as<sol::table>();
-            if (key == "slots" || key == "jobs" || key == "tasks")
+            if (isList(key))
             {
                 auto array = Json::array();
                 for (size_t i = 1; i <= t.size(); ++i) array.push_back(toJson(t.get<sol::object>(i), "", depth + 1));
@@ -238,7 +328,7 @@ public:
             close(watcher_);
             watcher_ = -1;
         }
-        publish(directory_, "capability.json", { { "protocol", 1 }, { "companion", 1 }, { "pid", getpid() } });
+        publish(directory_, "capability.json", { { "protocol", 1 }, { "companion", 1 }, { "pid", getpid() }, { "features", features() } });
     }
 
     void OnZoneTick(CZone*) override { pump(); }
@@ -275,18 +365,42 @@ private:
         if (player->id == owner_) context_.clear();
     }
 
-    bool pending() const
+    bool pending()
     {
+        bool found = false;
         if (watcher_ < 0) return true; // A PRoot/kernel without watches probes at most once per second.
         alignas(inotify_event) std::array<char, 4096> events;
         ssize_t count = read(watcher_, events.data(), events.size());
         for (ssize_t i = 0; i + static_cast<ssize_t>(sizeof(inotify_event)) <= count;)
         {
             auto* ev = reinterpret_cast<const inotify_event*>(events.data() + i);
-            if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && std::strcmp(ev->name, "request.json") == 0)) return true;
+            if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && std::strcmp(ev->name, "request.json") == 0)) found = true;
+            if ((ev->mask & IN_Q_OVERFLOW) || (ev->len && std::strcmp(ev->name, "rules.json") == 0)) rulesChanged_ = true;
             i += static_cast<ssize_t>(sizeof(inotify_event) + ev->len);
         }
-        return false;
+        return found;
+    }
+
+    // The manager saved new world rules. Rules that apply at once are read again
+    // here. The others wait for the moment named beside them in the app.
+    void refreshRules()
+    {
+        if (watcher_ < 0)
+        {
+            // Without watches, a changed file is found by its time.
+            struct stat st{};
+            if (fstatat(directory_, "rules.json", &st, AT_SYMLINK_NOFOLLOW) != 0 || st.st_mtime == rulesTime_) return;
+            rulesTime_ = st.st_mtime;
+        }
+        else if (!rulesChanged_) return;
+        rulesChanged_ = false;
+        const sol::protected_function reload = ::lua["xi"]["handheldSolo"]["reloadRules"];
+        if (!reload.valid()) return;
+        if (const auto result = reload(); !result.valid())
+        {
+            const sol::error error = result;
+            ShowWarningFmt("World rules were not reloaded: {}", error.what());
+        }
     }
 
     void pump()
@@ -295,7 +409,9 @@ private:
         auto now = timer::now();
         if (now < nextPoll_) return;
         nextPoll_ = now + (watcher_ >= 0 ? 250ms : 1000ms);
-        if (!pending() || renameat(directory_, "request.json", directory_, "handling.json") != 0) return;
+        const bool asked = pending();
+        refreshRules();
+        if (!asked || renameat(directory_, "request.json", directory_, "handling.json") != 0) return;
         auto q = readObject(directory_, "handling.json");
         unlinkat(directory_, "handling.json", 0);
         if (!q.is_object()) return;
@@ -318,6 +434,13 @@ private:
         if (started)
         {
             receipts_.push_back({q, reply, q["expires"].get<int64_t>()});
+        }
+        if (reply.dump().size() > MaxReplyBytes)
+        {
+            // Never cut a document in half. The action itself already happened.
+            for (const char* field : { "data", "storage", "changed" }) reply.erase(field);
+            if (!started) reply["ok"] = false;
+            reply["message"] = "This list is too long to show here. Use the in-game menu.";
         }
         publish(directory_, "response.json", reply);
     }
@@ -358,17 +481,15 @@ private:
                 reply["message"] = "This squad request is stale. Refresh the roster.";
             return;
         }
-        const bool snapshot = action == "map" || action == "inventory";
-        static constexpr std::array squadActions{
-            "list", "new", "call", "dismiss", "dismiss_all", "job", "sub", "role",
-            "equip", "unequip", "release", "venture_start", "venture_claim"
-        };
-        if (!snapshot && std::find(squadActions.begin(), squadActions.end(), action) == squadActions.end())
+        const auto* known = findAction(action);
+        if (!known)
         {
             reply["message"] = "This version cannot perform that squad action.";
             return;
         }
-        if (!((action == "list" || snapshot) && context.empty()) && (context_.empty() || context != context_))
+        const bool snapshot = known->kind == Kind::Snapshot;
+        const bool reads    = snapshot || known->kind == Kind::Read;
+        if (!((action == "list" || reads) && context.empty()) && (context_.empty() || context != context_))
         {
             reply["message"] = "Your character, zone or menu changed. Refresh Squad.";
             return;
@@ -402,23 +523,60 @@ private:
         }
         // The game menu and the companion may both be open for this owner.
         // Character changes and zone transitions invalidate their shared token.
-        if (action == "list" && context_.empty()) context_ = newToken();
+        if ((action == "list" || reads) && context_.empty()) context_ = newToken();
         reply["context"] = context_;
-        // At most 4 requests/sec and a 12-second maximum lease: 64 receipts cover
-        // the entire replay window without evicting an unexpired mutation.
-        if (receipts_.size() >= 64)
+        if (action == "storage")
         {
-            reply["message"] = "Squad is busy. Refresh in a moment.";
+            Json storage{ { "character", player->getName() }, { "gil", inventorySnapshot(*player)["gil"] }, { "containers", handheld::storageList(*player) } };
+            if (arg->contains("from"))
+            {
+                storage["container"] = handheld::storageItems(*player, args.get<int>("from"));
+                if (storage["container"].is_null())
+                {
+                    reply["message"] = "Choose a listed container.";
+                    return;
+                }
+            }
+            if (const auto text = args.get_or<std::string>("name", ""); !text.empty()) storage["results"] = handheld::storageSearch(*player, text);
+            reply["storage"] = std::move(storage);
+            reply["ok"] = true;
+            reply["message"] = "";
             return;
         }
-        started = true;
+        if (!reads)
+        {
+            // At most 4 requests/sec and a 12-second maximum lease: 64 receipts cover
+            // the entire replay window without evicting an unexpired mutation.
+            if (receipts_.size() >= 64)
+            {
+                reply["message"] = "Squad is busy. Refresh in a moment.";
+                return;
+            }
+            started = true;
+        }
+        if (action == "storage_move")
+        {
+            const handheld::ItemMove move{ args.get_or("from", -1), args.get_or("slot", 0), args.get_or("item", 0), args.get_or<std::string>("stamp", ""),
+                                           args.get_or<uint32>("quantity", 0), args.get_or("to", -1) };
+            const auto result = handheld::moveItem(*player, move);
+            for (const auto& [key, value] : result.items()) reply[key] = value;
+            return;
+        }
         sol::protected_function menu = ::lua["xi"]["handheldSquad"]["menuRequest"];
         auto result = menu(CLuaBaseEntity(player), action, args);
-        if (!result.valid()) throw std::runtime_error("Menu unavailable");
+        if (!result.valid())
+        {
+            const sol::error error = result;
+            ShowWarningFmt("Companion action {} failed: {}", action, error.what());
+            throw std::runtime_error("Menu unavailable");
+        }
         auto body = toJson(result.get<sol::object>());
         reply["ok"] = body.at("ok").get<bool>();
         reply["message"] = body.at("message").get<std::string>();
-        if (body.contains("roster")) reply["roster"] = body["roster"];
+        for (const char* field : { "roster", "data" })
+        {
+            if (body.contains(field)) reply[field] = body[field];
+        }
     }
 
     int directory_ = -1;
@@ -430,6 +588,8 @@ private:
     std::string launch_;
     std::string context_;
     std::deque<Receipt> receipts_;
+    bool rulesChanged_ = false;
+    time_t rulesTime_ = 0;
 };
 }
 REGISTER_CPP_MODULE(HandheldMenu);

@@ -102,4 +102,29 @@ public class StorageBackupsTest {
     @Test public void importedAndExportedSqlCanBeRemovedWithoutDatabase()throws Exception {
         text(files,"server-runtime/state/import.sql","import");text(files,"server-runtime/state/export.sql","export");store.delete("sql-import",QUIET);store.delete("sql-export",QUIET);assertTrue(new File(files,"server-runtime/state/generations/"+A+"/database/data").isFile());
     }
+    @Test public void clearingCompilerCacheLeavesWarmWorkspaceAndStagedWorldProtected() throws Exception {
+        String state = "server-runtime/state/";
+        text(files, state+"compiler-cache/test", "cache");
+        text(files, state+"source-build/incremental/build/map.o", "compiled");
+        text(files, state+"staged.json", new JSONObject().put("generation",D).toString());
+        assertFalse(item("server:"+D).deletable);
+        fails(()->store.delete("server:"+D,QUIET));
+        assertTrue(item("compiler-cache").deletable);
+        store.delete("compiler-cache", QUIET);
+        assertTrue(new File(files,state+"source-build/incremental/build/map.o").isFile());
+        assertTrue(new File(files,state+"generations/"+D+"/database/data").isFile());
+        assertTrue(new File(files,state+"generations/"+A+"/database/data").isFile());
+        text(files, state+"staged.json", "{");
+        assertFalse(item("server:"+B).deletable);
+    }
+    @Test public void removingIncrementalFilesKeepsPublishedBuildAndWorld()throws Exception {
+        String build="server-runtime/state/source-build/";
+        text(files,build+"incremental/build/map.o","compiled object");
+        text(files,build+"server/xi_map","ready to stage");
+        assertTrue(item("incremental-build").deletable);
+        store.delete("incremental-build",QUIET);
+        assertFalse(new File(files,build+"incremental").exists());
+        assertEquals("ready to stage",FilesEx.read(new File(files,build+"server/xi_map"),100));
+        assertEquals(A,FilesEx.read(new File(files,"server-runtime/state/generations/"+A+"/database/data"),100));
+    }
 }

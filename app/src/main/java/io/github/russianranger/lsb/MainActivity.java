@@ -21,7 +21,7 @@ import java.util.concurrent.*;
 import java.util.zip.*;
 
 public final class MainActivity extends Activity {
-    private static String appVersion(Context context) {
+    static String appVersion(Context context) {
         try { String version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;return version==null?"unknown":version; }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { return "unknown"; }
     }
@@ -144,7 +144,21 @@ public final class MainActivity extends Activity {
         File root = ctx.getExternalFilesDir(null); if (root == null) root = ctx.getFilesDir();
         File data = new File(root, "lsb"); FilesEx.mkdir(data); return data;
     }
-    static ClientStore store(Context ctx) throws IOException { return new ClientStore(new File(storage(ctx), "session")); }
+    static ClientStore store(Context ctx) throws IOException {
+        File session=new File(storage(ctx),"session");ClientStore source=new ClientStore(session);
+        if(source.releasedImport())try {
+            File clients=new File(ctx.getFilesDir(),"rt/clients");
+            if(clients.isDirectory()){
+                PreparedClientStore prepared=new PreparedClientStore(clients);File gen=prepared.selected("current");
+                if(prepared.complete(gen)){
+                    JSONObject receipt=new JSONObject(FilesEx.read(new File(gen,"initialization-passed.json"),262144));
+                    if("passed".equals(receipt.optString("status"))&&gen.getName().equals(receipt.optString("generation")))
+                        return new ClientStore(session,new File(gen,"client"),prepared.metadata(gen).getProperty("core",""));
+                }
+            }
+        }catch(Exception unavailable){ /* Imports with preservation enabled fail closed without a validated personal-settings source. */ }
+        return source;
+    }
     static String profile(Context ctx) throws IOException {
         try (InputStream in = ctx.getAssets().open("working-profile.json")) { ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n; while ((n = in.read(b)) != -1) out.write(b, 0, n); return out.toString("UTF-8"); }
     }
@@ -686,13 +700,13 @@ public final class MainActivity extends Activity {
             button(repair,dependency?"Open loader and prerequisite repairs":"Open failure diagnostics",()->navigate(dependency?"Advanced":"Diagnostics",dependency?"Launcher repairs":""),true);
         }
         if (s.hasPendingImport() && !WorkService.busy) pendingImportCard(s);
-        LinearLayout status = card(s.hasClient() ? "Imported client" : "Bring your FFXI installation");
+        LinearLayout status = card(s.hasClient() ? "Imported client" : s.releasedImport() ? "Original import removed" : "Bring your FFXI installation");
         status.addView(label(s.summary(), 15, TEXT));
-        status.addView(label("Your imported files are the source for a separate working installation. Launch uses the activated preparation above.", 14, MUTED));
+        status.addView(label(s.releasedImport() ? "Your prepared client can supply personal settings for your next import." : "Your imported files are the source for a separate working installation. You can review the original copy under Manage backups and storage.", 14, MUTED));
         status.addView(label("Free space: " + storage(this).getUsableSpace() / 1073741824L + " GiB. Imports need room for a new full copy while retaining the active client.", 13, MUTED));
         button(status,"Import preferences",()->openSettings("client-updates","preserve-import"),true);
         button(status, s.hasClient() ? "Import a complete client update ZIP" : "Import client ZIP", () -> pick("client")).setEnabled(!s.hasPendingImport());
-        button(status, ready ? "Import and apply xiloader.exe" : "Import xiloader.exe", () -> pick("loader")).setEnabled(s.hasClient()&&!ClientRuntime.get(this).alive()&&(!ready||!preparation.has("candidate")));
+        button(status, ready ? "Import and apply xiloader.exe" : "Import xiloader.exe", () -> pick("loader")).setEnabled((s.hasClient()||(s.releasedImport()&&ready))&&!ClientRuntime.get(this).alive()&&(!ready||!preparation.has("candidate")));
 
         LaunchConfig config=s.config();
         status.addView(label("Connection · "+config.host+" · "+config.region,14,MUTED));
@@ -781,7 +795,8 @@ public final class MainActivity extends Activity {
         if(candidate)card.addView(label(update?"A client update is staged. Continue it from Client update · PlayOnline.":copied?"A staged working copy is available. Retry uses its captured region and files without copying the full import again.":"The previous copy was interrupted. Preparation will replace only that incomplete candidate.",14,MUTED));
         if(!rt.installed())button(card,"Install the Windows runtime",()->navigate("Runtime","Install runtime"),true);
         button(card,repair?"Retry launcher prerequisite repair":copied?"Retry client initialization":"Prepare imported client",
-            ()->startInitialization(repair?"repair-launcher":"initialize")).setEnabled(!update&&source.hasClient()&&!source.hasPendingImport()&&rt.installed()&&!rt.alive());
+            ()->startInitialization(repair?"repair-launcher":"initialize")).setEnabled(!update&&(source.hasClient()||copied||repair)&&!source.hasPendingImport()&&rt.installed()&&!rt.alive());
+        if(source.releasedImport()) card.addView(label("Reimport a complete client ZIP for fresh preparation. Repairs and PlayOnline updates can use your active prepared client.",14,MUTED));
         button(card,"Open initialization display",()->startActivity(new Intent(this,RuntimeActivity.class))).setEnabled(rt.alive());
         button(card,"Stop initialization",()->startForegroundService(new Intent(this,RuntimeService.class).setAction("stop"))).setEnabled(rt.alive());
         button(card,"View preparation results",()->{try{showText("Prepared client",rt.preparationState().toString(2));}catch(Exception e){error(e);}});
@@ -928,6 +943,25 @@ public final class MainActivity extends Activity {
         String a=first.optString("snapshot_id"),b=second.optString("snapshot_id");
         return !a.isEmpty()&&!b.isEmpty()&&a.equals(b);
     }
+    private static String nativeBuildSummary(JSONObject build){
+        JSONObject incremental=build.optJSONObject("incremental");
+        if(incremental==null)return "";
+        switch(incremental.optString("mode")){
+            case "first":return "First build · compiled files saved for updates";
+            case "clean":return "Clean build · new set of compiled files";
+            case "incremental":
+                int changed=incremental.optInt("changed_files",-1),removed=incremental.optInt("removed_files",-1);
+                if(changed<0||removed<0)return "Incremental build";
+                String summary="Incremental build\nSource files · "+changed+" added or changed · "+removed+" removed";
+                JSONArray rebuilt=incremental.optJSONArray("rebuilt_programs"),programs=build.optJSONArray("programs");
+                if(rebuilt==null||programs==null)return summary;
+                List<String> names=new ArrayList<>();
+                for(int i=0;i<rebuilt.length();i++)names.add(rebuilt.optString(i));
+                return summary+"\nServer executables reused · "+(programs.length()-names.size())+" of "+programs.length()
+                    +(names.isEmpty()?"":"\nRebuilt · "+String.join(", ",names));
+            default:return "";
+        }
+    }
     private static String databaseModeLabel(String mode){
         switch(mode){case "fresh":return "Fresh database from this build's SQL";case "import":return "Imported SQL backup, updated for this build";case "copy-current":return "Copy of current accounts and characters, updated for this build";default:return "Database choice not recorded";}
     }
@@ -1062,6 +1096,7 @@ public final class MainActivity extends Activity {
         String status="Step "+buildStep+" of 5   ·   "+selectedLabel+"   ·   "
                 +(alreadyDeployed?"Deployed":checked?"Staging checked":hasStaged?(needsNewStage?"Database copy stale":"Staged pair ready"):built?"Build ready":report.exists()?"Source ready":"Awaiting source");
         content.addView(label(status,14,ACCENT));
+        button(content,"Preview update",()->startActivityForResult(new Intent(this,BuildUpdateActivity.class),BuildUpdateActivity.REQUEST),true);
         LinearLayout detail=buildStepPanel(new boolean[]{report.exists(),matchingBuild,hasStaged&&!needsNewStage,checked||alreadyDeployed,alreadyDeployed});
         String stagedDescription=hasStaged?"STAGED PAIR\nBuild ID: "+stagedBuildId+"\nGeneration: "+stagedId+"\n"+sourceIdentity(stagedSource)+"\nDatabase: "+staged.optString("database","unknown")+"\nDatabase source: "+databaseModeLabel(staged.optString("database_mode"))+"\n"+staged.optInt("accounts")+" accounts · "+staged.optInt("characters")+" characters\nExpected client: "+staged.optString("expected_client","unknown")+"\nPrepared: "+receiptTime(staged,"created_at"):"No staged build/database pair yet. Complete step 3 first.";
         if(buildStep==1){
@@ -1083,7 +1118,7 @@ public final class MainActivity extends Activity {
             if(report.exists())button(source,"Continue to Build",()->selectBuildStep(2),true);
         }else if(buildStep==2){
             LinearLayout compile=detail;
-            compile.addView(label("Next build uses the fetched source shown in step 1. jemalloc is required and checked for every required server program, including the profile service in newer source.",13,MUTED));
+            compile.addView(label("The first build saves compiled files on this device. Later builds compile only affected native code. Lua and SQL updates can reuse every server binary.",13,MUTED));
             compile.addView(label("Workers  j"+Math.max(1,Math.min(16,prefs.getInt("jobs",2)))+"   ·   Solo features  "+(prefs.getBoolean("solo_world",false)?"On":"Off"),15,TEXT));
             button(compile,"Change build defaults",()->openSettings("build-defaults","jobs"),true);
             if(!sr.toolsCurrent())button(compile,sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle);
@@ -1092,12 +1127,16 @@ public final class MainActivity extends Activity {
             if(build.optInt("solo_world",0)==2)compile.addView(label("This is the 0.8.1 solo server. Rebuild and copy your current player data to use multiple active mates, Ventures and the new world features.",13,ACCENT));
             if(build.optInt("solo_world",0)==3)compile.addView(label("This is the 0.8.2 solo server. Rebuild with handheld solo features and copy your current player data to enable the Squadmates game menu.",13,ACCENT));
             if(build.optInt("solo_world",0)==4)compile.addView(label("For live map, inventory and full squad controls on the second screen, rebuild with handheld solo features. Choose Keep current player data in step 3 and deploy the checked pair.",13,ACCENT));
+            if(build.optInt("solo_world",0)==5)compile.addView(label("Run Step 2 with handheld solo features for the quest and guild updates. Choose Keep current player data in Step 3 to bring your progress forward.",13,ACCENT));
+            if(build.optInt("solo_world",0)==6)compile.addView(label("This is the 0.8.8 solo server. Run Step 2 with handheld solo features for parties, squad tactics, item storage, guilds, Solo rules and the Pit. It reuses most compiled files. Choose Keep current player data in Step 3.",13,ACCENT));
             if(!earlySoloBuild&&!built&&buildId.isEmpty()&&"passed".equals(build.optString("state"))&&"jemalloc".equals(build.optString("allocator"))){
                 compile.addView(label("A successful build from the previous app version is available. Verify its saved binaries and assign a build ID to reuse it without compiling again.",13,ACCENT));
                 button(compile,"Verify and reuse previous successful build",()->run("Verifying previous jemalloc build",(ctx,p)->ServerRuntime.get(ctx).performBuild("adopt-build","","","",p))).setEnabled(sr.toolsCurrent()&&idle);
             }
             if(built){
                 compile.addView(label(build.optInt("solo_world",0)>0?"Handheld solo features included":"Standard world build",13,ACCENT));
+                String summary=nativeBuildSummary(build);
+                if(!summary.isEmpty())compile.addView(label(summary,13,TEXT));
                 compile.addView(label("COMPLETED BUILD\nBuild ID: "+buildId+"\nAllocator: jemalloc · Workers: j"+build.optInt("jobs",2)+"\nCompleted: "+receiptTime(build,"finished_at")+"\n"+sourceIdentity(builtSource),13,TEXT));
                 if(!sameSource(selected,builtSource))compile.addView(label("This completed build is from a different or unverified source snapshot. Step 3 stages the build ID above, not the newly fetched source.",14,ACCENT));
             }else compile.addView(label(buildId.isEmpty()?"No identified successful build yet. Build the fetched source or verify an available previous build before preparing its database.":"Latest build status: "+build.optString("state","unknown")+". Finish a successful jemalloc build before staging.",13,MUTED));
@@ -1171,7 +1210,7 @@ public final class MainActivity extends Activity {
         button(tools,sr.toolsCurrent()?"Server runtime ready":sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle&&!sr.toolsCurrent());
         if(!sr.toolsCurrent())tools.addView(label("Install or update the ARM64 compiler, MariaDB and jemalloc before building. Existing source and deployed databases are retained.",13,MUTED));
         button(tools,sr.compilerCacheInstalled()?"Compiler cache installed":"Install compiler cache",()->run("Installing compiler cache",(ctx,p)->ServerRuntime.get(ctx).perform("install-build-cache",false,p))).setEnabled(idle&&sr.toolsCurrent()&&!sr.compilerCacheInstalled());
-        tools.addView(label("Reuses compiled objects across source builds, with compiler, header and option checks. Limited to 2 GiB; every result still passes binary and jemalloc validation.",12,MUTED));
+        tools.addView(label("Optional 2 GiB compiler cache. It can speed up recompilation when a new build workspace is needed. Step 2 reuses its saved build files automatically.",12,MUTED));
         LinearLayout existing=card("Advanced: imported compiled server");
         existing.addView(label("For an existing server ZIP that already contains matching Linux ARM64 binaries. This path uses the fetched/imported snapshot in step 1 and the imported SQL backup, not the completed build in step 2.",13,MUTED));
         button(existing,"Deploy imported binaries with imported SQL",()->confirm("Deploy imported binaries and SQL",sourceIdentity(selected)+"\n\nUses binaries inside this selected snapshot and the imported SQL backup. Current accounts and characters will be replaced by those in the backup; the current server/database pair is retained for rollback.",()->run("Deploying imported server and SQL",(ctx,p)->ServerRuntime.get(ctx).perform("deploy",false,p)))).setEnabled(sr.toolsCurrent()&&report.exists()&&sql.optBoolean("available")&&idle);
@@ -1194,14 +1233,33 @@ public final class MainActivity extends Activity {
         next.addView(label("Client files: managed import available\nRegistry/COM repair: in-app staged initialization\nWindows runtime: Box64 fallback and verified FEX v3 world play\nDisplay, D3D8 and audio: Tools → Runtime installation and checks\nFFXI registration/COM: staged preparation on Client tab\nLogin: open Play to launch your prepared client\nController: Settings → Controller\nServer: isolated source/database deployment\n\nA successful import means the file layout and selected PE headers passed checks. It does not mean the client has launched.", 14, TEXT));
     }
     private void pick(String kind) { pending = kind; Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"); startActivityForResult(i, PICK); }
-    private void create(String kind, String name) { pending = kind; Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kind.equals("profile") ? "application/json" : kind.equals("server-helper")?"text/x-python":kind.equals("server-db")?"application/gzip":"application/zip").putExtra(Intent.EXTRA_TITLE, name); startActivityForResult(i, CREATE); }
+    private void create(String kind, String name) { pending = kind; Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kind.equals("profile") ? "application/json" : kind.equals("server-helper")?"text/x-python":kind.equals("server-db")?"application/gzip":"application/zip").putExtra(Intent.EXTRA_TITLE, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION); startActivityForResult(i, CREATE); }
     @Override protected void onActivityResult(int request, int response, Intent data) {
         super.onActivityResult(request, response, data);
+        if(request==BuildUpdateActivity.REQUEST){
+            if(response==RESULT_OK && data!=null){
+                int step=data.getIntExtra(BuildUpdateActivity.STEP,-1);
+                if(step==0)navigate("Play","");
+                else if(step>=1 && step<=BUILD_STEPS.length)openBuildStep(step);
+            }
+            return;
+        }
         if ((request != PICK && request != CREATE) || response != RESULT_OK || data == null || data.getData() == null) { pending = ""; return; }
         final Uri uri = data.getData(); final String kind = pending; pending = ""; final boolean preserveFiles = getSharedPreferences("preparation", MODE_PRIVATE).getBoolean("preserve_on_import", true);
         final int grant = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        final int existingGrant = ExportedBackups.persistedFlags(this, uri);
         try { getContentResolver().takePersistableUriPermission(uri, grant); } catch (SecurityException ignored) { }
-        run(request == PICK ? "Reading selected file" : "Writing export", (ctx, p) -> {
+        final Context exportContext = getApplicationContext();
+        run(request == PICK ? "Reading selected file" : "Writing export", new WorkService.Job() {
+            private boolean keepGrant, released;
+            private synchronized void release(Context ctx) {
+                if (released) return;
+                released = true;
+                int flags = grant & ~existingGrant;
+                if (!keepGrant && flags != 0) try { ctx.getContentResolver().releasePersistableUriPermission(uri, flags); } catch (SecurityException ignored) {}
+            }
+            @Override public void close() { release(exportContext); }
+            @Override public String run(Context ctx, SafeZip.Progress p) throws Exception {
             try {
             if (request == PICK) {
                 try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
@@ -1216,7 +1274,7 @@ public final class MainActivity extends Activity {
                             if(runtime.alive())throw new IOException("Stop the client and runtime before importing xiloader");
                             JSONObject prepared=runtime.preparationState();
                             if(prepared.has("current")&&prepared.has("candidate"))throw new IOException("Finish or discard the staged client preparation or update before importing xiloader");
-                            store(ctx).importLoader(in,p);
+                            runtime.importLoader(in,p);
                             JSONObject selection=runtime.loaderSelectionState();
                             if(selection.optBoolean("prepared_available"))return runtime.applyImportedLoader(selection.getString("imported_sha256"),p);
                             return "32-bit xiloader imported. Prepare the client before testing login.";
@@ -1241,13 +1299,20 @@ public final class MainActivity extends Activity {
                     default: throw new IOException("Export operation was lost; please select it again");
                 }
             } catch (Exception e) { try { DocumentsContract.deleteDocument(ctx.getContentResolver(), uri); } catch (Exception ignored) { } throw e; }
+            String receiptWarning="";
+            if(ExportedBackups.trackedKind(kind)){
+                keepGrant=true; // Only after the completed stream has closed successfully.
+                try{ExportedBackups.record(ctx,uri,kind);}
+                catch(Exception error){receiptWarning=" The export is saved, but its storage-browser receipt could not be recorded. Use Locate existing backup in Backups and storage.";}
+            }
             if(workingCombination!=null){
                 try{InstallationSummary.recordSaved(ctx,workingCombination,uri.toString());}
                 catch(Exception error){return "Working-combination backup saved, but its local summary could not be recorded. Keep the selected ZIP for recovery.";}
-                return "Working combination saved. Restore this complete ZIP to recover the client, loader, server, database and settings together.";
+                return "Working combination saved. Find the selected ZIP under Backups and storage → Exports. Restore it to recover the client, loader, server, database and settings together."+receiptWarning;
             }
-            return "Export completed: " + kind + ".";
-            } finally { try { ctx.getContentResolver().releasePersistableUriPermission(uri, grant); } catch (SecurityException ignored) { } }
+            return "Export completed: " + kind + "."+receiptWarning;
+            } finally { release(ctx); }
+            }
         });
     }
     private static byte[] windowsLauncher(Context ctx) throws IOException {

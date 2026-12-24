@@ -14,7 +14,7 @@ TRADER = 'LSB Provisioner'  # 15 characters; human character names cannot contai
 
 # ID and single-item asking price in gil. A stack uses the installed stack size.
 # Standing stock is basic supplies; the buyer also handles other marketable items.
-SUPPLIES = (
+STANDING_SUPPLIES = (
     (4096, 300), (4099, 100), (4101, 100), (4098, 100),  # fire, earth, water, wind crystals
     (17395, 25), (17389, 500), (817, 200), (648, 700),  # lugworm, bamboo rod, grass thread, copper
     (4097, 200), (4100, 400), (4102, 500), (4103, 200),  # ice, lightning, light, dark crystals
@@ -39,8 +39,37 @@ SUPPLIES = (
     (4651, 250), (4623, 400), (4620, 4400), (4665, 10000),  # Protect, Paralyna, Raise, Haste
     (4767, 100), (4757, 1450), (4752, 750), (4753, 6600),  # Stone, Blizzard, Fire I-II
 )
+# 0.9.0 additions. Every ID was checked against the pinned item and recipe tables:
+# tradable, not Rare or Exclusive, and without a vendor unless a ceiling applies.
+# Notorious monster spoils (such as behemoth hide), crystal clusters that would
+# unpack into dearer crystals, and guild or Pit rewards are left out on purpose.
+EXTRA_SUPPLIES = (
+    (927, 3000), (902, 4500), (846, 200), (887, 9000),  # coeurl whisker, demon horn, insect wing, coral
+    (930, 2500), (953, 300), (1618, 6000), (1623, 1500),  # beastman blood, treant bulb, uragnite shell, eft skin
+    (2014, 1200), (2013, 2000), (2015, 1500), (891, 100),  # bird, lizard and beast blood, bat fang
+    (876, 6500), (1465, 9000), (2166, 1800), (2361, 3500),  # manta skin, granite, marid hair, ameretat vine
+    (866, 5000), (868, 150), (926, 200), (1163, 1500),  # wyvern and pugil scales, lizard tail, manticore hair
+    (1520, 1500), (2146, 1500), (2506, 600), (2522, 500),  # goblin grease, merrow scale, ladybug and gnat wing
+    (4357, 250), (4374, 150), (4373, 900), (4447, 800),  # crawler egg, sleepshroom, woozyshroom, scream fungus
+    (2503, 300), (4400, 1200), (869, 100), (17397, 100),  # almonds, land crab meat, lizard molt, shell bug
+    (659, 600), (1887, 3500), (2310, 300), (879, 600),  # tin ingot, glass sheet, plasma oil, karakul leather
+    (1641, 4000), (1642, 4000), (1643, 4000), (1644, 4000),  # fire, ice, wind and earth anima
+    (1645, 4000), (1646, 4000), (1647, 4000), (1648, 4000),  # lightning, water, light and dark anima
+    (18150, 8), (18148, 12), (18149, 15), (18152, 21),  # blind, acid, sleep and venom bolts at quiver prices
+    (18151, 21), (18153, 24), (17321, 13), (17341, 48),  # bloody and holy bolts, silver arrow, silver bullet
+    (1161, 26), (1164, 26), (1179, 50), (1185, 50),  # uchitake, tsurara, shihei, kaginawa
+    (4112, 300), (4116, 600), (4128, 1250), (4155, 3000),  # potion, hi-potion, ether, remedy
+    (4733, 900), (4743, 8000), (4666, 400), (4667, 2500),  # Protectra, Reraise, Paralyze, Silence
+    (4824, 2500), (4866, 600), (4871, 9000), (5070, 3000),  # Gravity, Bind, Escape, Magic Finale
+)
+# Level 77 to 99 equipment in the standing stock. The optional era filter removes
+# only the provisioner's own offers for these.
+LATER_ERA = frozenset((18901, 19733, 18621, 19284, 18827, 18630, 11830, 11852, 10456, 10274))
 # Increment when the catalogue, pricing rules, or pinned shop data change.
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
+LEGACY_CATALOG = 2
+SUPPLIES = STANDING_SUPPLIES + EXTRA_SUPPLIES
+CATALOGUES = {LEGACY_CATALOG: STANDING_SUPPLIES, CATALOG_VERSION: SUPPLIES}
 
 _STATE = """
 CREATE TABLE IF NOT EXISTS lsb_solo_auction_state (
@@ -63,7 +92,16 @@ CREATE TABLE IF NOT EXISTS lsb_solo_auction_revision (
     id TINYINT UNSIGNED PRIMARY KEY, revision INT UNSIGNED NOT NULL
 ) ENGINE=InnoDB;
 """
-_CURRENT = f"EXISTS (SELECT 1 FROM lsb_solo_auction_revision WHERE id = 1 AND revision = {CATALOG_VERSION})"
+
+
+def revision(catalogue, era=0):
+    """One number for the offers table: a different catalogue or era re-prices it."""
+    return catalogue + 1000 * era
+
+
+def _current(wanted):
+    return f"EXISTS (SELECT 1 FROM lsb_solo_auction_revision WHERE id = 1 AND revision = {wanted})"
+
 
 # A player who buys provisioner stock cannot profit by selling it to an ordinary
 # vendor (max fame) or a guild at its best attainable buyback price.
@@ -71,12 +109,48 @@ _MIN_ASK = """(1 + GREATEST(COALESCE(p.fixed_buyback, 0),
                    b.BaseSell * IF(p.guild_curve, 600, 410) DIV 400))"""
 
 
-def prepare(run_sql):
+# Products of one synthesis that have their own item. Equal IDs are larger yields.
+_HQ_PAIRS = """
+        CREATE TEMPORARY TABLE hq_pairs (nq SMALLINT UNSIGNED, hq SMALLINT UNSIGNED, PRIMARY KEY (nq, hq)) ENGINE=MEMORY;
+        INSERT IGNORE INTO hq_pairs SELECT r.Result, r.ResultHQ1 FROM synth_recipes r
+            JOIN lsb_solo_auction_offers o ON o.itemid = r.Result WHERE r.Desynth = 0 AND r.Result <> r.ResultHQ1;
+        INSERT IGNORE INTO hq_pairs SELECT r.ResultHQ1, r.ResultHQ2 FROM synth_recipes r
+            JOIN lsb_solo_auction_offers o ON o.itemid = r.ResultHQ1 WHERE r.Desynth = 0 AND r.ResultHQ1 <> r.ResultHQ2;
+        INSERT IGNORE INTO hq_pairs SELECT r.ResultHQ2, r.ResultHQ3 FROM synth_recipes r
+            JOIN lsb_solo_auction_offers o ON o.itemid = r.ResultHQ2 WHERE r.Desynth = 0 AND r.ResultHQ2 <> r.ResultHQ3;
+        INSERT IGNORE INTO hq_pairs SELECT r.Result, r.ResultHQ2 FROM synth_recipes r
+            JOIN lsb_solo_auction_offers o ON o.itemid = r.Result WHERE r.Desynth = 0 AND r.Result <> r.ResultHQ2;
+        INSERT IGNORE INTO hq_pairs SELECT r.Result, r.ResultHQ3 FROM synth_recipes r
+            JOIN lsb_solo_auction_offers o ON o.itemid = r.Result WHERE r.Desynth = 0 AND r.Result <> r.ResultHQ3;
+        CREATE TEMPORARY TABLE hq_floor (itemid SMALLINT UNSIGNED PRIMARY KEY, ask INT UNSIGNED NOT NULL) ENGINE=MEMORY;
+"""
+_HQ_PASS = """
+        DELETE FROM hq_floor;
+        INSERT INTO hq_floor SELECT p.hq, MAX(o.ask) FROM hq_pairs p
+            JOIN lsb_solo_auction_offers o ON o.itemid = p.nq GROUP BY p.hq;
+        UPDATE lsb_solo_auction_offers o JOIN hq_floor f ON f.itemid = o.itemid
+            LEFT JOIN lsb_solo_auction_npc_prices p ON p.itemid = o.itemid
+            SET o.ask = LEAST(COALESCE(p.ceiling, 4294967295), GREATEST(o.ask, f.ask));
+        -- A vendor sells this HQ for less than our NQ. Raising it would overcharge
+        -- and keeping it would undercut the NQ, so the provisioner omits it.
+        DELETE o FROM lsb_solo_auction_offers o JOIN hq_floor f ON f.itemid = o.itemid WHERE o.ask < f.ask;
+"""
+
+
+def prepare(run_sql, catalogue=CATALOG_VERSION, era=0):
     """Install capped unit prices before search starts, including on copy/import."""
-    if run_sql(f"{_STATE} SELECT {_CURRENT};").strip() == '1':
+    wanted = revision(catalogue, era)
+    if run_sql(f"{_STATE} SELECT {_current(wanted)};").strip() == '1':
         return
-    values = ','.join(f'({i},{item},{price},{CATALOG_VERSION})' for i, (item, price) in enumerate(SUPPLIES))
+    supplies = CATALOGUES[catalogue]
+    # Positions stay fixed so the rotation keeps its place when the era changes.
+    values = ','.join(f'({i},{item},{price},{wanted})' for i, (item, price) in enumerate(supplies)
+                      if not era or item not in LATER_ERA)
     prices = Path(__file__).with_name('npc_prices.sql').read_text()
+    recipes = catalogue >= 3 and run_sql(
+        "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() "
+        "AND TABLE_NAME = 'synth_recipes';").strip() == '1'
+    quality = _HQ_PAIRS + _HQ_PASS * 3 if recipes else ''
     run_sql(f"""
 SET SESSION innodb_lock_wait_timeout = 3;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
@@ -85,7 +159,7 @@ DELIMITER //
 BEGIN NOT ATOMIC
     DECLARE locked_id INT;
     SELECT id INTO locked_id FROM lsb_solo_auction_state WHERE id = 1 FOR UPDATE;
-    IF NOT {_CURRENT} THEN
+    IF NOT {_current(wanted)} THEN
         DELETE FROM lsb_solo_auction_npc_prices;
         {prices}
         -- Remember the old supply IDs so removed/ineligible stock can be withdrawn
@@ -101,7 +175,7 @@ BEGIN NOT ATOMIC
         DELETE o FROM lsb_solo_auction_offers o LEFT JOIN item_basic b ON b.itemid = o.itemid
             LEFT JOIN lsb_solo_auction_npc_prices p ON p.itemid = o.itemid
             WHERE b.itemid IS NULL OR b.aH = 0 OR (b.flags & 49216) <> 0 OR o.ask < {_MIN_ASK};
-
+        {quality}
         -- xi_search and scheduled stock both read this same, locked catalogue.
         UPDATE managed_items m STRAIGHT_JOIN auction_house a ON a.itemid = m.itemid
             JOIN lsb_solo_auction_offers o ON o.itemid = m.itemid
@@ -112,7 +186,7 @@ BEGIN NOT ATOMIC
             LEFT JOIN lsb_solo_auction_offers o ON o.itemid = m.itemid
             WHERE a.buyer_name IS NULL AND a.sale = 0 AND a.seller = 0 AND a.seller_name = '{TRADER}'
                 AND o.itemid IS NULL;
-        INSERT INTO lsb_solo_auction_revision (id,revision) VALUES (1,{CATALOG_VERSION})
+        INSERT INTO lsb_solo_auction_revision (id,revision) VALUES (1,{wanted})
             ON DUPLICATE KEY UPDATE revision = VALUES(revision);
     END IF;
 END//
@@ -121,17 +195,18 @@ COMMIT;
 """)
 
 
-def tick(run_sql):
+def tick(run_sql, catalogue=CATALOG_VERSION, era=0):
     """Supply at most 16 listings and buy at most 8 eligible auctions, once per interval."""
-    output = _tick(run_sql)
+    output = _tick(run_sql, catalogue, era)
     if output.startswith('upgrade'):
-        prepare(run_sql)
-        output = _tick(run_sql)
+        prepare(run_sql, catalogue, era)
+        output = _tick(run_sql, catalogue, era)
     status, listed, bought = output.strip().split('\t')
     return {'status': status, 'listed': int(listed), 'bought': int(bought)}
 
 
-def _tick(run_sql):
+def _tick(run_sql, catalogue, era):
+    size = len(CATALOGUES[catalogue])
     # Temporary tables last only for this CLI invocation. The rotating primary-key
     # scan handles old listings fairly, even when another supplier imports a large history.
     return run_sql(f"""
@@ -147,7 +222,7 @@ BEGIN NOT ATOMIC
     DECLARE added, bought INT DEFAULT 0;
     SELECT last_tick, next_supply, last_listing INTO previous_tick, first_supply, previous_listing
         FROM lsb_solo_auction_state WHERE id = 1 FOR UPDATE;
-    IF NOT {_CURRENT} THEN
+    IF NOT {_current(revision(catalogue, era))} THEN
         SELECT 'upgrade', 0, 0;
     ELSEIF previous_tick <= epoch AND epoch < previous_tick + {INTERVAL_SECONDS} THEN
         SELECT 'idle', 0, 0;
@@ -200,7 +275,7 @@ BEGIN NOT ATOMIC
                 GREATEST(b.BaseSell + 1, o.ask) * IF(s.is_stack = 1, b.stackSize, 1)
             FROM lsb_solo_auction_offers o JOIN item_basic b ON b.itemid = o.itemid
             CROSS JOIN (SELECT 0 AS is_stack UNION ALL SELECT 1) s
-            WHERE MOD(o.position + {len(SUPPLIES)} - first_supply, {len(SUPPLIES)}) < {ITEMS_PER_TICK}
+            WHERE MOD(o.position + {size} - first_supply, {size}) < {ITEMS_PER_TICK}
                 AND b.aH > 0 AND (b.flags & 49216) = 0 AND (s.is_stack = 0 OR b.stackSize > 1)
                 AND NOT EXISTS (SELECT 1 FROM auction_house a
                     WHERE a.buyer_name IS NULL AND a.itemid = b.itemid AND a.stack = s.is_stack AND a.sale = 0
@@ -208,7 +283,7 @@ BEGIN NOT ATOMIC
                         a.price <= GREATEST(b.BaseSell + 1, o.ask) * IF(s.is_stack = 1, b.stackSize, 1)));
         SET added = ROW_COUNT();
         UPDATE lsb_solo_auction_state SET last_tick = epoch, demand_left = {ITEMS_PER_TICK},
-            next_supply = MOD(first_supply + {ITEMS_PER_TICK}, {len(SUPPLIES)}), last_listing = new_listing WHERE id = 1;
+            next_supply = MOD(first_supply + {ITEMS_PER_TICK}, {size}), last_listing = new_listing WHERE id = 1;
         SELECT 'done', added, bought;
     END IF;
 END//

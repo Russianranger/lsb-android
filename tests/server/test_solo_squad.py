@@ -17,6 +17,13 @@ class HandheldSquadTests(unittest.TestCase):
         subprocess.run([runtime, str(Path(__file__).with_name('solo_squad.lua')),
                         str(MODULE / 'lua/squad.lua')], check=True)
 
+    def test_artifact_party_qualification(self):
+        runtime = shutil.which('luajit') or shutil.which('lua')
+        if not runtime:
+            self.skipTest('Lua interpreter required')
+        subprocess.run([runtime, str(Path(__file__).with_name('solo_artifact_party.lua')),
+                        str(MODULE / 'lua/squad.lua')], check=True)
+
     def test_upgrade_persistence_and_character_deletion(self):
         with MariaDBFixture() as db:
             db.run('CREATE TABLE chars (charid INT UNSIGNED PRIMARY KEY, name VARCHAR(15)) ENGINE=InnoDB; '

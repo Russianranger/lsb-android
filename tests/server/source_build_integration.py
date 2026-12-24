@@ -36,8 +36,13 @@ ARCHIVE_URL = f'https://github.com/LandSandBoat/server/archive/{REVISION}.tar.gz
 ARTIFACTS = Path('/artifacts')
 WORK = Path('/tmp/lsb-real-source-build')
 SOURCE = WORK / 'import' / f'server-{REVISION}'
-STAGING = WORK / 'staging'
 PROFILE_ONLY = os.environ.get('LSB_PROFILE_ONLY') == '1'
+SOURCE_BUILD = WORK / 'state/source-build'
+STAGING = WORK / 'staging' if PROFILE_ONLY else SOURCE_BUILD / 'incremental/server'
+APP_TOOLS = WORK / 'app-server-tools'
+# Both finished builds stay behind for solo_upgrade_rehearsal.py.
+RELEASED = WORK / 'released-0.8.8'
+CANDIDATE = WORK / 'candidate'
 
 
 def sha256(path):
@@ -156,10 +161,179 @@ def preserve_cmake_evidence():
             shutil.copy2(path, target)
 
 
+def native_outputs(programs):
+    """Read actual compiler and linker output timestamps, including cache hits."""
+    directory = STAGING / 'build'
+    objects = {p.relative_to(directory).as_posix(): p.stat().st_mtime_ns
+               for p in directory.rglob('*.o')}
+    assert objects, 'Missing native objects after Step 2'
+    executables = {}
+    for name in programs:
+        matches = [p for p in directory.rglob(name) if p.is_file()]
+        assert len(matches) == 1, (name, matches)
+        executables[name] = matches[0].stat().st_mtime_ns
+    return objects, executables
+
+
+def solo_request():
+    return dict(jobs=2, solo_world=True, source_identity=dict(repository='LandSandBoat/server', commit=REVISION))
+
+
+def load_backend(directory):
+    spec = importlib.util.spec_from_file_location('server_backend', directory / 'manager.py')
+    backend = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backend)
+    backend.LOGS = ARTIFACTS / 'logs'
+    backend.RUN = ARTIFACTS / 'run'
+    backend.STATE = WORK / 'state'
+    backend.STATE.mkdir(exist_ok=True)
+    backend.INPUT = SOURCE
+    return backend
+
+
+MODULE = 'src/map/CMakeFiles/xi_map.dir/__/__/modules/handheld_squad/cpp/'
+# Two real releases on the way to this one. Each step must compile only what its
+# own changes touch, so a device keeps everything else from the previous Step 2.
+FROM_086_TO_088 = {
+    'src/map/CMakeFiles/xi_map_core.dir/guild.cpp.o',
+    'src/map/CMakeFiles/xi_map_packets_c2s.dir/packets/c2s/0x0ac_guild_sell.cpp.o',
+}
+FROM_088_TO_090 = {
+    MODULE + 'handheld_menu.cpp.o', MODULE + 'handheld_storage.cpp.o',
+    MODULE + 'handheld_trust.cpp.o', MODULE + 'handheld_ventures.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/ai/controllers/trust_controller.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/ai/helpers/gambits_container.cpp.o',
+    'src/map/CMakeFiles/xi_map_battle.dir/utils/battleutils.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/battlefield_handler.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/mob_spell_container.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/spell.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/zone_entities.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/lua_battlefield.cpp.o',
+    'src/map/CMakeFiles/xi_map_lua.dir/lua/luautils.cpp.o',
+}
+NEW_IN_090 = {MODULE + 'handheld_items.cpp.o', MODULE + 'handheld_plans.cpp.o', MODULE + 'handheld_tactics.cpp.o',
+              MODULE.replace('handheld_squad', 'handheld_pit') + 'handheld_pit.cpp.o'}
+
+
+def replace_app_tools(source):
+    # The APK replaces its tools at a stable path. CMake keeps that path for
+    # the jemalloc hook, so pointing CMake at separate checkouts would
+    # accidentally test a clean configuration instead of a device upgrade.
+    shutil.rmtree(APP_TOOLS, ignore_errors=True)
+    shutil.copytree(source, APP_TOOLS)
+
+
+def build_with_installed_tools():
+    subprocess.run([sys.executable, '-u', __file__, '--build-with-installed-tools'], check=True)
+    return json.loads((SOURCE_BUILD / 'server/android-build.json').read_text())
+
+
+def compare_outputs(before, after, programs, changed, added):
+    objects, links = after
+    known, linked = before
+    assert objects.keys() - known.keys() == added, sorted(objects.keys() ^ known.keys())
+    assert not known.keys() - objects.keys(), sorted(known.keys() - objects.keys())
+    rebuilt = {name for name in known if objects[name] != known[name]}
+    relinked = sorted(name for name in links if links[name] != linked[name])
+    assert rebuilt == changed, sorted(rebuilt ^ changed)
+    assert relinked == ['xi_map'], relinked
+    return dict(native_objects_reused=len(known) - len(rebuilt), native_objects_rebuilt=sorted(rebuilt),
+                native_objects_added=sorted(added), native_targets_relinked=relinked)
+
+
+def upgrade_app_tools():
+    """Build with the real 0.8.6 and then the real 0.8.8 tools, as a device did over time."""
+    replace_app_tools('/src/out/baseline-0.8.6/server')
+    first = build_with_installed_tools()
+    assert first['state'] == 'passed' and first['solo_world'] == 5 and first['incremental']['mode'] == 'first'
+    programs = sorted(first['binaries'])
+    oldest = native_outputs(programs)
+    replace_app_tools('/src/out/baseline-0.8.8/server')
+    previous = build_with_installed_tools()
+    assert previous['state'] == 'passed' and previous['solo_world'] == 6 and previous['incremental']['mode'] == 'incremental'
+    shutil.copytree(SOURCE_BUILD / 'server', RELEASED, symlinks=True)
+    step = compare_outputs(oldest, native_outputs(programs), programs, FROM_086_TO_088, set())
+    step.update(previous_solo_format=5, updated_solo_format=6, elapsed_seconds=previous['elapsed_seconds'])
+    print('0.8.6 → 0.8.8 Step 2: ' + json.dumps(step), flush=True)
+    replace_app_tools('/src/server')
+    return previous, step
+
+
+def incremental_solo_build(backend, programs, previous):
+    previous, older_step = previous
+    request = solo_request()
+    import solo_world
+    from update_preview import preview
+
+    # Step 1 keeps its acquisition receipt next to the nested source snapshot.
+    selection = SOURCE.parent
+    (selection / 'source-identity.json').write_text(json.dumps(request['source_identity']))
+    baseline = native_outputs(programs)
+    before = preview(selection, backend.STATE, True)
+    assert before['built']['solo_world'] == 6 and before['next_step'] == 2, before
+    assert before['patches']['state'] == 'compatible' and before['patches']['checked'] == len(solo_world.PATCHES), before
+    assert before['workspace']['state'] == 'reusable', before
+    assert native_outputs(programs) == baseline
+    backend.build_source(request)
+    _, updated = backend.load_build()
+    assert updated['selected_source'] == previous['selected_source']
+    assert updated['incremental']['mode'] == 'incremental'
+    assert updated['solo_world'] == solo_world.FORMAT == 7 and updated['content_sha256'] != previous['content_sha256']
+    original = native_outputs(programs)
+    shutil.copytree(SOURCE_BUILD / 'server', CANDIDATE, symlinks=True)
+    after = preview(selection, backend.STATE, True)
+    assert after['next_step'] == 3 and after['built']['build_id'] == updated['build_id'], after
+    assert after['workspace']['state'] == 'reusable' and after['selected']['expected_client'] == EXPECTED_CLIENT, after
+    assert native_outputs(programs) == original
+    (ARTIFACTS / 'logs/update-preview.json').write_text(json.dumps({'before_build': before, 'after_build': after}, indent=2))
+    upgrade = compare_outputs(baseline, original, programs, FROM_088_TO_090, NEW_IN_090)
+    upgrade.update(previous_solo_format=6, updated_solo_format=7, elapsed_seconds=updated['elapsed_seconds'], older_release=older_step)
+    print('0.8.8 → 0.9.0 Step 2: ' + json.dumps(upgrade), flush=True)
+    relinked = upgrade['native_targets_relinked']
+    assert updated['incremental']['rebuilt_programs'] == relinked
+    for name in programs:
+        if name not in relinked:
+            assert updated['binaries'][name] == previous['binaries'][name], name
+    note = SOURCE / 'scripts/lsb_incremental_probe.lua'
+    entry = SOURCE / 'src/profile/main.cpp'
+    entry_bytes = entry.read_bytes()
+    assert not note.exists()
+    try:
+        note.write_text('-- Runtime-only update fixture\n')
+        backend.build_source(request)
+        published, runtime = backend.load_build()
+        assert (published / note.relative_to(SOURCE)).read_bytes() == note.read_bytes()
+        assert runtime['content_sha256'] != updated['content_sha256']
+        assert runtime['binaries'] == updated['binaries']
+        assert native_outputs(programs) == original, 'Lua update compiled or relinked native code'
+        assert runtime['incremental']['rebuilt_programs'] == []
+        with entry.open('ab') as output:
+            output.write(b'\nstatic_assert(sizeof(void*) == 8);\n')
+        backend.build_source(request)
+        published, native = backend.load_build()
+        assert (published / entry.relative_to(SOURCE)).read_bytes() == entry.read_bytes()
+        objects, links = native_outputs(programs)
+        assert objects.keys() == original[0].keys()
+        rebuilt = [name for name in objects if objects[name] != original[0][name]]
+        relinked = [name for name in links if links[name] != original[1][name]]
+        assert len(rebuilt) == 1 and rebuilt[0].endswith('main.cpp.o') and 'profile' in rebuilt[0], rebuilt
+        assert relinked == ['xi_profile'], relinked
+        assert native['incremental']['rebuilt_programs'] == relinked
+        # Upstream generates Lua enums alongside the private compile sources.
+        enums = list((STAGING / 'scripts/enum').glob('*.codegen.lua'))
+        assert enums and all((published / p.relative_to(STAGING)).read_bytes() == p.read_bytes() for p in enums)
+        return published, dict(app_upgrade=upgrade, native_objects=len(objects), lua_objects_rebuilt=0, lua_targets_relinked=[],
+                               native_objects_rebuilt=rebuilt, native_targets_relinked=relinked)
+    finally:
+        note.unlink(missing_ok=True)
+        entry.write_bytes(entry_bytes)
+
+
 def main():
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=False)
-    for folder in ('logs', 'run', 'state'):
+    for folder in ('logs', 'run'):
         (ARTIFACTS / folder).mkdir(exist_ok=True)
     report = dict(source_repository='LandSandBoat/server', source_revision=REVISION,
                   source_archive_url=ARCHIVE_URL, expected_client=EXPECTED_CLIENT,
@@ -188,25 +362,23 @@ def main():
         before = source_fingerprint(SOURCE)
         report['imported_source'] = before
 
-        sys.path.insert(0, '/src/server')
-        spec = importlib.util.spec_from_file_location('server_backend', '/src/server/manager.py')
-        backend = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(backend)
-        backend.LOGS = ARTIFACTS / 'logs'
-        backend.RUN = ARTIFACTS / 'run'
-        backend.STATE = ARTIFACTS / 'state'
-        backend.INPUT = SOURCE
+        previous = None if PROFILE_ONLY else upgrade_app_tools()
+        backend = load_backend(Path('/src/server') if PROFILE_ONLY else APP_TOOLS)
         info = backend.source_info(SOURCE)
         report['source_info'] = info
         assert info['expected_client'] == EXPECTED_CLIENT, info
-        backend.snapshot_source(SOURCE, STAGING, recover_build_binaries=False)
-        required = backend.required_programs(STAGING)
+        required = backend.required_programs(SOURCE)
         assert set(required) == {'xi_world', 'xi_search', 'xi_map', 'xi_connect', 'xi_profile'}, required
         programs = ('xi_profile',) if PROFILE_ONLY else required
-        assert all(not (STAGING / name).exists() for name in programs)
-        print('Building '+', '.join(programs)+' through manager.build with two workers', flush=True)
-        backend.build(STAGING, 2, targets=programs if PROFILE_ONLY else None, solo_world=not PROFILE_ONLY)
-        backend.validate_binaries(STAGING, programs)
+        assert all(not (SOURCE / name).exists() for name in programs)
+        print('Building '+', '.join(programs)+' with two workers', flush=True)
+        if PROFILE_ONLY:
+            backend.snapshot_source(SOURCE, STAGING, recover_build_binaries=False)
+            backend.build(STAGING, 2, targets=programs)
+            published = STAGING
+        else:
+            published, report['incremental_builds'] = incremental_solo_build(backend, programs, previous)
+        backend.validate_binaries(published, programs)
         report['backend_build_report'] = json.loads((backend.LOGS / 'build-report.json').read_text())
         assert source_fingerprint(SOURCE) == before, 'Compilation modified the imported source'
         report['imported_source_unchanged'] = True
@@ -215,15 +387,16 @@ def main():
         binaries = ARTIFACTS / 'binaries'
         binaries.mkdir()
         for name in programs:
-            shutil.copy2(STAGING / name, binaries / name)
-            report['binaries'][name] = dict(sha256=sha256(STAGING / name), size=(STAGING / name).stat().st_size)
+            shutil.copy2(published / name, binaries / name)
+            assert sha256(STAGING / name) == sha256(published / name)
+            report['binaries'][name] = dict(sha256=sha256(published / name), size=(published / name).stat().st_size)
         report['build_state'] = 'compiled_and_linked'
         # Compilation alone missed the phone's failure while finalizing its
         # receipt: downloaded CPM dependencies can contain legitimate links.
         # Exercise the same payload fingerprint and copy used by build/stage.
-        payload = backend.tree_fingerprint(STAGING)
+        payload = backend.tree_fingerprint(published)
         deployment_copy = WORK / 'deployment-copy'
-        backend.snapshot_source(STAGING, deployment_copy, recover_build_binaries=False)
+        backend.snapshot_source(published, deployment_copy, recover_build_binaries=False)
         assert not (deployment_copy / '.cpm-cache').exists(), 'Compiler cache leaked into deployment'
         assert backend.tree_fingerprint(deployment_copy) == payload, 'Built payload changed during staging'
         report['deployment_payload'] = dict(sha256=payload, snapshot_matches=True,
@@ -284,4 +457,13 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--build-with-installed-tools']:
+        # A separate interpreter exits before we install and import the next
+        # release, exactly as when the launcher starts a later Step 2 operation.
+        backend = load_backend(APP_TOOLS)
+        try:
+            backend.build_source(solo_request())
+        finally:
+            backend.stop_children()
+    else:
+        main()

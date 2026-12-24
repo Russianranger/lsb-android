@@ -1,0 +1,1304 @@
+LandSandBoat commit ca124fbbf46a2ce3e913c41b897aa6b9c71f533e by Kipling, "Fix Monarch Linn battlefield entry and rewards" (GPL-3.0).
+The native part is reduced to two files, so an existing build recompiles no shared header.
+
+diff --git a/scripts/battlefields/Bearclaw_Pinnacle/brothers.lua b/scripts/battlefields/Bearclaw_Pinnacle/brothers.lua
+index bd7b323d333d05f4b8aa5a8fdfb9098ec48bb98a..ab0c142a919e00c35a689971265b67a97904a515 100644
+--- a/scripts/battlefields/Bearclaw_Pinnacle/brothers.lua
++++ b/scripts/battlefields/Bearclaw_Pinnacle/brothers.lua
+@@ -10,6 +10,7 @@ local ID = zones[xi.zone.BEARCLAW_PINNACLE]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BEARCLAW_PINNACLE,
+     battlefieldId    = xi.battlefield.id.BROTHERS,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(30),
+@@ -17,7 +18,10 @@ local content = Battlefield:new({
+     entryNpc         = 'Wind_Pillar_4',
+     exitNpc          = 'Wind_Pillar_Exit',
+     requiredKeyItems = { xi.keyItem.ZEPHYR_FAN, message = ID.text.ZEPHYR_RIPS },
+-    grantXP          = 3500,
++
++    grantXP            = 3500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content:addEssentialMobs({ 'Eldertaur', 'Mindertaur' })
+diff --git a/scripts/battlefields/Bearclaw_Pinnacle/follow_the_white_rabbit.lua b/scripts/battlefields/Bearclaw_Pinnacle/follow_the_white_rabbit.lua
+index 1178dc6f2f28604f7da4349aa4e93eb408f0f293..182c14d710df2b28375ddc1baae967a6646fbe52 100644
+--- a/scripts/battlefields/Bearclaw_Pinnacle/follow_the_white_rabbit.lua
++++ b/scripts/battlefields/Bearclaw_Pinnacle/follow_the_white_rabbit.lua
+@@ -9,6 +9,7 @@ local ID = zones[xi.zone.BEARCLAW_PINNACLE]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BEARCLAW_PINNACLE,
+     battlefieldId    = xi.battlefield.id.FOLLOW_THE_WHITE_RABBIT,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(30),
+@@ -16,12 +17,16 @@ local content = Battlefield:new({
+     entryNpc         = 'Wind_Pillar_2',
+     exitNpc          = 'Wind_Pillar_Exit',
+     requiredKeyItems = { xi.keyItem.ZEPHYR_FAN, message = ID.text.ZEPHYR_RIPS },
+-    grantXP          = 2500,
++
++    grantXP            = 2500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
++
+     armouryCrates    =
+     {
+         ID.mob.BEARCLAW_RABBIT + 6,
+         ID.mob.BEARCLAW_RABBIT + 13,
+-        ID.mob.BEARCLAW_RABBIT + 21,
++        ID.mob.BEARCLAW_RABBIT + 20,
+     },
+ })
+ 
+diff --git a/scripts/battlefields/Bearclaw_Pinnacle/holy_cow.lua b/scripts/battlefields/Bearclaw_Pinnacle/holy_cow.lua
+index 0e95b1094c8a20e8fe5141f7a411cc3aef4c48e3..07bc18b54a64da699695566c0541b30680e5e7a4 100644
+--- a/scripts/battlefields/Bearclaw_Pinnacle/holy_cow.lua
++++ b/scripts/battlefields/Bearclaw_Pinnacle/holy_cow.lua
+@@ -10,6 +10,7 @@ local ID = zones[xi.zone.BEARCLAW_PINNACLE]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BEARCLAW_PINNACLE,
+     battlefieldId    = xi.battlefield.id.HOLY_COW,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(30),
+@@ -17,7 +18,10 @@ local content = Battlefield:new({
+     entryNpc         = 'Wind_Pillar_5',
+     exitNpc          = 'Wind_Pillar_Exit',
+     requiredKeyItems = { xi.keyItem.ZEPHYR_FAN, message = ID.text.ZEPHYR_RIPS },
+-    grantXP          = 4000,
++
++    grantXP            = 4000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content:addEssentialMobs({ 'Apis' })
+diff --git a/scripts/battlefields/Bearclaw_Pinnacle/when_hell_freezes_over.lua b/scripts/battlefields/Bearclaw_Pinnacle/when_hell_freezes_over.lua
+index 4fc6ea8af8559c22a8126a942a8939945a564011..37726fc8da972955771b40fc5e5cd7813fdd6f61 100644
+--- a/scripts/battlefields/Bearclaw_Pinnacle/when_hell_freezes_over.lua
++++ b/scripts/battlefields/Bearclaw_Pinnacle/when_hell_freezes_over.lua
+@@ -8,6 +8,7 @@ local bearclawID = zones[xi.zone.BEARCLAW_PINNACLE]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BEARCLAW_PINNACLE,
+     battlefieldId    = xi.battlefield.id.WHEN_HELL_FREEZES_OVER,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(15),
+@@ -15,7 +16,11 @@ local content = Battlefield:new({
+     entryNpc         = 'Wind_Pillar_3',
+     exitNpc          = 'Wind_Pillar_Exit',
+     requiredKeyItems = { xi.keyItem.ZEPHYR_FAN, message = bearclawID.text.ZEPHYR_RIPS },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
++
+     armouryCrates    =
+     {
+         bearclawID.mob.SNOW_DEVIL + 6,
+diff --git a/scripts/battlefields/Boneyard_Gully/like_the_wind.lua b/scripts/battlefields/Boneyard_Gully/like_the_wind.lua
+index ed61d987be28394af7fc3c417888ba7c93d5deb0..a85d787b1a7ad7ea19c183ad1ed6f6505fac899b 100644
+--- a/scripts/battlefields/Boneyard_Gully/like_the_wind.lua
++++ b/scripts/battlefields/Boneyard_Gully/like_the_wind.lua
+@@ -7,6 +7,7 @@
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BONEYARD_GULLY,
+     battlefieldId    = xi.battlefield.id.LIKE_THE_WIND,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(15),
+@@ -15,7 +16,9 @@ local content = Battlefield:new({
+     exitNpcs         = { '_082', '_084', '_086' },
+     requiredKeyItems = { xi.keyItem.MIASMA_FILTER },
+ 
+-    grantXP = 2000,
++    grantXP            = 2000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 3,
+ 
+     experimental = true,
+ })
+diff --git a/scripts/battlefields/Boneyard_Gully/sheep_in_antlions_clothing.lua b/scripts/battlefields/Boneyard_Gully/sheep_in_antlions_clothing.lua
+index 0152480f4a65da439e72e7d4cabb1be643a67c26..b99909b2a489cda378fad02601c29d3f372c564c 100644
+--- a/scripts/battlefields/Boneyard_Gully/sheep_in_antlions_clothing.lua
++++ b/scripts/battlefields/Boneyard_Gully/sheep_in_antlions_clothing.lua
+@@ -8,6 +8,7 @@ local boneyardGullyID = zones[xi.zone.BONEYARD_GULLY]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BONEYARD_GULLY,
+     battlefieldId    = xi.battlefield.id.SHEEP_IN_ANTLIONS_CLOTHING,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(15),
+@@ -21,7 +22,10 @@ local content = Battlefield:new({
+         boneyardGullyID.mob.TUCHULCHA + 10,
+         boneyardGullyID.mob.TUCHULCHA + 16,
+     },
+-    grantXP = 2500,
++
++    grantXP            = 2500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content.groups =
+diff --git a/scripts/battlefields/Boneyard_Gully/shell_we_dance.lua b/scripts/battlefields/Boneyard_Gully/shell_we_dance.lua
+index 9c32c96bc3b4ddadf094f430fe06eb9aa4f365e4..ef670fe84cda45ceb589487b6d7540faf63a7bc0 100644
+--- a/scripts/battlefields/Boneyard_Gully/shell_we_dance.lua
++++ b/scripts/battlefields/Boneyard_Gully/shell_we_dance.lua
+@@ -9,6 +9,7 @@ local boneyardGullyID = zones[xi.zone.BONEYARD_GULLY]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.BONEYARD_GULLY,
+     battlefieldId    = xi.battlefield.id.SHELL_WE_DANCE,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(30),
+@@ -23,7 +24,9 @@ local content = Battlefield:new({
+         boneyardGullyID.mob.PARATA + 26,
+     },
+ 
+-    grantXP = 3000,
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 12,
+ })
+ 
+ content.groups =
+diff --git a/scripts/battlefields/Mine_Shaft_2716/automaton_assault.lua b/scripts/battlefields/Mine_Shaft_2716/automaton_assault.lua
+index 2051b495a71b633f0abbfd89930998031e2af598..05201f50273d670af16ddba44ab5d67cfa18a9a4 100644
+--- a/scripts/battlefields/Mine_Shaft_2716/automaton_assault.lua
++++ b/scripts/battlefields/Mine_Shaft_2716/automaton_assault.lua
+@@ -10,14 +10,20 @@ local mineshaftID = zones[xi.zone.MINE_SHAFT_2716]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MINE_SHAFT_2716,
+     battlefieldId    = xi.battlefield.id.AUTOMATON_ASSAULT,
++    canLoseExp       = false,
+     maxPlayers       = 6,
+     levelCap         = 60,
+     timeLimit        = utils.minutes(15),
++    delayToExit      = 0,
+     index            = 4,
+     entryNpc         = '_0d0',
+     exitNpcs         = { '_0d1', '_0d2', '_0d3' },
+     requiredKeyItems = { xi.keyItem.SHAFT_GATE_OPERATING_DIAL, message = mineshaftID.text.SNAPS_IN_TWO, },
+-    grantXP          = 2000,
++
++    grantXP            = 2000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 3,
++
+     armouryCrates    =
+     {
+         mineshaftID.mob.HUME_AUTOMATON - 1,
+@@ -116,7 +122,7 @@ local earringTable =
+     [4] = { xi.item.ZEDOMAS_EARRING,     xi.item.GAYANJS_EARRING    }, -- Galka
+ }
+ 
+-local function getLootPool(battlefield)
++content.crateLoot = function(battlefield)
+     -- Get earrings based on race.
+     local key      = raceOffsets[battlefield:getLocalVar('initiatorRace')]
+     local earring1 = earringTable[key][1]
+@@ -140,19 +146,7 @@ local function getLootPool(battlefield)
+         },
+     }
+ 
+-    return lootTable or content.loot
+-end
+-
+-function content:handleOpenArmouryCrate(player, npc)
+-    npcUtil.openCrate(npc, function()
+-        local battlefield = player:getBattlefield()
+-        local lootPool    = getLootPool(battlefield)
+-
+-        self:handleLootRolls(battlefield, lootPool, npc, player:getMod(xi.mod.MOGHANCEMENT_GIL_BONUS_P))
+-        battlefield:setStatus(xi.battlefield.status.WON)
+-
+-        return true
+-    end)
++    return lootTable
+ end
+ 
+ return content:register()
+diff --git a/scripts/battlefields/Mine_Shaft_2716/bionic_bug.lua b/scripts/battlefields/Mine_Shaft_2716/bionic_bug.lua
+index 0fd102361cb0d3366aacb1465efd1e99569aff8e..c42f38cad0b1d53bd135a858da5969934c4b23f7 100644
+--- a/scripts/battlefields/Mine_Shaft_2716/bionic_bug.lua
++++ b/scripts/battlefields/Mine_Shaft_2716/bionic_bug.lua
+@@ -9,6 +9,7 @@ local mineShaft2716ID = zones[xi.zone.MINE_SHAFT_2716]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MINE_SHAFT_2716,
+     battlefieldId    = xi.battlefield.id.BIONIC_BUG,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 75,
+     timeLimit        = utils.minutes(30),
+@@ -16,7 +17,10 @@ local content = Battlefield:new({
+     entryNpc         = '_0d0',
+     exitNpcs         = { '_0d1', '_0d2', '_0d3' },
+     requiredKeyItems = { xi.keyItem.SHAFT_2716_OPERATING_LEVER, message = mineShaft2716ID.text.SNAPS_IN_TWO, },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content:addEssentialMobs({ 'Bugboy' })
+diff --git a/scripts/battlefields/Mine_Shaft_2716/pulling_the_strings.lua b/scripts/battlefields/Mine_Shaft_2716/pulling_the_strings.lua
+index b8df514cdda9d56b38ddf71a67a8f6c990bda728..028234305efbf38540e8b09450b9c77319c7435b 100644
+--- a/scripts/battlefields/Mine_Shaft_2716/pulling_the_strings.lua
++++ b/scripts/battlefields/Mine_Shaft_2716/pulling_the_strings.lua
+@@ -9,15 +9,21 @@ local mineshaftID = zones[xi.zone.MINE_SHAFT_2716]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MINE_SHAFT_2716,
+     battlefieldId    = xi.battlefield.id.PULLING_THE_STRINGS,
++    canLoseExp       = false,
+     maxPlayers       = 1,
+     levelCap         = 60,
+     allowSubjob      = false,
+     timeLimit        = utils.minutes(15),
++    delayToExit      = 0,
+     index            = 3,
+     entryNpc         = '_0d0',
+     exitNpcs         = { '_0d1', '_0d2', '_0d3' },
+     requiredKeyItems = { xi.keyItem.SHAFT_GATE_OPERATING_DIAL, message = mineshaftID.text.SNAPS_IN_TWO, },
+-    grantXP          = 2000,
++
++    grantXP            = 2000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 1,
++
+     armouryCrates    =
+     {
+         mineshaftID.mob.MOBLIN_FANTOCCINIMAN + 1,
+@@ -151,7 +157,7 @@ local lootTables =
+     [18] = { xi.item.ATTUNER, xi.item.TACTICAL_PROCESSOR, xi.item.DRUM_MAGAZINE, xi.item.EQUALIZER, xi.item.TARGET_MARKER, xi.item.MANA_CHANNELER, xi.item.ERASER, xi.item.SMOKE_SCREEN },
+ }
+ 
+-local function getLootPool(battlefield)
++content.crateLoot = function(battlefield)
+     -- Get loot table based on job. PUP gets two chances to drop an additional attachment.
+     local key            = battlefield:getLocalVar('initiatorJob')
+     local lootPool       = lootTables[key]
+@@ -191,19 +197,7 @@ local function getLootPool(battlefield)
+         })
+     end
+ 
+-    return lootTable or content.loot
+-end
+-
+-function content:handleOpenArmouryCrate(player, npc)
+-    npcUtil.openCrate(npc, function()
+-        local battlefield = player:getBattlefield()
+-        local lootPool    = getLootPool(battlefield)
+-
+-        self:handleLootRolls(battlefield, lootPool, npc, player:getMod(xi.mod.MOGHANCEMENT_GIL_BONUS_P))
+-        battlefield:setStatus(xi.battlefield.status.WON)
+-
+-        return true
+-    end)
++    return lootTable
+ end
+ 
+ return content:register()
+diff --git a/scripts/battlefields/Monarch_Linn/beloved_of_the_atlantes.lua b/scripts/battlefields/Monarch_Linn/beloved_of_the_atlantes.lua
+index f8bb5bfd11e8b452187e0e5ea0c2d4925d19b528..17506f4c6a23e7823f2c4d08bb06f1bc386581ca 100644
+--- a/scripts/battlefields/Monarch_Linn/beloved_of_the_atlantes.lua
++++ b/scripts/battlefields/Monarch_Linn/beloved_of_the_atlantes.lua
+@@ -3,12 +3,14 @@
+ -- Level 50 ENM
+ -- !addkeyitem MONARCH_BEARD
+ -----------------------------------
++require('scripts/globals/enm')
+ local monarchLinnID = zones[xi.zone.MONARCH_LINN]
+ -----------------------------------
+ 
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MONARCH_LINN,
+     battlefieldId    = xi.battlefield.id.BELOVED_OF_THE_ATLANTES,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 50,
+     timeLimit        = utils.minutes(30),
+@@ -16,9 +18,15 @@ local content = Battlefield:new({
+     entryNpc         = 'SD_Entrance',
+     exitNpcs         = { 'SD_BCNM_Exit_1', 'SD_BCNM_Exit_2', 'SD_BCNM_Exit_3' },
+     requiredKeyItems = { xi.keyItem.MONARCH_BEARD, message = monarchLinnID.text.TORN_FROM_YOUR_HANDS },
+-    grantXP          = 2500,
++    lootFromOpener   = true,
++
++    grantXP            = 2500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
++content.battlefieldEntry = xi.enm.startMonarchBeardCooldown
++
+ content.groups =
+ {
+     {
+diff --git a/scripts/battlefields/Monarch_Linn/bugard_in_the_clouds.lua b/scripts/battlefields/Monarch_Linn/bugard_in_the_clouds.lua
+index e171506f0980b091f9b3654f8dbad36da5f4308c..7ba0d67f4cf5796ee6c9a1c21543d7ca30c60a2f 100644
+--- a/scripts/battlefields/Monarch_Linn/bugard_in_the_clouds.lua
++++ b/scripts/battlefields/Monarch_Linn/bugard_in_the_clouds.lua
+@@ -3,12 +3,14 @@
+ -- Level 50 ENM
+ -- !addkeyitem MONARCH_BEARD
+ -----------------------------------
++require('scripts/globals/enm')
+ local monarchLinnID = zones[xi.zone.MONARCH_LINN]
+ -----------------------------------
+ 
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MONARCH_LINN,
+     battlefieldId    = xi.battlefield.id.BUGARD_IN_THE_CLOUDS,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 50,
+     timeLimit        = utils.minutes(15),
+@@ -16,9 +18,15 @@ local content = Battlefield:new({
+     entryNpc         = 'SD_Entrance',
+     exitNpcs         = { 'SD_BCNM_Exit_1', 'SD_BCNM_Exit_2', 'SD_BCNM_Exit_3' },
+     requiredKeyItems = { xi.keyItem.MONARCH_BEARD, message = monarchLinnID.text.TORN_FROM_YOUR_HANDS },
+-    grantXP          = 2500,
++    lootFromOpener   = true,
++
++    grantXP            = 2500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 3,
+ })
+ 
++content.battlefieldEntry = xi.enm.startMonarchBeardCooldown
++
+ content.groups =
+ {
+     {
+diff --git a/scripts/battlefields/Monarch_Linn/fire_in_the_sky.lua b/scripts/battlefields/Monarch_Linn/fire_in_the_sky.lua
+index 12ab9970bf1298a1939f6ae1238c2e83d15bb45d..260c3753409f711260ef6784c3e8353e0d577b1e 100644
+--- a/scripts/battlefields/Monarch_Linn/fire_in_the_sky.lua
++++ b/scripts/battlefields/Monarch_Linn/fire_in_the_sky.lua
+@@ -3,12 +3,14 @@
+ -- Level 40 ENM
+ -- !addkeyitem 674
+ -----------------------------------
++require('scripts/globals/enm')
+ local monarchLinnID = zones[xi.zone.MONARCH_LINN]
+ -----------------------------------
+ 
+ local content = Battlefield:new({
+     zoneId           = xi.zone.MONARCH_LINN,
+     battlefieldId    = xi.battlefield.id.FIRE_IN_THE_SKY,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 40,
+     timeLimit        = utils.minutes(15),
+@@ -16,9 +18,15 @@ local content = Battlefield:new({
+     entryNpc         = 'SD_Entrance',
+     exitNpcs         = { 'SD_BCNM_Exit_1', 'SD_BCNM_Exit_2', 'SD_BCNM_Exit_3' },
+     requiredKeyItems = { xi.keyItem.MONARCH_BEARD, message = monarchLinnID.text.TORN_FROM_YOUR_HANDS },
+-    grantXP = 2500,
++    lootFromOpener   = true,
++
++    grantXP            = 2500,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 3,
+ })
+ 
++content.battlefieldEntry = xi.enm.startMonarchBeardCooldown
++
+ content.groups =
+ {
+     {
+diff --git a/scripts/battlefields/Monarch_Linn/uninvited_guests.lua b/scripts/battlefields/Monarch_Linn/uninvited_guests.lua
+index 366b3b2b5d1e0a18689a32428b511b0ee6f50044..b29c958a945b2ec3ae259d6e8cf3bc67499f7c9e 100644
+--- a/scripts/battlefields/Monarch_Linn/uninvited_guests.lua
++++ b/scripts/battlefields/Monarch_Linn/uninvited_guests.lua
+@@ -4,6 +4,7 @@
+ -- !addkeyitem 720
+ -- TODO: Get key item usage message.
+ -----------------------------------
++require('scripts/globals/interaction/quest')
+ local monarchLinnID = zones[xi.zone.MONARCH_LINN]
+ -----------------------------------
+ 
+@@ -18,10 +19,22 @@ local content = BattlefieldQuest:new({
+     requiredKeyItems = { xi.keyItem.MONARCH_LINN_PATROL_PERMIT },
+     questArea        = xi.questLog.OTHER_AREAS,
+     quest            = xi.quest.id.otherAreas.UNINVITED_GUESTS,
+-    requiredVar      = 'Quest[4][81]Prog',
+-    requiredValue    = 1,
+ })
+ 
++local progressVar = Quest.getVarPrefix(content.questArea, content.quest) .. 'Prog'
++
++function content:entryRequirement(player, npc, isRegistrant, trade)
++    return player:getCharVar(progressVar) == 1
++end
++
++function content:onBattlefieldWin(player, battlefield)
++    if player:getCharVar(progressVar) == 1 then
++        player:setCharVar(progressVar, 2)
++    end
++
++    BattlefieldQuest.onBattlefieldWin(self, player, battlefield)
++end
++
+ content.groups =
+ {
+     {
+diff --git a/scripts/battlefields/Spire_of_Dem/you_are_what_you_eat.lua b/scripts/battlefields/Spire_of_Dem/you_are_what_you_eat.lua
+index e3c17b3e3b5214e57204a6b552053c1de54ccf88..42c8b0e7c3651ae1a8096d04445b54659eae0fc7 100644
+--- a/scripts/battlefields/Spire_of_Dem/you_are_what_you_eat.lua
++++ b/scripts/battlefields/Spire_of_Dem/you_are_what_you_eat.lua
+@@ -9,6 +9,7 @@ local spireOfDemID = zones[xi.zone.SPIRE_OF_DEM]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.SPIRE_OF_DEM,
+     battlefieldId    = xi.battlefield.id.YOU_ARE_WHAT_YOU_EAT,
++    canLoseExp       = false,
+     allowTrusts      = false,
+     maxPlayers       = 18,
+     levelCap         = 30,
+@@ -17,7 +18,10 @@ local content = Battlefield:new({
+     entryNpc         = '_0j0',
+     exitNpcs         = { '_0j1', '_0j2', '_0j3' },
+     requiredKeyItems = { xi.keyItem.CENSER_OF_ANTIPATHY, message = spireOfDemID.text.FADES_INTO_NOTHINGNESS },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content.groups =
+diff --git a/scripts/battlefields/Spire_of_Holla/simulant.lua b/scripts/battlefields/Spire_of_Holla/simulant.lua
+index 76a82ec5683597523eae8817bc5ff39a738e3ad6..14fe0110151129ddb5c30d13ecca4ed8bfdf8bf1 100644
+--- a/scripts/battlefields/Spire_of_Holla/simulant.lua
++++ b/scripts/battlefields/Spire_of_Holla/simulant.lua
+@@ -9,6 +9,7 @@ local spireOfHollaID = zones[xi.zone.SPIRE_OF_HOLLA]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.SPIRE_OF_HOLLA,
+     battlefieldId    = xi.battlefield.id.SIMULANT,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 30,
+     timeLimit        = utils.minutes(30),
+@@ -16,7 +17,11 @@ local content = Battlefield:new({
+     entryNpc         = '_0h0',
+     exitNpcs         = { '_0h1', '_0h2', '_0h3' },
+     requiredKeyItems = { xi.keyItem.CENSER_OF_ABANDONMENT, message = spireOfHollaID.text.FADES_INTO_NOTHINGNESS },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
++
+     armouryCrates    =
+     {
+         spireOfHollaID.mob.COGITATOR + 4,
+diff --git a/scripts/battlefields/Spire_of_Mea/playing_host.lua b/scripts/battlefields/Spire_of_Mea/playing_host.lua
+index ad33677ddec872237477111cada6d5ae2cfc4480..90e4e69af15ac98ec6217335f2c5dd63cc644658 100644
+--- a/scripts/battlefields/Spire_of_Mea/playing_host.lua
++++ b/scripts/battlefields/Spire_of_Mea/playing_host.lua
+@@ -9,6 +9,7 @@ local spireOfMeaID = zones[xi.zone.SPIRE_OF_MEA]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.SPIRE_OF_MEA,
+     battlefieldId    = xi.battlefield.id.PLAYING_HOST,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 30,
+     timeLimit        = utils.minutes(30),
+@@ -16,7 +17,11 @@ local content = Battlefield:new({
+     entryNpc         = '_0l0',
+     exitNpcs         = { '_0l1', '_0l2', '_0l3' },
+     requiredKeyItems = { xi.keyItem.CENSER_OF_ANIMUS, message = spireOfMeaID.text.FADES_INTO_NOTHINGNESS },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
++
+     armouryCrates    =
+     {
+         spireOfMeaID.mob.ENVIER + 4,
+diff --git a/scripts/battlefields/Spire_of_Vahzl/pulling_the_plug.lua b/scripts/battlefields/Spire_of_Vahzl/pulling_the_plug.lua
+index 941c39da27fdcf962e141be0e026075007fca7b9..b77a557e7cf77d0fa0091a7cc7efa3288ddcc319 100644
+--- a/scripts/battlefields/Spire_of_Vahzl/pulling_the_plug.lua
++++ b/scripts/battlefields/Spire_of_Vahzl/pulling_the_plug.lua
+@@ -9,6 +9,7 @@ local spireOfVahzlID = zones[xi.zone.SPIRE_OF_VAHZL]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.SPIRE_OF_VAHZL,
+     battlefieldId    = xi.battlefield.id.PULLING_THE_PLUG,
++    canLoseExp       = false,
+     allowTrusts      = false,
+     maxPlayers       = 18,
+     levelCap         = 50,
+@@ -17,7 +18,11 @@ local content = Battlefield:new({
+     entryNpc         = '_0n0',
+     exitNpcs         = { '_0n1', '_0n2', '_0n3' },
+     requiredKeyItems = { xi.keyItem.CENSER_OF_ACRIMONY, message = spireOfVahzlID.text.FADES_INTO_NOTHINGNESS },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
++
+     armouryCrates    =
+     {
+         spireOfVahzlID.mob.MEMORY_RECEPTACLE_RED + 9,
+diff --git a/scripts/battlefields/The_Shrouded_Maw/test_your_mite.lua b/scripts/battlefields/The_Shrouded_Maw/test_your_mite.lua
+index 6b1dd48dcbc019da2010a0a67bcd4340b2bfb947..6971cda9e906b0e80263fffe73a587d271f89b34 100644
+--- a/scripts/battlefields/The_Shrouded_Maw/test_your_mite.lua
++++ b/scripts/battlefields/The_Shrouded_Maw/test_your_mite.lua
+@@ -9,6 +9,7 @@ local ID = zones[xi.zone.THE_SHROUDED_MAW]
+ local content = Battlefield:new({
+     zoneId           = xi.zone.THE_SHROUDED_MAW,
+     battlefieldId    = xi.battlefield.id.TEST_YOUR_MITE,
++    canLoseExp       = false,
+     maxPlayers       = 18,
+     levelCap         = 40,
+     timeLimit        = utils.minutes(30),
+@@ -16,7 +17,10 @@ local content = Battlefield:new({
+     entryNpc         = 'MC_Entrance',
+     exitNpc          = 'Memento_Circle',
+     requiredKeyItems = { xi.keyItem.ASTRAL_COVENANT, message = ID.text.ASTRAL_DISINTEGRATES },
+-    grantXP          = 3000,
++
++    grantXP            = 3000,
++    grantXPAtCrate     = true,
++    recommendedPlayers = 6,
+ })
+ 
+ content:addEssentialMobs({ 'Pasuk' })
+diff --git a/scripts/enum/item.lua b/scripts/enum/item.lua
+index accfd3a549a26c6d99fbd14889b2577bd8d40aec..9088c2126164d3599d70c944ff9f73a54398d3f2 100644
+--- a/scripts/enum/item.lua
++++ b/scripts/enum/item.lua
+@@ -3374,6 +3374,7 @@ xi.item =
+     BOTTLE_OF_PSYCHOANIMA               = 5261,
+     BOTTLE_OF_HYSTEROANIMA              = 5262,
+     BOTTLE_OF_TERROANIMA                = 5263,
++    BOTTLE_OF_YELLOW_LIQUID             = 5264,
+     MISTMELT                            = 5265,
+     CHUNK_OF_SHUMEYO_SALT               = 5267,
+     CCB_POLYMER                         = 5268,
+diff --git a/scripts/globals/battlefield.lua b/scripts/globals/battlefield.lua
+index 15a31b2a7a5263786a65cb604ad1124c13522676..b97b4465dd335e36e49f898cee9186085563b8fc 100644
+--- a/scripts/globals/battlefield.lua
++++ b/scripts/globals/battlefield.lua
+@@ -412,6 +412,12 @@ end
+ --  - title: Title given to players upon victory (optional)
+ --  - grantXP: Amount of XP to grant upon victory (optional)
+ --  - grantXPLockout: If true, players can only receive the grantXP once per day, resetting at JST midnight. (optional)
++--  - lootFromOpener: Add crate items to the opener's treasure pool. Defaults to the first battlefield player's pool. (optional)
++--  - grantXPAtCrate: If true, the crate pays grantXP instead of the victory cutscene. Needs recommendedPlayers. Defaults to false. (optional)
++--  - recommendedPlayers: The largest group that gets the full grantXP at the crate. Larger groups get less EXP per player. (optional)
++--           ENM death and EXP reward rules: https://www.playonline.com/updateus/050224hu5ol2.html
++--           Recommended sizes and the cut for exceeding them: https://www.playonline.com/update/050421er1gb1.html
++--           Base EXP by ENM: https://wiki.ffo.jp/html/958.html
+ --  - lossEventParams: Parameters given to the loss event (32002). Defaults to none. (optional)
+ ---@diagnostic disable-next-line: duplicate-set-field
+ function Battlefield:new(data)
+@@ -438,9 +444,13 @@ function Battlefield:new(data)
+         obj.exitNpcs = { data.exitNpc }
+     end
+ 
+-    obj.title            = data.title
+-    obj.grantXP          = data.grantXP
+-    obj.grantXPLockout   = data.grantXPLockout
++    obj.title              = data.title
++    obj.grantXP            = data.grantXP
++    obj.grantXPAtCrate     = data.grantXPAtCrate
++    obj.recommendedPlayers = data.recommendedPlayers
++    obj.grantXPLockout     = data.grantXPLockout
++    obj.lootFromOpener     = data.lootFromOpener or false
++
+     obj.levelCap         = data.levelCap or 0
+     obj.allowSubjob      = (data.allowSubjob == nil or data.allowSubjob) or false
+     obj.allowTrusts      = data.allowTrusts or false
+@@ -817,6 +827,32 @@ function Battlefield.redirectEventUpdate(player, csid, option, npc)
+     end
+ end
+ 
++-- Clearance and requirements can change while the client has the menu open.
++local function canRegisterFromEntryMenu(content, player, npc)
++    local clearance = player:getStatusEffect(xi.effect.BATTLEFIELD)
++    if clearance then
++        return clearance:getPower() == content.battlefieldId and content:checkRequirements(player, npc, false, nil)
++    end
++
++    if player:getLocalVar('[BCNM]EnterExisting') ~= 0 then
++        return true
++    end
++
++    local trade = nil
++    if #content.tradeItems > 0 then
++        trade = player:getTrade()
++    end
++
++    if
++        player:getGMLevel() > 0 and
++        player:getVisibleGMLevel() >= 3
++    then
++        return true
++    end
++
++    return content:checkRequirements(player, npc, true, trade)
++end
++
+ -- The entry event asks for the zone's arenas in order.
+ -- Bits 0 to 3 of the option hold the arena the client wants to move into and bits 4 to 8 the menu index.
+ -- The client tries the next arena on WAIT (or no reply) then restarts from the first arena on INCREMENT_REQUEST.
+@@ -848,6 +884,12 @@ function Battlefield:onEntryEventUpdate(player, csid, option, npc)
+         return 0
+     end
+ 
++    if not canRegisterFromEntryMenu(self, player, npc) then
++        player:updateEvent(xi.battlefield.returnCode.REQS_NOT_MET)
++        player:setLocalVar('noPosUpdate', 1)
++        return 0
++    end
++
+     local result = player:registerBattlefield(self.battlefieldId, area, player:getID(), self)
+     local status = xi.battlefield.status.OPEN
+ 
+@@ -955,7 +997,7 @@ function Battlefield:onEventFinishWin(player, csid, option, npc)
+         player:addTitle(self.title)
+     end
+ 
+-    if self.grantXP then
++    if self.grantXP and not self.grantXPAtCrate then
+         if self.grantXPLockout then
+             if self:getVar(player, 'XP') > GetSystemTime() then
+                 return
+@@ -997,6 +1039,7 @@ function Battlefield:setupBattlefield(battlefield)
+ end
+ 
+ function Battlefield:onBattlefieldInitialize(battlefield)
++    battlefield:setWipeTime(0)
+     local hasMultipleAreas = not self.area
+     battlefield:addGroups(self.groups, hasMultipleAreas)
+ 
+@@ -1020,43 +1063,40 @@ function Battlefield:onBattlefieldInitialize(battlefield)
+ end
+ 
+ function Battlefield:onBattlefieldTick(battlefield, tick)
+-    local status        = battlefield:getStatus()
+-    local cutsceneTimer = battlefield:getLocalVar('cutsceneTimer')
+-    local isExiting     = status == xi.battlefield.status.LOST or status == xi.battlefield.status.WON
+-
+-    if isExiting then
+-        battlefield:setLocalVar('cutsceneTimer', cutsceneTimer - 1)
+-    end
+-
+-    -- Check that players haven't all died or that their dead time is over.
++    local status  = battlefield:getStatus()
+     local players = battlefield:getPlayers()
+-    self:handleWipe(battlefield, players)
+ 
+-    local hasTimeRemaining = xi.battlefield.SendTimePrompts(battlefield, players)
++    if status < xi.battlefield.status.WON then
++        self:handleWipe(battlefield, players)
+ 
+-    if not hasTimeRemaining then
+-        for _, player in pairs(players) do
+-            player:messageSpecial(zones[player:getZoneID()].text.TIME_IN_THE_BATTLEFIELD_IS_UP)
++        if not xi.battlefield.SendTimePrompts(battlefield, players) then
++            for _, player in pairs(players) do
++                player:messageSpecial(zones[player:getZoneID()].text.TIME_IN_THE_BATTLEFIELD_IS_UP)
++            end
++
++            battlefield:setStatus(xi.battlefield.status.LOST)
++            battlefield:cleanup(true)
++            return
+         end
+ 
+-        battlefield:setStatus(xi.battlefield.status.LOST)
+-        isExiting = true
++        status = battlefield:getStatus()
+     end
+ 
+-    if isExiting then
+-        -- Remaining in battlefield for an extended time
++    if status == xi.battlefield.status.WON then
++        local cutsceneTimer = battlefield:getLocalVar('cutsceneTimer')
+         if cutsceneTimer > 0 then
++            battlefield:setLocalVar('cutsceneTimer', cutsceneTimer - 1)
+             return
+         end
+-
+-        if status == xi.battlefield.status.LOST then
+-            for _, player in pairs(players) do
+-                player:messageSpecial(zones[player:getZoneID()].text.PARTY_MEMBERS_HAVE_FALLEN)
+-            end
++    elseif status == xi.battlefield.status.LOST then
++        for _, player in pairs(players) do
++            player:messageSpecial(zones[player:getZoneID()].text.PARTY_MEMBERS_HAVE_FALLEN)
+         end
+-
+-        battlefield:cleanup(true)
++    else
++        return
+     end
++
++    battlefield:cleanup(true)
+ end
+ 
+ function Battlefield:onBattlefieldRegister(player, battlefield)
+@@ -1087,7 +1127,7 @@ function Battlefield:onBattlefieldStatusChange(battlefield, status)
+ end
+ 
+ ---@diagnostic disable-next-line: duplicate-set-field
+-function Battlefield:battlefieldEntry(player, battlefield)
++function Battlefield:battlefieldEntry(player, battlefield, firstEnmEntry)
+ end
+ 
+ ---@diagnostic disable-next-line: duplicate-set-field
+@@ -1200,7 +1240,19 @@ function Battlefield:onBattlefieldEnter(player, battlefield)
+         player:printToPlayer('This battlefield has been marked as experimental.  Enemy levels have increased!', xi.msg.channel.NS_SHOUT)
+     end
+ 
+-    self:battlefieldEntry(player, battlefield)
++    local firstEnmEntry = false
++    -- Count each entrant once: https://wikiwiki.jp/ffxi/ENM
++    -- Retail treatment of players who leave early has not been verified.
++    if self.grantXPAtCrate then
++        local entrantVar = 'enmXPEntrant' .. player:getID()
++        firstEnmEntry = battlefield:getLocalVar(entrantVar) == 0
++        if firstEnmEntry then
++            battlefield:setLocalVar(entrantVar, 1)
++            battlefield:setLocalVar('enmXPEntrants', battlefield:getLocalVar('enmXPEntrants') + 1)
++        end
++    end
++
++    self:battlefieldEntry(player, battlefield, firstEnmEntry)
+ end
+ 
+ ---@diagnostic disable-next-line: duplicate-set-field
+@@ -1240,10 +1292,9 @@ end
+ 
+ function Battlefield:handleWipe(battlefield, players)
+     local wipeTime = battlefield:getWipeTime()
+-    local elapsed  = battlefield:getTimeInside()
+ 
+     -- If party has not yet wiped.
+-    if wipeTime <= 0 then
++    if wipeTime == 0 then
+         -- Return if any players are still alive
+         for _, player in pairs(players) do
+             if player:isAlive() then
+@@ -1255,7 +1306,7 @@ function Battlefield:handleWipe(battlefield, players)
+ 
+     -- Party has already wiped.
+     else
+-        if (elapsed - wipeTime) > utils.minutes(3) then
++        if battlefield:getTimeInside() - wipeTime > utils.minutes(3) then
+             battlefield:setStatus(xi.battlefield.status.LOST)
+         else
+             -- Cancel the wipe timer if any players are alive once again
+@@ -1316,30 +1367,67 @@ function Battlefield:handleAllMonstersDefeated(battlefield, mob)
+ end
+ 
+ function Battlefield:handleOpenArmouryCrate(player, npc)
++    local battlefield = player:getBattlefield()
++    if
++        not battlefield or
++        battlefield:getID() ~= self.battlefieldId or
++        npc:getBattlefield() ~= battlefield or
++        npc:getLocalVar('opened') ~= 0 or
++        not battlefield:setStatus(xi.battlefield.status.WON)
++    then
++        return
++    end
++
++    battlefield:setLocalVar('cutsceneTimer', self.delayToExit)
+     npcUtil.openCrate(npc, function()
+-        local battlefield = player:getBattlefield()
+-        self:handleLootRolls(battlefield, self.loot, npc, player:getMod(xi.mod.MOGHANCEMENT_GIL_BONUS_P))
+-        battlefield:setStatus(xi.battlefield.status.WON)
+-        battlefield:setLocalVar('cutsceneTimer', self.delayToExit)
++        local players = battlefield:getPlayers()
++        local loot    = self.crateLoot and self.crateLoot(battlefield) or self.loot
++        self:handleLootRolls(battlefield, loot, npc, player:getMod(xi.mod.MOGHANCEMENT_GIL_BONUS_P), player, players)
++
++        if self.grantXPAtCrate then
++            local entrants = math.max(#players, battlefield:getLocalVar('enmXPEntrants'))
++            local amount   = self.grantXP
++            -- Above the recommended size, round down before multiplying: https://wiki.ffo.jp/html/958.html
++            if entrants > self.recommendedPlayers then
++                amount = math.floor(amount / entrants) * self.recommendedPlayers
++            end
++
++            local alliance = {}
++            for _, member in ipairs(player:getAlliance()) do
++                alliance[member:getID()] = true
++            end
++
++            -- Use LSB's usual EXP range. The official ENM rules do not give a distance.
++            for _, member in ipairs(players) do
++                if
++                    alliance[member:getID()] and
++                    member:isAlive() and
++                    member:checkDistance(npc) <= 100
++                then
++                    member:addExp(amount)
++                end
++            end
++        end
+ 
+         return true
+     end)
+ end
+ 
+-function Battlefield:handleLootRolls(battlefield, lootTable, npc, gilBonusMod)
+-    local players = battlefield:getPlayers()
+-    local firstPlayer = players[1]
++function Battlefield:handleLootRolls(battlefield, lootTable, npc, gilBonusMod, opener, players)
++    players = players or battlefield:getPlayers()
++    if #players == 0 then
++        return
++    end
+ 
+-    local selectedLoot = utils.selectFromLootGroups(firstPlayer, lootTable)
+-    for _, entry in ipairs(selectedLoot) do
++    local lootOwner = self.lootFromOpener and opener or players[1]
++    for _, entry in ipairs(utils.selectFromLootGroups(lootOwner, lootTable)) do
+         if entry.itemId ~= xi.item.GIL then
+-            firstPlayer:addTreasure(entry.itemId, npc)
++            lootOwner:addTreasure(entry.itemId, npc)
+         else
+-            local gilBonusPct  = (100 + gilBonusMod) / 100
++            local gilBonusPct  = (100 + (gilBonusMod or 0)) / 100
+             local gilPerPlayer = entry.amount * gilBonusPct / #players
+-
+-            for _, player in ipairs(players) do
+-                npcUtil.giveCurrency(player, 'gil', gilPerPlayer, true)
++            for _, member in ipairs(players) do
++                npcUtil.giveCurrency(member, 'gil', gilPerPlayer, true)
+             end
+         end
+     end
+diff --git a/scripts/globals/enm.lua b/scripts/globals/enm.lua
+index 5e685961a2193fff504d1458296002e65a5b5274..0fc70600fbc6f55eca7c57dcf2d279566e3a34c4 100644
+--- a/scripts/globals/enm.lua
++++ b/scripts/globals/enm.lua
+@@ -9,6 +9,8 @@
+ xi = xi or {}
+ xi.enm = xi.enm or {}
+ 
++local monarchBeardCooldownVar = '[ENM]MonarchBeard'
++
+ local cutscenes =
+ {
+     ['Moritz' ] = { introduction = 10028, recurring = 10029, default = 10027 },
+@@ -23,7 +25,7 @@ local enmOptionToEnablementCriteria =
+     [  2] = { missionReq = xi.mission.id.cop.THE_RITES_OF_LIFE,    cooldownPlayerVar = '[ENM]antipathyTimer'   }, --Spire Of Dem
+     [  3] = { missionReq = xi.mission.id.cop.THE_RITES_OF_LIFE,    cooldownPlayerVar = '[ENM]animusTimer'      }, --Spire Of Mea
+     [  4] = { missionReq = xi.mission.id.cop.SLANDEROUS_UTTERINGS, cooldownPlayerVar = '[ENM]acrimonyTimer'    }, --Spire Of Vahzl
+-    [  5] = { missionReq = xi.mission.id.cop.AN_ETERNAL_MELODY,    cooldownPlayerVar = '[ENM]MonarchBeard'     }, --Monarch Linn
++    [  5] = { missionReq = xi.mission.id.cop.AN_ETERNAL_MELODY,    cooldownPlayerVar = monarchBeardCooldownVar }, --Monarch Linn
+     [  6] = { missionReq = xi.keyItem.PSOXJA_PASS,                 cooldownPlayerVar = '[ENM]AstralCovenant'   }, --The Shrouded Maw
+     [  7] = { missionReq = nil,                                    cooldownPlayerVar = '[ENM]OperatingLever'   }, --Mine Shaft 2716 Lever
+     [  8] = { missionReq = nil,                                    cooldownPlayerVar = '[ENM]ZephyrFan'        }, --Bearclaw Pinnacle
+@@ -31,6 +33,14 @@ local enmOptionToEnablementCriteria =
+     [100] = { missionReq = nil,                                    cooldownPlayerVar = '[ENM]GateDial'         }, --Mine Shaft 2716 Dial
+ }
+ 
++-- The five-day cooldown starts on entry: https://www.playonline.com/updateus/050224hu5ol2.html
++-- Morangeart and the Monarch Beard: https://wiki.ffo.jp/html/4013.html
++xi.enm.startMonarchBeardCooldown = function(_, player, battlefield, firstEnmEntry)
++    if firstEnmEntry then
++        player:setCharVar(monarchBeardCooldownVar, VanadielTime() + xi.settings.main.ENM_COOLDOWN * 3600)
++    end
++end
++
+ local function hasPlayerTriggeredEnmCoolDown(player)
+     for _, v in pairs(enmOptionToEnablementCriteria) do
+         if player:getCharVar(v.cooldownPlayerVar) > 0 then
+diff --git a/scripts/quests/otherAreas/Uninvited_Guests.lua b/scripts/quests/otherAreas/Uninvited_Guests.lua
+index d3d31dbaca05dee06d654acceda265efc3e5dc16..25a2fa5f4ca844c9736fb1299f72447bf0a2095f 100644
+--- a/scripts/quests/otherAreas/Uninvited_Guests.lua
++++ b/scripts/quests/otherAreas/Uninvited_Guests.lua
+@@ -119,7 +119,7 @@ local generateReward = function(player)
+ end
+ 
+ -----------------------------------
+--- Give item (or gil) reward to player.
++-- Give item reward to player.
+ -----------------------------------
+ local giveReward = function(player)
+     local rewardID = player:getCharVar(var.QUEST_REWARD)
+@@ -134,12 +134,8 @@ local giveReward = function(player)
+         return
+     end
+ 
+-    -- The first clear pays 10,000 gil on top of the item per JP wiki.
+-    if not player:hasCompletedQuest(xi.questLog.OTHER_AREAS, xi.quest.id.otherAreas.UNINVITED_GUESTS) then
+-        npcUtil.giveCurrency(player, 'gil', 10000)
+-    end
+-
+     if quest:complete(player) then
++        player:delCurrentQuest(quest.areaId, quest.questId)
+         quest:setVar(player, var.CONQUEST_WAIT, NextConquestTally())
+         player:setCharVar(var.QUEST_REWARD, 0)
+     end
+@@ -150,6 +146,124 @@ quest.reward =
+     title = xi.title.MONARCH_LINN_PATROL_GUARD,
+ }
+ 
++local justinius =
++{
++    ['Justinius'] =
++    {
++        onTrigger = function(player, npc)
++            local questProgress        = quest:getVar(player, var.PROGRESS)
++            local conquestWaitFinished = quest:getVar(player, var.CONQUEST_WAIT) < NextConquestTally()
++
++            if questProgress == phase.WAITING_IN_VICTORY then
++                local completed = player:hasCompletedQuest(quest.areaId, quest.questId)
++
++                -- Recover an accepted patrol whose progress variable is missing.
++                if
++                    not completed and
++                    player:hasKeyItem(xi.keyItem.MONARCH_LINN_PATROL_PERMIT)
++                then
++                    quest:setVar(player, var.PROGRESS, phase.GO_TO_MONARCH_LINN)
++                    return quest:event(571)
++                elseif not conquestWaitFinished then
++                    return
++                elseif completed then
++                    return quest:progressEvent(573)
++                end
++
++                return quest:progressEvent(570)
++            end
++
++            -- Player tried the battle and either lost or warped out.
++            if
++                questProgress == phase.GO_TO_MONARCH_LINN and
++                not player:hasKeyItem(xi.keyItem.MONARCH_LINN_PATROL_PERMIT)
++            then
++                questProgress = phase.RETURNING_IN_DEFEAT
++                quest:setVar(player, var.PROGRESS, questProgress)
++            end
++
++            -- Go to Monarch Linn.
++            if questProgress == phase.GO_TO_MONARCH_LINN then
++                return quest:event(571)
++
++            -- Victory. Give reward.
++            elseif questProgress == phase.RETURNING_IN_VICTORY then
++                return quest:progressEvent(572)
++
++            -- Reissue key item after failure. Player has waited for conquest tally.
++            elseif
++                questProgress == phase.WAITING_IN_DEFEAT and
++                conquestWaitFinished
++            then
++                return quest:progressEvent(574)
++
++            -- Report the defeat and start the wait.
++            elseif questProgress == phase.RETURNING_IN_DEFEAT then
++                return quest:progressEvent(575)
++
++            -- Remind the player to wait for the next tally.
++            elseif questProgress == phase.WAITING_IN_DEFEAT then
++                return quest:event(575)
++            end
++        end,
++    },
++
++    onEventFinish =
++    {
++        [570] = function(player, csid, option, npc)
++            if
++                option == 1 and
++                player:getQuestStatus(quest.areaId, quest.questId) == xi.questStatus.QUEST_ACCEPTED and
++                quest:getVar(player, var.PROGRESS) == phase.WAITING_IN_VICTORY and
++                quest:getVar(player, var.CONQUEST_WAIT) < NextConquestTally() and
++                not player:hasKeyItem(xi.keyItem.MONARCH_LINN_PATROL_PERMIT)
++            then
++                startQuest(player)
++            end
++        end,
++
++        -- Victory; Wait gets set with Reward.
++        [572] = function(player, csid, option, npc)
++            if
++                option == 0 and
++                quest:getVar(player, var.PROGRESS) == phase.RETURNING_IN_VICTORY
++            then
++                giveReward(player)
++            end
++        end,
++
++        -- Repeat quest
++        [573] = function(player, csid, option, npc)
++            if
++                option == 1 and
++                player:hasCompletedQuest(quest.areaId, quest.questId) and
++                quest:getVar(player, var.PROGRESS) == phase.WAITING_IN_VICTORY and
++                quest:getVar(player, var.CONQUEST_WAIT) < NextConquestTally()
++            then
++                startQuest(player)
++            end
++        end,
++
++        -- Repeat quest after failure (and waiting until next conquest).
++        [574] = function(player, csid, option, npc)
++            if
++                quest:getVar(player, var.PROGRESS) == phase.WAITING_IN_DEFEAT and
++                quest:getVar(player, var.CONQUEST_WAIT) < NextConquestTally()
++            then
++                startQuest(player)
++            end
++        end,
++
++        -- Player has failed and must wait until conquest to retry.
++        [575] = function(player, csid, option, npc)
++            if quest:getVar(player, var.PROGRESS) == phase.RETURNING_IN_DEFEAT then
++                quest:setVar(player, var.CONQUEST_WAIT, NextConquestTally())
++                quest:setVar(player, var.PROGRESS, phase.WAITING_IN_DEFEAT)
++            end
++        end,
++    },
++}
++
+ quest.sections =
+ {
+     {
+@@ -174,101 +288,18 @@ quest.sections =
+ 
+     {
+         check = function(player, status, vars)
+-            return (status == xi.questStatus.QUEST_ACCEPTED) or (status == xi.questStatus.QUEST_COMPLETED)
++            return status == xi.questStatus.QUEST_ACCEPTED
+         end,
+ 
+-        [xi.zone.MONARCH_LINN] =
+-        {
+-            -- Battlefield Win
+-            onEventFinish =
+-            {
+-                [32001] = function(player, csid, option, npc)
+-                    quest:setVar(player, var.PROGRESS, phase.RETURNING_IN_VICTORY)
+-                end,
+-            },
+-        },
+-
+-        [xi.zone.TAVNAZIAN_SAFEHOLD] =
+-        {
+-            ['Justinius'] =
+-            {
+-                onTrigger = function(player, npc)
+-                    local questProgress        = quest:getVar(player, var.PROGRESS)
+-                    local conquestWaitFinished = quest:getVar(player, var.CONQUEST_WAIT) < NextConquestTally()
+-                    local rewardID             = player:getCharVar(var.QUEST_REWARD)
+-
+-                    -- Player tried the battle and either lost or warped out.
+-                    if
+-                        questProgress == 1 and
+-                        not player:hasKeyItem(xi.keyItem.MONARCH_LINN_PATROL_PERMIT)
+-                    then
+-                        questProgress = phase.RETURNING_IN_DEFEAT
+-                        quest:setVar(player, var.PROGRESS, questProgress)
+-                    end
+-
+-                    -- Go to Monarch Linn.
+-                    if questProgress == phase.GO_TO_MONARCH_LINN then
+-                        return quest:event(571)
+-
+-                    -- Victory. Give reward.
+-                    elseif
+-                        questProgress == phase.RETURNING_IN_VICTORY or
+-                        rewardID > 0
+-                    then
+-                        return quest:progressEvent(572)
+-
+-                    -- Reissue key item after victory. Player has waited for conquest tally.
+-                    elseif
+-                        questProgress == phase.WAITING_IN_VICTORY and
+-                        conquestWaitFinished
+-                    then
+-                        return quest:progressEvent(573)
+-
+-                    -- Reissue key item after failure. Player has waited for conquest tally.
+-                    elseif
+-                        questProgress == phase.WAITING_IN_DEFEAT and
+-                        conquestWaitFinished
+-                    then
+-                        return quest:progressEvent(574)
+-
+-                    -- Failure. Player must wait until next conquest tally.
+-                    elseif
+-                        questProgress == phase.RETURNING_IN_DEFEAT or
+-                        questProgress == phase.WAITING_IN_DEFEAT
+-                    then
+-                        return quest:progressEvent(575)
+-                    end
+-                end,
+-            },
+-
+-            onEventFinish =
+-            {
+-                -- Victory; Wait gets set with Reward.
+-                [572] = function(player, csid, option, npc)
+-                    giveReward(player)
+-                end,
+-
+-                -- Repeat quest
+-                [573] = function(player, csid, option, npc)
+-                    if option == 1 then
+-                        startQuest(player)
+-                    end
+-                end,
++        [xi.zone.TAVNAZIAN_SAFEHOLD] = justinius,
++    },
+ 
+-                -- Repeat quest after failure (and waiting until next conquest).
+-                [574] = function(player, csid, option, npc)
+-                    startQuest(player)
+-                end,
++    {
++        check = function(player, status, vars)
++            return status == xi.questStatus.QUEST_COMPLETED
++        end,
+ 
+-                -- Player has failed and must wait until conquest to retry.
+-                [575] = function(player, csid, option, npc)
+-                    if quest:getVar(player, var.PROGRESS) == phase.RETURNING_IN_DEFEAT then
+-                        quest:setVar(player, var.CONQUEST_WAIT, NextConquestTally())
+-                        quest:setVar(player, var.PROGRESS, phase.WAITING_IN_DEFEAT)
+-                    end
+-                end,
+-            },
+-        },
++        [xi.zone.TAVNAZIAN_SAFEHOLD] = justinius,
+     },
+ }
+ 
+diff --git a/scripts/specs/core/CBattlefield.lua b/scripts/specs/core/CBattlefield.lua
+index acc9bb97bc2ad9f468768d8e7d7489d13ca80cd7..23072f092f129c229d3affb0c0d32510539d96c9 100644
+--- a/scripts/specs/core/CBattlefield.lua
++++ b/scripts/specs/core/CBattlefield.lua
+@@ -126,7 +126,7 @@ function CBattlefield:setRecord(name, seconds)
+ end
+ 
+ ---@param status integer
+----@return nil
++---@return boolean
+ function CBattlefield:setStatus(status)
+ end
+ 
+diff --git a/scripts/zones/Tavnazian_Safehold/npcs/Morangeart.lua b/scripts/zones/Tavnazian_Safehold/npcs/Morangeart.lua
+index 5e71bfa4ce64bef2b55605aae32ba3ac67bcec28..6e68c024ce11eb4a9f4d6362e6a7ce60f935743d 100644
+--- a/scripts/zones/Tavnazian_Safehold/npcs/Morangeart.lua
++++ b/scripts/zones/Tavnazian_Safehold/npcs/Morangeart.lua
+@@ -14,7 +14,7 @@ entity.onTrigger = function(player, npc)
+         if player:hasKeyItem(xi.keyItem.MONARCH_BEARD) then
+             player:startEvent(520)
+         else
+-            if monarchBeardCD < VanadielTime() then
++            if monarchBeardCD <= VanadielTime() then
+                 player:startEvent(521)
+             else
+                 player:startEvent(522, monarchBeardCD)
+@@ -29,9 +29,13 @@ entity.onEventUpdate = function(player, csid, option)
+ end
+ 
+ entity.onEventFinish = function(player, csid, option)
+-    if csid == 521 then
++    if
++        csid == 521 and
++        player:getCurrentMission(xi.mission.log_id.COP) > xi.mission.id.cop.AN_ETERNAL_MELODY and
++        not player:hasKeyItem(xi.keyItem.MONARCH_BEARD) and
++        player:getCharVar('[ENM]MonarchBeard') <= VanadielTime()
++    then
+         npcUtil.giveKeyItem(player, xi.keyItem.MONARCH_BEARD)
+-        player:setCharVar('[ENM]MonarchBeard', VanadielTime() + (xi.settings.main.ENM_COOLDOWN * 3600)) -- Current time + (ENM_COOLDOWN*1hr in seconds)
+     end
+ end
+ 
+diff --git a/src/map/battlefield_handler.cpp b/src/map/battlefield_handler.cpp
+index 3bdd50aa6121238d72100346fa53b947f97cd056..8518af28745c97ec4c6cc1a96c9fcacd646cd432 100644
+--- a/src/map/battlefield_handler.cpp
++++ b/src/map/battlefield_handler.cpp
+@@ -277,6 +277,11 @@ uint8 CBattlefieldHandler::RegisterBattlefield(CCharEntity* PChar, const Battlef
+     // Registered battlefields are only found through the Battlefield Status Effect that names them
+     if (PBattlefield)
+     {
++        if (PBattlefield->GetID() != registration.id)
++        {
++            return BATTLEFIELD_RETURN_CODE_REQS_NOT_MET;
++        }
++
+         RemoveOtherRegistrations(PChar, PBattlefield);
+ 
+         // Reset their progress var to 0 and proceed to attempt to enter them into the BCNM
+diff --git a/src/map/lua/lua_battlefield.cpp b/src/map/lua/lua_battlefield.cpp
+index 7972b435c5c598f9b6aae1601748c818db85f999..0dcabed21cd6e1821658986fc2ef52773922a64c 100644
+--- a/src/map/lua/lua_battlefield.cpp
++++ b/src/map/lua/lua_battlefield.cpp
+@@ -267,16 +267,35 @@ bool CLuaBattlefield::cleanup(bool cleanup)
+     return m_PLuaBattlefield->CanCleanup(cleanup);
+ }
+ 
++namespace
++{
++// A finished battlefield keeps its first result.
++auto setOpenStatus(CBattlefield& battlefield, uint8 status) -> bool
++{
++    if (battlefield.GetStatus() >= BATTLEFIELD_STATUS_WON)
++    {
++        return false;
++    }
++
++    battlefield.SetStatus(status);
++    return true;
++}
++} // namespace
++
+ void CLuaBattlefield::win()
+ {
+-    m_PLuaBattlefield->SetStatus(static_cast<uint8>(BATTLEFIELD_STATUS_WON));
+-    m_PLuaBattlefield->CanCleanup(true);
++    if (setOpenStatus(*m_PLuaBattlefield, static_cast<uint8>(BATTLEFIELD_STATUS_WON)))
++    {
++        m_PLuaBattlefield->CanCleanup(true);
++    }
+ }
+ 
+ void CLuaBattlefield::lose()
+ {
+-    m_PLuaBattlefield->SetStatus(static_cast<uint8>(BATTLEFIELD_STATUS_LOST));
+-    m_PLuaBattlefield->CanCleanup(true);
++    if (setOpenStatus(*m_PLuaBattlefield, static_cast<uint8>(BATTLEFIELD_STATUS_LOST)))
++    {
++        m_PLuaBattlefield->CanCleanup(true);
++    }
+ }
+ 
+ void CLuaBattlefield::addGroups(const sol::table& groups, bool hasMultipleArenas)
+@@ -746,7 +765,11 @@ void CLuaBattlefield::Register()
+     SOL_REGISTER("setTimeLimit", CLuaBattlefield::setTimeLimit);
+     SOL_REGISTER("setWipeTime", CLuaBattlefield::setWipeTime);
+     SOL_REGISTER("setRecord", CLuaBattlefield::setRecord);
+-    SOL_REGISTER("setStatus", CLuaBattlefield::setStatus);
++    // Scripts need the answer. The class keeps its declaration, so no other file has to be rebuilt.
++    lua[className]["setStatus"] = [](CLuaBattlefield& self, uint8 status) -> bool
++    {
++        return setOpenStatus(*self.GetBattlefield(), status);
++    };
+     SOL_REGISTER("insertEntity", CLuaBattlefield::insertEntity);
+     SOL_REGISTER("cleanup", CLuaBattlefield::cleanup);
+     SOL_REGISTER("win", CLuaBattlefield::win);

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "rules": [
+    {"id": "nm_respawn", "group": "World", "title": "Long NM respawn time", "type": "choice", "default": 100,
+     "choices": [[100, "Normal"], [75, "75%"], [50, "50%"], [25, "25%"]], "effect": "next",
+     "help": "Shortens the wait for the saved notorious monster schedules. Waits that are already running keep their original time."},
+    {"id": "land_kings", "group": "World", "title": "Land kings", "type": "choice", "default": 0,
+     "choices": [[0, "Trade items to spawn"], [1, "Timed respawn"]], "effect": "restart",
+     "help": "Timed respawn brings back one of each pair (Fafnir or Nidhogg, Adamantoise or Aspidochelone, Behemoth or King Behemoth) after 21 to 24 hours. Trading an item has no effect while it is on."},
+    {"id": "signet", "group": "World", "title": "Keep Signet, Sanction and Sigil", "type": "switch", "default": 0, "effect": "now",
+     "help": "An effect you have earned stays until you replace or cancel it. Turning this off restores the time that was left."},
+    {"id": "quest_waits", "group": "World", "title": "Short quest waits", "type": "switch", "default": 1, "effect": "now",
+     "help": "Crafted artifact armor and the Apocalypse Nigh quest line wait a minute where they would wait for a new day. Items, story order and zoning still apply."},
+    {"id": "battlefield_mates", "group": "Squad", "title": "Squadmates in party battles", "type": "switch", "default": 1, "effect": "recall",
+     "help": "Personal squadmates may enter battles for three or more that refuse ordinary Trusts. In Salvage, Nyzul Isle and Dynamis they share your level and locks. Off means ordinary Trust rules for everyone."},
+    {"id": "auction_era", "group": "Market", "title": "Provisioner stock", "type": "choice", "default": 0,
+     "choices": [[0, "All supplies"], [75, "Level 75 and below"]], "effect": "market",
+     "help": "Limits what LSB Provisioner puts up for sale. Your own listings and bids are never hidden."},
+    {"id": "pankration", "group": "Pankration", "title": "Pankration", "type": "switch", "default": 1, "effect": "now",
+     "help": "Opens the Pit for local matches. Your monsters, jettons and standings are kept while it is off."},
+    {"id": "mesh_receipt", "group": "Startup experiments", "title": "Reuse map file checks", "type": "switch", "default": 0, "effect": "restart",
+     "help": "Skips re-reading unchanged navigation files at startup. A changed, restored or uncertain file is always checked in full."},
+    {"id": "read_ahead", "group": "Startup experiments", "title": "Read-ahead", "type": "choice", "default": 0,
+     "choices": [[0, "Off"], [2, "Two workers"], [4, "Four workers"]], "effect": "restart",
+     "help": "Loads server files into memory while the database starts. Compare the Startup line in Server logs before keeping it on."}
+  ]
+}

@@ -13,6 +13,7 @@ final class LauncherSettingsCatalog {
             ClientSettingsEditors.display(activity),
             WorldSettingsEditors.controller(activity),
             WorldSettingsEditors.server(activity),
+            SoloRulesEditor.rules(activity),
             WorldSettingsEditors.build(activity),
             ClientSettingsEditors.diagnostics(activity)
         );

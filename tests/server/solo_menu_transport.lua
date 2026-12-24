@@ -11,11 +11,11 @@ describe('Android squad menu transport', function()
             file:close()
             assert(os.rename(signals .. '/signal.tmp', signals .. '/' .. name))
         end
-        local function await(name)
+        local function await(name, directory)
             local deadline = os.time() + 65
             repeat
                 xi.test.world:tick()
-                local file = io.open(signals .. '/' .. name)
+                local file = io.open((directory or signals) .. '/' .. name)
                 if file then file:close() return end
                 ffi.C.usleep(20000)
             until os.time() >= deadline
@@ -38,7 +38,31 @@ describe('Android squad menu transport', function()
         character:setPos(12.5, 1.25, -42.75, 64)
         character:setGil(3456)
         character:addItem(xi.item.FIRE_CRYSTAL, 3)
+        for _, container in ipairs({ xi.inv.MOGCASE, xi.inv.WARDROBE }) do
+            if character:getContainerSize(container) == 0 then character:changeContainerSize(container, 30) end
+        end
+        character:changeContainerSize(xi.inv.MOGSACK, 1 - character:getContainerSize(xi.inv.MOGSACK)) -- One slot is soon full.
+        character:addItem(xi.item.LEATHER_BANDANA)
+        character:addItem({ id = xi.item.LEATHER_BANDANA, signature = 'Mira' })
+        character:addItem(xi.item.BRONZE_CAP)
+        character:equipItem(xi.item.BRONZE_CAP)
+        SetServerVariable('[HHRule]nm_respawn', 0)
+        xi.handheldSolo.reloadRules()
         signal('owner-in', tostring(owner:getID()))
+
+        -- The rule is cached until the supervisor announces a change.
+        SetServerVariable('[HHRule]nm_respawn', 26)
+        assert(xi.handheldSolo.rule('nm_respawn') == 100, 'rule was read without an announcement')
+        await('rules.json', os.getenv('XI_HANDHELD_MENU_DIR'))
+        local tries = 0
+        while xi.handheldSolo.rule('nm_respawn') ~= 25 and tries < 200 do
+            xi.test.world:tick()
+            ffi.C.usleep(20000)
+            tries = tries + 1
+        end
+        assert(xi.handheldSolo.rule('nm_respawn') == 25, 'the saved rule never reached the map')
+        SetServerVariable('[HHRule]nm_respawn', 0)
+        signal('rules-read')
 
         await('called')
         local active = assert(mate(GetPlayerByID(owner:getID())), 'Call did not create the owner’s real Trust')

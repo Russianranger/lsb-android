@@ -56,6 +56,15 @@ final class SquadMenuClient implements AutoCloseable {
         return capability(true);
     }
 
+    /** Features the running map offers, by name. Empty for a world built by an earlier launcher. */
+    JSONObject features() {
+        try {
+            JSONObject marker = read("capability.json", 2048);
+            JSONObject features = marker == null || marker.optInt("protocol") != 1 || marker.optInt("pid") < 1 ? null : marker.optJSONObject("features");
+            return features == null ? new JSONObject() : features;
+        } catch (Exception e) { return new JSONObject(); }
+    }
+
     private boolean capability(boolean companion) {
         try {
             JSONObject marker = read("capability.json", 2048);
@@ -100,8 +109,11 @@ final class SquadMenuClient implements AutoCloseable {
                 }
                 Thread.sleep(100);
             } while (System.nanoTime() < deadline);
-            if ("map".equals(action) || "inventory".equals(action)) {
+            if ("map".equals(action) || "inventory".equals(action) || "storage".equals(action) || "guilds".equals(action)) {
                 throw new IOException("The server did not respond. Check that your character is in the world.");
+            }
+            if ("storage_move".equals(action)) {
+                throw new IOException("The game did not confirm the move. Check both containers before you try again.");
             }
             throw new IOException("The server did not confirm the request. Refresh the roster to check the result.");
         }
