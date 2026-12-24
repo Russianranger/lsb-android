@@ -151,7 +151,7 @@ jobs:
       - name: Sign the tested package with the original key
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/perf/steady-30-fps')
         env:
-          ORIGINAL_KEYSTORE: ${{ secrets.LSB_SIGNING_KEYSTORE }}
+          ORIGINAL_KEYSTORE: ${{ secrets.LSB_ANDROID_KEYSTORE }}
         run: |
           set -o pipefail # A refused key has to fail this step, not only print a line.
           if [ -z "$ORIGINAL_KEYSTORE" ]; then echo 'No original key in this repository. Nothing was signed for updates.'; exit 0; fi

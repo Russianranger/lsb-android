@@ -57,7 +57,7 @@ Native = the pinned map engine plays it through its own NPCs, packets and script
 | H3 standard server | done | | | With solo features off, the prepared source is byte for byte the one that 0.8.8 builds. Built in full here, staged on the same world, deployed and played. All solo data is kept. | |
 | H3 offline | device | | | Rehearsal starts every world with no network at all | Airplane mode on the Thor |
 | H4 advanced scenarios | done | `solo_test_world.py` | | A ready-made world with six prepared characters. The map engine signs in as each and passes its entrance. Imported, started and rolled back through the launcher's own actions. | |
-| H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_SIGNING_KEYSTORE` (base64), or signing it on a PC |
+| H4 signed APK | blocked | `scripts/sign-apk.py`, `build.yml` | | The original key is not in this workspace or the repository. CI builds and tests the package with a throwaway key. `sign-apk.py` signs that same package, only with the original certificate. | Owner: the keystore from `LSB-Android-preview-signing.zip`, as the repository secret `LSB_ANDROID_KEYSTORE` (base64), or signing it on a PC |
 
 ## Evidence
 
