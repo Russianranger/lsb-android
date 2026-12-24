@@ -14,6 +14,19 @@ Android version code 93. One launcher update and one server rebuild. Your charac
 
 **Settings → Solo rules** holds every switch. Nothing that changes the difficulty is on by default, except squadmates in party battles and the short quest waits, which you can turn off.
 
+## Also new since 0.8.4
+
+0.8.5 to 0.8.8 were not published as releases, so this one brings their changes too.
+
+- **Second screen** (0.8.5). Squadmates, a live map, your bag and shortcuts on the lower display of a Thor. It starts off: **Settings → Display & performance → Second screen companion**.
+- **Faster server updates** (0.8.6). Step 2 keeps its workspace and compiles only what changed. The first build after 0.8.4 still compiles everything.
+- **Solo quests and guilds** (0.8.7). Shorter waits for the boarding permit and automaton upgrades. A called mate can meet an Artifact Armor quest's job requirement. A contract with every guild at once, and guild shops that restock daily.
+- **Update preview and storage** (0.8.8). **Build → Preview update** names the next step before anything is compiled. **Manage backups and storage** shows what takes space and what can go.
+
+## Install
+
+Install the signed APK over your existing app. Never uninstall, because that deletes the app's data. Your current world keeps running on the new launcher, and the server rebuild can wait until you want the new features. [From 0.8.8](handheld-solo-world.md#update-from-088-to-090) · [From 0.8.3 or 0.8.4](handheld-solo-world.md#update-from-083-or-084-to-090)
+
 [Guide and upgrade steps](handheld-solo-world.md#new-in-090) · [Thor test route](TESTING-0.9.0.md) · [Pankration](pankration.md) · [Battles covered](battle-coverage-0.9.0.md) · [Weapon effects](weapon-effects-0.9.0.md) · [Quest waits](quest-waits-0.9.0.md) · [Sources](provenance-0.9.0.md)
 
 ## Good to know
