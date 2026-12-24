@@ -3,7 +3,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import struct
 import tarfile
 import tempfile
@@ -106,6 +108,84 @@ class MeshTests(unittest.TestCase):
         self.http.reset_mock()
         self.ensure()
         self.http.assert_not_called()
+
+    def headers_read(self, root=None, receipt=None):
+        """How many files the next check opens."""
+        with mock.patch.object(m, '_nav_header', wraps=m._nav_header) as nav, mock.patch.object(m, '_xi_header', wraps=m._xi_header) as xi:
+            m.ensure(root or self.root, IDENTITY, self.messages.append, receipt=receipt or self.receipt)
+        return nav.call_count + xi.call_count
+
+    def with_receipt(self):
+        self.receipt = self.root.parent / 'receipts' / 'world.json'
+        self.ensure(receipt=self.receipt)
+        self.assertFalse(self.receipt.exists(), 'A download alone must not vouch for its files')
+        self.assertEqual(self.headers_read(), 2)
+        self.assertEqual(self.headers_read(), 0)
+        return next((self.root / 'navmeshes').glob('*.nav'))
+
+    def test_receipt_skips_headers_of_unchanged_files_only(self):
+        mesh = self.with_receipt()
+        info = mesh.stat()
+        # Same size and restored modification time: the kernel's change time still differs.
+        mesh.write_bytes(mesh.read_bytes())
+        os.utime(mesh, ns=(info.st_atime_ns, info.st_mtime_ns))
+        self.assertEqual(self.headers_read(), 1)
+        self.assertEqual(self.headers_read(), 0)
+        # An equal file put in its place is a different file.
+        copy = mesh.with_name('copy')
+        shutil.copy2(mesh, copy)
+        os.replace(copy, mesh)
+        self.assertEqual(self.headers_read(), 1)
+
+    def test_receipt_never_hides_damage_links_or_missing_files(self):
+        mesh = self.with_receipt()
+        good = mesh.read_bytes()
+        info = mesh.stat()
+        mesh.write_bytes(b'\0' * len(good))
+        os.utime(mesh, ns=(info.st_atime_ns, info.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, 'navigation mesh header'):
+            self.ensure(receipt=self.receipt)
+        mesh.write_bytes(good)
+        self.ensure(receipt=self.receipt)
+        outside = self.root.parent / 'outside.nav'
+        outside.write_bytes(good)
+        mesh.unlink()
+        mesh.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, 'nonregular file'):
+            self.ensure(receipt=self.receipt)
+        mesh.unlink()
+        self.http.reset_mock()
+        result = self.ensure(receipt=self.receipt)
+        self.assertEqual(result['navmeshes']['provenance'], 'selected-source-gitlink')
+        self.http.assert_called()
+
+    def test_receipt_belongs_to_one_generation_validator_and_source(self):
+        self.with_receipt()
+        other = self.root.parent / 'restored'
+        shutil.copytree(self.root, other, copy_function=shutil.copy2)
+        self.assertEqual(self.headers_read(root=other), 2)
+        self.assertEqual(self.headers_read(), 2, 'The receipt was rewritten for another generation')
+        with mock.patch.object(m, '_receipt_key', return_value=dict(format=2)):
+            self.assertEqual(self.headers_read(), 2)
+        self.assertEqual(self.headers_read(), 2)
+        (self.root / '.gitmodules').write_text(MODULES + '\n')
+        self.assertEqual(self.headers_read(), 2)
+        self.assertEqual(self.headers_read(), 0)
+
+    def test_damaged_or_unwritable_receipt_means_a_complete_check(self):
+        self.with_receipt()
+        for text in ('', '{', '[]', '{"key": null, "files": {}}', '{"files": 4}'):
+            with self.subTest(text):
+                self.receipt.write_text(text)
+                self.assertEqual(self.headers_read(), 2)
+        elsewhere = self.receipt.with_name('elsewhere.json')
+        self.receipt.rename(elsewhere)
+        self.receipt.symlink_to(elsewhere)
+        self.assertEqual(self.headers_read(), 2)
+        with mock.patch.object(m.os, 'replace', side_effect=OSError('No space left on device')):
+            self.receipt.unlink()
+            self.assertEqual(self.headers_read(), 2)
+        self.assertIn('could not be recorded', self.messages[-1])
 
     def test_nested_only_assets_are_not_ready_for_root_level_loader(self):
         folder = self.root / 'navmeshes/nested'

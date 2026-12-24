@@ -2,15 +2,12 @@ package io.github.russianranger.lsb;
 
 import android.content.Context;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,44 +15,23 @@ import org.json.JSONObject;
 import static io.github.russianranger.lsb.CompanionStyle.*;
 
 /** Touch-only squad controls. The game window keeps the keyboard and controller. */
-final class CompanionSquad extends LinearLayout implements CompanionPanel {
-    private final Context context;
-    private final Host host;
-    private final LinearLayout header, body;
-    private final ScrollView scroll;
-    private final TextView feedback;
-    private final Runnable poll = () -> request("list", new JSONObject(), true);
+final class CompanionSquad extends CompanionPage {
+    private final Runnable poll = () -> request("list", new JSONObject(), true, null);
     private final JSONObject[] slots = new JSONObject[7];
     private JSONObject roster;
     private String session = "";
     private boolean running, busy, refreshing;
-    private int generation, page, slot;
+    private int generation, slot;
     private Runnable queued;
     private String draftName = "", draftJob = "";
     private int draftLevel;
 
-    CompanionSquad(Context context, Host host) {
-        super(context);
-        this.context = context;
-        this.host = host;
-        setOrientation(VERTICAL);
-        header = new LinearLayout(context);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        addView(header, new LayoutParams(-1, -2));
-        feedback = text(context, "", 14, GOLD);
-        feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        addView(feedback, new LayoutParams(-1, -2));
-        scroll = new ScrollView(context);
-        body = new LinearLayout(context);
-        body.setOrientation(VERTICAL);
-        scroll.addView(body);
-        addView(scroll, new LayoutParams(-1, 0, 1));
-    }
+    CompanionSquad(Context context, Host host) { super(context, host); }
 
     @Override public void start() {
         if (running) return;
         running = true;
-        request("list", new JSONObject(), false);
+        request("list", new JSONObject(), false, null);
     }
 
     @Override public void stop() {
@@ -74,22 +50,9 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         removeCallbacks(poll);
     }
 
-    private void message(String value) {
-        feedback.setText(value);
-        feedback.setVisibility(value.isEmpty() ? GONE : VISIBLE);
-    }
-
-    private void reset(String caption) {
-        page++;
+    @Override void reset(String caption) {
         removeCallbacks(poll);
-        header.removeAllViews();
-        body.removeAllViews();
-        scroll.scrollTo(0, 0);
-        message("");
-        if (!caption.isEmpty()) {
-            TextView heading = title(context, caption);
-            header.addView(heading, new LayoutParams(0, -2, 1));
-        }
+        super.reset(caption);
     }
 
     private void unavailable(String reason) {
@@ -101,10 +64,22 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
     }
 
     private void refresh() {
-        request("list", new JSONObject(), false);
+        request("list", new JSONObject(), false, null);
     }
 
-    private void request(String action, JSONObject args, boolean background) {
+    JSONObject roster() { return roster; }
+    JSONObject mate(int index) { return slots[index]; }
+
+    /** Read one page of details. The roster that comes with it keeps the party state current. */
+    void read(String action, JSONObject args, Consumer<JSONObject> then) { request(action, args, false, then); }
+
+    /** Change something on the exact roster that is shown. The server checks the revision again. */
+    void change(String action, JSONObject args, Consumer<JSONObject> then) {
+        try { request(action, args.put("revision", roster.getString("revision")), false, then); }
+        catch (JSONException invalid) { unavailable("Refresh the roster before giving an order."); }
+    }
+
+    private void request(String action, JSONObject args, boolean background, Consumer<JSONObject> then) {
         if (!running || busy) return;
         removeCallbacks(poll);
         if (!host.connected()) {
@@ -113,7 +88,7 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         }
         busy = true;
         refreshing = background;
-        if (!background) message(action.equals("list") ? "Loading roster…" : "Waiting for the server…");
+        if (!background) message(action.equals("list") ? "Loading roster…" : then == null ? "Waiting for the server…" : "Loading…");
         int current = generation;
         host.request(action, session, args, (reply, error) -> {
             if (!running || current != generation) return;
@@ -137,6 +112,11 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
             }
             boolean same = roster != null && token.equals(session)
                 && roster.optString("revision").equals(next.optString("revision"));
+            if (then != null && roster != null && token.equals(session)) {
+                adopt(token, next);
+                then.accept(reply);
+                return;
+            }
             Runnable pending = queued;
             queued = null;
             if (background && same && pending != null) {
@@ -151,15 +131,7 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
             if (update) {
                 int y = scroll.getScrollY();
                 if (!same && (background || !reply.optBoolean("ok") || !token.equals(session))) slot = 0;
-                session = token;
-                roster = next;
-                Arrays.fill(slots, null);
-                JSONArray list = next.optJSONArray("slots");
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject item = list.optJSONObject(i);
-                    slots[item.optInt("slot")] = item;
-                }
-                if (slots[slot] == null) slot = 0;
+                adopt(token, next);
                 if (slot == 0) showRoster(); else details(slot);
                 if (same && background) {
                     int visible = page;
@@ -173,18 +145,23 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         });
     }
 
+    private void adopt(String token, JSONObject next) {
+        session = token;
+        roster = next;
+        Arrays.fill(slots, null);
+        JSONArray list = next.optJSONArray("slots");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            slots[item.optInt("slot")] = item;
+        }
+        if (slots[slot] == null) slot = 0;
+    }
+
     /** A list refresh can overlap a tap. Run it once only if the roster and character still match. */
-    private Button addButton(LinearLayout parent, String label, Runnable action, boolean expand) {
-        int shown = page;
-        Button control = button(context, label, () -> {
-            if (!running || page != shown) return;
-            if (!busy) action.run();
-            else if (refreshing && queued == null && roster != null) queued = action;
-        });
-        LayoutParams bounds = expand ? new LayoutParams(0, -2, 1) : new LayoutParams(-2, -2);
-        bounds.setMargins(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 2));
-        parent.addView(control, bounds);
-        return control;
+    @Override void tapped(Runnable action) {
+        if (!running) return;
+        if (!busy) action.run();
+        else if (refreshing && queued == null && roster != null) queued = action;
     }
 
     private void send(String action, int number, String field, String value) {
@@ -193,7 +170,7 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
             if (number > 0) args.put("slot", number);
             if (field != null) args.put(field, value);
             if ("new".equals(action)) args.put("job", draftJob).put("level", draftLevel);
-            request(action, args, false);
+            request(action, args, false, null);
         } catch (JSONException invalid) {
             unavailable("Refresh the roster before giving an order.");
         }
@@ -201,34 +178,14 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
 
     private void send(String action, int number) { send(action, number, null, null); }
 
-    private LinearLayout row() {
-        LinearLayout line = new LinearLayout(context);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setBaselineAligned(false);
-        body.addView(line, new LayoutParams(-1, -2));
-        return line;
-    }
-
-    private void note(String value, int color) {
-        TextView text = text(context, value, 15, color);
-        int padding = dp(context, 6);
-        text.setPadding(padding, padding, padding, padding);
-        body.addView(text, new LayoutParams(-1, -2));
-    }
-
     private boolean advanced() { return roster.optBoolean("extended") && host.extended(); }
 
     private static boolean called(String state) {
         return state.equals("active") || state.equals("pending");
     }
 
-    private static String time(int seconds) {
-        int minutes = (seconds + 59) / 60;
-        if (minutes < 60) return minutes + " min";
-        return minutes / 60 + " h" + (minutes % 60 == 0 ? "" : " " + minutes % 60 + " min");
-    }
-
     private static String status(JSONObject mate) {
+        if (mate.optInt("fallen") > 0) return "Waiting for Raise " + clock(mate.optInt("fallen"));
         switch (mate.optString("state")) {
             case "active": return "In party";
             case "pending": return "Rejoining";
@@ -241,7 +198,7 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         }
     }
 
-    private void showRoster() {
+    void showRoster() {
         slot = 0;
         draftName = draftJob = "";
         JSONArray mates = roster.optJSONArray("slots");
@@ -253,10 +210,13 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         }
         if (active && advanced()) addButton(header, "Dismiss all", () -> confirm("Dismiss all",
             "Dismiss all called squadmates? They stay on your roster.", () -> send("dismiss_all", 0)), false);
+        if (host.supports("presets")) addButton(header, "Parties", () -> new CompanionParties(this).show(), false);
         addButton(header, "Refresh", this::refresh, false);
         android.content.res.Configuration screen = getResources().getConfiguration();
         boolean wide = screen.screenWidthDp / Math.max(1f, screen.fontScale) >= 470;
         LinearLayout line = null;
+        JSONObject calling = roster.optJSONObject("calling");
+        if (calling != null) note("Calling " + calling.optString("name") + "  ·  " + calling.optInt("done") + " of " + calling.optInt("total"), BLUE);
         for (int i = 1; i <= 6; i++) {
             if (!wide || (i & 1) == 1) line = row();
             final int index = i;
@@ -289,7 +249,12 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
     private void partyAction(LinearLayout parent, int index, boolean expand) {
         JSONObject mate = slots[index];
         String state = mate.optString("state");
-        if (state.equals("ready") || called(state)) {
+        if (mate.optInt("fallen") > 0 && !called(state)) {
+            addButton(parent, "Raise", () -> change("raise", at(index), reply -> {
+                if (slot > 0) details(slot); else showRoster();
+                message(reply.optString("message"));
+            }), expand).setContentDescription("Raise " + mate.optString("name"));
+        } else if (state.equals("ready") || called(state)) {
             boolean summon = state.equals("ready");
             String label = summon ? "Summon" : "Dismiss";
             addButton(parent, label, () -> send(summon ? "call" : "dismiss", index), expand)
@@ -301,7 +266,12 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         }
     }
 
-    private void details(int index) {
+    JSONObject at(int index) {
+        try { return new JSONObject().put("slot", index); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    void details(int index) {
         slot = index;
         JSONObject mate = slots[index];
         String name = mate.optString("name"), main = mate.optString("mainJob"), sub = mate.optString("subJob");
@@ -314,17 +284,24 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         partyAction(actions, index, true);
         int needed = mate.optInt("needed");
         note(status(mate) + "   ·   " + role + "   ·   " + mate.optInt("xp") + (needed > 0 ? "/" + needed : "") + " XP", GOLD);
+        if (host.supports("tactics")) {
+            LinearLayout plans = row();
+            addButton(plans, "Orders", () -> new CompanionTactics(this, index).orders(), true);
+            addButton(plans, "Behaviour", () -> new CompanionTactics(this, index).behaviour(), true);
+            addButton(plans, "Rules", () -> new CompanionTactics(this, index).rules(), true);
+            if (host.supports("outfits")) addButton(plans, "Outfits", () -> new CompanionOutfits(this, index).show("combat"), true);
+        }
         if (advanced()) {
             JSONObject venture = mate.optJSONObject("venture");
             if (venture != null) note(venture.optString("task") + "  ·  " + venture.optString("rewards"), BLUE);
             if ("ready".equals(mate.optString("state"))) {
                 addButton(actions, "Start venture", this::ventures, true);
                 LinearLayout jobs = row();
-                addButton(jobs, "Main job · " + main, () -> pick("Main job", allowedJobs(null),
+                addButton(jobs, "Main job · " + main, () -> choose("Main job", allowedJobs(null),
                     choice -> send("job", index, "job", choice)), true);
-                addButton(jobs, "Subjob · " + (sub.isEmpty() ? "none" : sub), () -> pick("Subjob", allowedJobs(main),
+                addButton(jobs, "Subjob · " + (sub.isEmpty() ? "none" : sub), () -> choose("Subjob", allowedJobs(main),
                     choice -> send("sub", index, "job", choice)), true);
-                addButton(jobs, "Role · " + role, () -> pick("Role", Arrays.asList("auto", "tank", "damage", "healer", "support"),
+                addButton(jobs, "Role · " + role, () -> choose("Role", Arrays.asList("auto", "tank", "damage", "healer", "support"),
                     choice -> send("role", index, "role", choice)), true);
                 LinearLayout gear = row();
                 addButton(gear, "Copy my gear", () -> confirm("Copy my gear",
@@ -347,12 +324,10 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         if (slot > 0) details(slot); else showRoster();
     }
 
-    private void confirm(String label, String description, Runnable action) {
-        reset("Confirm");
-        note(description, TEXT);
-        LinearLayout buttons = row();
-        addButton(buttons, "Cancel", this::goBack, true);
-        addButton(buttons, label, action, true).setTextColor(GOLD);
+    private void confirm(String label, String description, Runnable action) { confirm(label, description, this::goBack, action); }
+
+    private void choose(String caption, List<String> choices, Consumer<String> selected) {
+        pick(caption, choices, slot > 0 ? this::goBack : this::editName, index -> selected.accept(choices.get(index)));
     }
 
     private void ventures() {
@@ -382,18 +357,6 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         return choices;
     }
 
-    private void pick(String caption, List<String> choices, Consumer<String> selected) {
-        reset(caption);
-        addButton(header, "Cancel", slot > 0 ? this::goBack : this::editName, false);
-        LinearLayout line = null;
-        int columns = Math.max(2, Math.min(5, getResources().getConfiguration().screenWidthDp / 100));
-        for (int i = 0; i < choices.size(); i++) {
-            String choice = choices.get(i);
-            if (i % columns == 0) line = row();
-            addButton(line, choice, () -> selected.accept(choice), true);
-        }
-    }
-
     private void create() {
         draftName = "";
         draftJob = roster.optJSONArray("jobs").optString(0);
@@ -413,34 +376,22 @@ final class CompanionSquad extends LinearLayout implements CompanionPanel {
         name.setGravity(Gravity.CENTER);
         name.setBackground(tile(context, true));
         form.addView(name, new LayoutParams(0, dp(context, 46), 1.5f));
-        addButton(form, "Job · " + draftJob, () -> pick("Main job", allowedJobs(null), value -> {
+        addButton(form, "Job · " + draftJob, () -> choose("Main job", allowedJobs(null), value -> {
             draftJob = value;
             editName();
         }), true);
         addButton(form, "Lv. " + draftLevel, () -> {
             List<String> levels = new ArrayList<>();
             for (int i = 1; i <= roster.optInt("maxStartLevel"); i++) levels.add(Integer.toString(i));
-            pick("Starting level", levels, value -> {
+            choose("Starting level", levels, value -> {
                 draftLevel = Integer.parseInt(value);
                 editName();
             });
         }, true);
-        // No focusable window, IME, child dialog or PopupWindow on the game display.
-        for (String letters : new String[]{"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"}) {
-            LinearLayout line = row();
-            for (char letter : letters.toCharArray()) {
-                String key = Character.toString(letter);
-                addButton(line, key, () -> {
-                    if (draftName.length() == 15) return;
-                    draftName += draftName.isEmpty() ? key : key.toLowerCase(Locale.ROOT);
-                    name.setText(draftName);
-                    message("");
-                }, true).setPadding(0, 0, 0, 0);
-            }
-            if (letters.startsWith("Z")) addButton(line, "⌫", () -> {
-                if (!draftName.isEmpty()) draftName = draftName.substring(0, draftName.length() - 1);
-                name.setText(draftName.isEmpty() ? "Name (3–15 letters)" : draftName);
-            }, true).setContentDescription("Backspace");
-        }
+        keyboard(draftName, 15, false, value -> {
+            draftName = value;
+            name.setText(draftName.isEmpty() ? "Name (3–15 letters)" : draftName);
+            message("");
+        });
     }
 }

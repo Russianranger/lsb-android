@@ -1,0 +1,28 @@
+diff --git a/src/map/utils/battleutils.cpp b/src/map/utils/battleutils.cpp
+index b0e5dbbd9556bebb1f73a9b633a7d5785c87ecc8..3835e6f52889b34bfdee1fb3777c4157ded7b0b7 100644
+--- a/src/map/utils/battleutils.cpp
++++ b/src/map/utils/battleutils.cpp
+@@ -1359,9 +1359,13 @@ void HandleEnspell(CBattleEntity* PAttacker, CBattleEntity* PDefender, action_re
+         }
+     }
+ 
++    // Handheld solo: a personal squadmate fights with a copy of a real item, including its additional effect
++    const bool usesEquipment = PAttacker->objtype == TYPE_PC ||
++                               (PAttacker->objtype == TYPE_TRUST && PAttacker->GetLocalVar("HANDHELD_MATE") != 0);
++
+     auto checkWeaponAdditionalEffect = [&]() -> bool
+     {
+-        if (PAttacker->objtype == TYPE_PC)
++        if (usesEquipment)
+         {
+             bool hasGlobalAdditionalEffect     = battleutils::GetScaledItemModifier(PAttacker, weapon, xi::Mod::ITEM_ADDEFFECT_TYPE) > 0;     // additional_effect.lua
+             bool hasItemScriptAdditionalEffect = battleutils::GetScaledItemModifier(PAttacker, weapon, xi::Mod::ITEM_ADDEFFECT_SCRIPTED) > 0; // scripts/items/{}.lua
+@@ -1396,7 +1400,7 @@ void HandleEnspell(CBattleEntity* PAttacker, CBattleEntity* PDefender, action_re
+     bool checkedPriorityWeaponAddEffect = false;
+ 
+     // TODO: grip priority too?
+-    if (PAttacker->objtype == TYPE_PC && battleutils::GetScaledItemModifier(PAttacker, weapon, xi::Mod::ITEM_ADDEFFECT_PRIORITY) > 0)
++    if (usesEquipment && battleutils::GetScaledItemModifier(PAttacker, weapon, xi::Mod::ITEM_ADDEFFECT_PRIORITY) > 0)
+     {
+         if (checkWeaponAdditionalEffect())
+         {

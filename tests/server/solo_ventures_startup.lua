@@ -21,6 +21,13 @@ probe:addOverride('xi.server.onServerStart', function()
     assert(HandheldVentureClaim(owner, 3) == 'claimed', 'mature claim failed')
     assert(HandheldVentureClaim(owner, 3) == 'missing', 'duplicate claim paid')
     assert(HandheldSquadRoster(owner)[3].jobs[xi.job.WAR].level == 75, 'venture exceeded level cap')
+    -- A mate never outgrows the owner's own limit break, and its parcels still arrive.
+    for _, unbroken in ipairs({ 1004, 1005 }) do
+        assert(HandheldVentureClaim(unbroken, 1) == 'capped', 'limit break ceiling was not reported')
+        local trained = HandheldSquadRoster(unbroken)[1].jobs[xi.job.WHM]
+        assert(trained.level == 50, 'venture trained past the limit break: ' .. trained.level)
+        assert(HandheldVentureClaim(unbroken, 1) == 'missing', 'capped claim was paid twice')
+    end
     assert(HandheldVentureClaim(blocked, 3) == 'retry', 'mail failure was not reported')
     assert(HandheldVentures(blocked)[3].task == 'caravan', 'failed mail consumed assignment')
     assert(HandheldVentureClaim(owner, 4) == 'mailbox', 'parcel limit ignored')

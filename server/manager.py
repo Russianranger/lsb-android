@@ -30,8 +30,15 @@ ALL_PROCESSES=PROCESSES+('xi_profile',)
 DB_PORT=13306
 STARTUP_TIMEOUT_SECONDS=30*60
 PAYLOAD_FINGERPRINT_VERSION=2
+# The map saves characters and zone state on SIGTERM. MariaDB then flushes its
+# pages. Both can be slow on warm flash storage, so neither is killed early.
+WORKER_STOP_SECONDS=60
+DATABASE_STOP_SECONDS=600
+DATABASE_RECOVERY_SECONDS=600
 children=[]
 secret_values=[]
+# The one MariaDB process this supervisor started, and the generation it serves.
+database=None
 
 def atomic(path, value):
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -84,7 +91,7 @@ def required_programs(root):
     return ALL_PROCESSES if declared or (root/'xi_profile').exists() else PROCESSES
 
 
-def prepare_meshes(root, identity, download=True):
+def prepare_meshes(root, identity, download=True, receipt=None):
     # GitHub source archives omit submodules. Runtime data is installed only in
     # a generation, after checking its compiled payload; never change the
     # reusable build or infer its identity from a newly fetched source.
@@ -94,6 +101,11 @@ def prepare_meshes(root, identity, download=True):
     if not download:return module.validate(root)
     def progress(message):
         print(message,flush=True);status('preparing_meshes',message)
+    if receipt:
+        # A deleted generation must not leave its record behind.
+        for other in receipt.parent.glob('*.json*'):
+            if not (STATE/'generations'/other.name.split('.')[0]).is_dir():other.unlink(missing_ok=True)
+        return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache',receipt=receipt)
     return module.ensure(root,identity,progress=progress,cancelled=cancelled,cache=STATE/'mesh-cache')
 
 class ServerCommandError(RuntimeError):
@@ -111,18 +123,83 @@ def command(args, cwd=None, stdin=None, stdout=None, timeout=3600, env=None):
             time.sleep(.15)
         if p.returncode:raise ServerCommandError('Server command failed: '+str(args[0])+' (exit '+str(p.returncode)+'). See Server operation log.')
 
-def stop_children():
-    for p in reversed(children):
+class OwnedDatabase:
+    """Evidence that one exact MariaDB process is open on one data directory.
+
+    The marker survives a killed launcher or lost power. The next start then
+    allows InnoDB time to recover, and reports it, before anything reads the data.
+    """
+    def __init__(self,process,generation):
+        self.process=process;self.generation=generation;self.ready=False;self.marker=generation/'database-open.json'
+        atomic(self.marker,dict(format=1,opened_at=time.time()))
+
+def stop_commands():
+    """Reap helper commands and game processes. The database is closed separately."""
+    owned=database.process if database is not None else None
+    others=[p for p in children if p is not owned]
+    for p in reversed(others):
         if p.poll() is None:
             try:os.killpg(p.pid,signal.SIGTERM)
             except ProcessLookupError:pass
-    for p in children:
+    for p in others:
         try:p.wait(timeout=15)
         except subprocess.TimeoutExpired:
             try:os.killpg(p.pid,signal.SIGKILL)
             except ProcessLookupError:pass
             p.wait(timeout=5)
+    children[:]=[p for p in children if p is owned]
+
+def stop_children():
+    """Close every process of a finished or failed operation, database last."""
+    stop_commands()
+    if database is not None:close_database()
     children.clear()
+
+def close_database(creds=None):
+    """Ask our MariaDB to shut down and wait until that process has exited.
+
+    mariadb-admin returning, a closed socket or a removed PID file is not proof
+    that the last pages reached storage. Only the process exit is. Nothing copies
+    or reopens the data before then.
+    """
+    global database
+    owned=database
+    if owned is None:return
+    process=owned.process;started=time.monotonic();told=0
+    if process.poll() is None:
+        requested=False
+        if creds is not None:
+            try:requested=subprocess.run(['mariadb-admin',cnf('root',creds['root']),'shutdown'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30).returncode==0
+            except subprocess.TimeoutExpired:requested=True # Accepted: the client was still waiting for the flush.
+            except OSError:pass # A full disk can refuse the client options file.
+        if not requested and process.poll() is None:
+            # MariaDB runs the same orderly shutdown for SIGTERM.
+            try:os.killpg(process.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
+    while process.poll() is None:
+        waited=time.monotonic()-started
+        if waited>DATABASE_STOP_SECONDS:break
+        if waited-told>=2:
+            told=waited
+            try:status('closing_database','The database is saving its last changes ('+str(int(waited))+'s). Keep LSB open until this finishes.',waited_seconds=int(waited))
+            except OSError:pass
+        time.sleep(.1)
+    if process.poll() is None:
+        # Bounded failure. InnoDB replays its log, and the marker stays behind.
+        try:os.killpg(process.pid,signal.SIGKILL)
+        except ProcessLookupError:pass
+        try:process.wait(timeout=30)
+        except subprocess.TimeoutExpired:raise RuntimeError('The database could not be stopped. Restart the device before using this world again.') from None
+        code=None
+    else:code=process.returncode
+    database=None
+    children[:]=[p for p in children if p is not process]
+    # A start that the player cancelled before the first connection has nothing
+    # to lose. Keep its marker, so the next start still allows for recovery.
+    if code!=0 and not owned.ready:return
+    if code!=0:
+        raise RuntimeError('The database did not close normally'+(' within '+str(DATABASE_STOP_SECONDS//60)+' minutes' if code is None else '')+'. Its saved log will be replayed on the next start. Start this world once before copying or restoring it.')
+    owned.marker.unlink(missing_ok=True)
 
 def generated_build_path(root,path):
     # Upstream CPMCache.cmake downloads dependencies here. Asio's checkout has
@@ -192,6 +269,17 @@ def checked_jobs(jobs):
     if type(jobs) is not int or not 1<=jobs<=16:raise ValueError('Use between 1 and 16 build workers')
     return jobs
 
+def build_options(work, hook):
+    return ['-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER=gcc-15','-DCMAKE_CXX_COMPILER=g++-15',
+             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(work/'.venv/bin/python'),
+             '-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES='+str(hook)]
+
+
+def compiler_launcher_options(executable):
+    if not executable:return []
+    return ['-DCMAKE_C_COMPILER_LAUNCHER='+executable,'-DCMAKE_CXX_COMPILER_LAUNCHER='+executable]
+
+
 def compiler_cache(root):
     executable=shutil.which('ccache')
     if not executable:return [],None,dict(enabled=False,reason='Install the compiler cache from Build to reuse compiled objects.')
@@ -209,8 +297,7 @@ def compiler_cache(root):
     env=dict(os.environ,CCACHE_DIR=str(directory),CCACHE_MAXSIZE='2G',CCACHE_COMPILERCHECK='content',
              CCACHE_BASEDIR=str(root),CCACHE_NOHASHDIR='true',CCACHE_NAMESPACE=namespace)
     for name in ('CCACHE_SLOPPINESS','CCACHE_IGNOREOPTIONS','CCACHE_IGNOREHEADERS'):env.pop(name,None)
-    options=['-DCMAKE_C_COMPILER_LAUNCHER='+executable,'-DCMAKE_CXX_COMPILER_LAUNCHER='+executable]
-    return options,env,dict(enabled=True,namespace=namespace,max_size='2 GiB',directory=str(directory))
+    return compiler_launcher_options(executable),env,dict(enabled=True,namespace=namespace,max_size='2 GiB',directory=str(directory))
 
 def cache_stats(env):
     if env is None:return None
@@ -238,9 +325,7 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False, incremen
     work=incremental_dir/'server' if incremental_dir is not None else root
     (root/'android-build.json').unlink(missing_ok=True)
     hook=Path(__file__).with_name('android-build.cmake').resolve()
-    options=['-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_COMPILER=gcc-15','-DCMAKE_CXX_COMPILER=g++-15',
-             '-DPCH_ENABLE=OFF','-DENABLE_IPO=OFF','-DPython_EXECUTABLE='+str(work/'.venv/bin/python'),
-             '-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES='+str(hook)]
+    options=build_options(work,hook)
     cache_options,cache_env,cache=compiler_cache(work)
     options+=cache_options
     cache['before']=cache_stats(cache_env)
@@ -507,14 +592,13 @@ def is_solo_deployment(generation):
 
 
 def prepare_world_database(root, enabled, name, creds):
-    from solo_world import prepare_schema, auction, conquest
+    from solo_world import prepare_schema, retire
     def query(statement):
         return sql(statement, creds['game'], 'lsb', name)
     if enabled:
         prepare_schema(root, query)
     else:
-        conquest.disable(query)
-        auction.disable(query)
+        retire(query)
 
 
 def write_staged(generation,info):
@@ -709,7 +793,12 @@ def sql(text, password='', user='root', database=None):
     return result.stdout
 
 def start_database(generation, network=False):
+    global database
+    if database is not None:
+        if database.process.poll() is None:raise RuntimeError('The previous database is still saving. Wait for it to close, then try again.')
+        database=None
     data=generation/'database';fresh=not (data/'mysql').is_dir();creds=credentials(generation)
+    interrupted=not fresh and (generation/'database-open.json').is_file()
     if fresh:
         data.mkdir(parents=True,exist_ok=True)
         command(['mariadb-install-db','--no-defaults','--datadir='+str(data),'--auth-root-authentication-method=normal','--skip-test-db','--user=root'],timeout=180)
@@ -717,10 +806,16 @@ def start_database(generation, network=False):
     if network:args+=['--bind-address=127.0.0.1','--port='+str(DB_PORT)]
     else:args+=['--skip-networking']
     log=(LOGS/'database-console.log').open('ab');p=subprocess.Popen(args,stdout=log,stderr=log,start_new_session=True);log.close();children.append(p)
-    deadline=time.monotonic()+90
+    database=OwnedDatabase(p,generation)
+    if interrupted:
+        print('Previous database session did not close normally. Waiting for its log recovery.',flush=True)
+        status('recovering_database','Recovering the world after an interrupted stop. Keep LSB open…')
+    deadline=time.monotonic()+(DATABASE_RECOVERY_SECONDS if interrupted else 90)
     while time.monotonic()<deadline:
         cancelled()
-        if p.poll() is not None:raise RuntimeError('MariaDB exited during startup. See Server database log.')
+        if p.poll() is not None:
+            database=None;children.remove(p)
+            raise RuntimeError('MariaDB exited during startup. See Server database log.')
         try:sql('SELECT 1;',password='' if fresh else creds['root']);break
         except (RuntimeError,subprocess.TimeoutExpired):time.sleep(.3)
     else:raise RuntimeError('MariaDB did not become ready')
@@ -730,14 +825,13 @@ def start_database(generation, network=False):
         for host in hosts:statements.append("ALTER USER 'root'@'"+host.replace("'","''")+"' IDENTIFIED BY '"+creds['root']+"';")
         statements.append("DELETE FROM mysql.global_priv WHERE User=''; FLUSH PRIVILEGES;")
         sql('\n'.join(statements))
+    database.ready=True
     return creds
 
 def stop_database(creds):
-    try:
-        result=subprocess.run(['mariadb-admin',cnf('root',creds['root']),'shutdown'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
-        if result.returncode:raise RuntimeError('MariaDB did not shut down cleanly. Check the Server database log.')
-    except subprocess.TimeoutExpired:raise RuntimeError('MariaDB did not finish shutting down. Check the Server database log.') from None
-    finally:stop_children()
+    """Stop writers, close the database, and report success only after its exit."""
+    try:stop_commands()
+    finally:close_database(creds)
 
 def clean_dump(source, target):
     # Strip dump-generated DEFINER ownership only from executable comment lines;
@@ -1091,6 +1185,9 @@ def ensure_ports(programs=PROCESSES):
     if 'xi_profile' in programs:ports.extend([(51220,socket.SOCK_STREAM),(51240,socket.SOCK_STREAM)])
     for port,kind in ports:
         with socket.socket(socket.AF_INET,kind) as s:
+            # Finished connections of the session before can linger for a minute.
+            # They must not delay a restart. A port that is still served stays refused.
+            if kind==socket.SOCK_STREAM:s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
             try:s.bind(('127.0.0.1',port))
             except OSError:raise RuntimeError('Port '+str(port)+' is in use. Stop the other server app or Termux server before starting this server.')
 
@@ -1150,11 +1247,64 @@ class StartupProgress:
         return dict(elapsed_seconds=int(elapsed),ready_processes=[name for name in self.programs if name in self.ready],
                     pending_processes=pending,stage=stage,recent_lines=self.recent[:],login_port_reachable=port_ready)
 
+def startup_experiments(generation):
+    """Performance trials default to off and belong to the world that chose them."""
+    values=dict(mesh_receipt=0,read_ahead=0)
+    try:
+        path=STATE/'solo-rules.json'
+        if path.is_file() and not path.is_symlink() and path.stat().st_size<65536:
+            saved=json.loads(path.read_text())
+            if saved.get('generation')==generation.name:
+                for name,choices in (('mesh_receipt',(0,1)),('read_ahead',(0,2,4))):
+                    if saved.get('values',{}).get(name) in choices:values[name]=saved['values'][name]
+    except (OSError,ValueError,AttributeError):pass
+    return values
+
+def save_timing(startup_timing,summary):
+    try:startup_timing.publish(LOGS/'startup-timing.json',summary)
+    except OSError:pass  # Diagnostics never decide whether the world can run.
+    print('Startup: '+summary['outcome']+' after '+str(summary['total_seconds'])+'s — '+
+          ', '.join(step['name']+' '+str(step['seconds'])+'s' for step in summary['steps']),flush=True)
+
+def stop_workers(workers):
+    """Let the map finish its final character and zone saves before any kill."""
+    for _,p in workers:
+        if p.poll() is None:
+            try:os.killpg(p.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
+    deadline=time.monotonic()+WORKER_STOP_SECONDS
+    for name,p in workers:
+        try:p.wait(timeout=max(.1,deadline-time.monotonic()))
+        except subprocess.TimeoutExpired:
+            print(name+' did not stop within '+str(WORKER_STOP_SECONDS)+' seconds and was ended.',flush=True)
+            try:os.killpg(p.pid,signal.SIGKILL)
+            except ProcessLookupError:pass
+            p.wait(timeout=5)
+
+def notify_map_rules():
+    """Wake the map's local request directory after a rule change was committed."""
+    folder=RUN/'squad-ui'
+    if folder.is_dir() and not folder.is_symlink():
+        pending=folder/'rules.new';pending.write_text('changed\n');pending.replace(folder/'rules.json')
+
+def solo_session(generation,meta,creds):
+    """Services for this world's own solo format, which can be older than the app."""
+    from solo_world import WorldSession, migrations, rules
+    query=lambda statement:sql(statement,creds['game'],'lsb',meta['database'])
+    deployed=(meta.get('build') or {}).get('solo_world')
+    if type(deployed) is not int:deployed=0
+    if deployed>=7 and not migrations.saved_schema_ready(query):
+        raise RuntimeError('This world is missing its solo tables. In Build step 3, prepare its database again, then check and deploy the staged pair.')
+    store=rules.RuleStore(query,STATE,generation.name,meta.get('staged_from_generation') or meta.get('restored_from_generation'),notify_map_rules)
+    return WorldSession(query,deployed,store)
+
 def serve():
+    import startup_timing
+    timing=startup_timing.StartupTiming()
     generation=current();recover_profile_repair(generation);root=generation/'server'
     meta=json.loads((generation/'deployment.json').read_text())
     check_solo_build_revision(meta.get('build') or {})
-    programs=required_programs(root);validate_binaries(root);ensure_ports(programs)
+    programs=required_programs(root);validate_binaries(root);ensure_ports(programs);timing.step('Check server programs')
     # Applied only to the active generation, never its reusable compiled build.
     # Failure to install optional diagnostics must not prevent gameplay.
     try:
@@ -1162,7 +1312,10 @@ def serve():
         trace=importlib.util.module_from_spec(spec);spec.loader.exec_module(trace)
         print(trace.install(root),flush=True)
     except (OSError,ValueError) as error:print('Zone-entry trace installation skipped: '+type(error).__name__,flush=True)
-    mesh_assets=prepare_meshes(root,meta.get('selected_source',{}))
+    # Experiments are read before the database opens, from the last start's summary.
+    experiments=startup_experiments(generation)
+    mesh_assets=prepare_meshes(root,meta.get('selected_source',{}),receipt=experiments['mesh_receipt'] and STATE/'mesh-receipts'/(generation.name+'.json'))
+    timing.step('Check map files');timing.note(experiments=experiments)
     if mesh_assets:
         for name,receipt in mesh_assets.items():
             previous=meta.get('mesh_assets',{}).get(name,{})
@@ -1175,19 +1328,26 @@ def serve():
         atomic(generation/'deployment.json',meta)
     invalidate_database_stage('The active server was started after this database copy was staged. Stage its database again.')
     status('starting','Starting the managed server…',deployment=meta)
-    creds=start_database(generation,True)
+    from read_ahead import ReadAhead
+    warm=ReadAhead(root,experiments['read_ahead'])
+    if experiments['read_ahead']:warm.start()
+    try:creds=start_database(generation,True)
+    except BaseException:warm.stop();raise
+    timing.step('Open database')
     workers=[]
     world = None
+    outcome='stopped before ready'
     try:
         if (meta.get('build') or {}).get('solo_world'):
-            from solo_world import WorldSession
-            world = WorldSession(lambda statement: sql(statement, creds['game'], 'lsb', meta['database']))
+            world=solo_session(generation,meta,creds)
             world.start()
+            timing.step('Catch up solo world')
         progress=StartupProgress(LOGS,programs)
         for name in programs:
             log=(LOGS/(name+'.log')).open('ab')
             p=subprocess.Popen([str(root/name)],cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
             log.close();children.append(p);workers.append((name,p))
+        timing.step('Start server processes')
         ready=False;port_ready=False;profile_ready='xi_profile' not in programs;profile_ports=set();started=time.monotonic();last_report=None;last_report_at=0
         while True:
             cancelled()
@@ -1212,11 +1372,15 @@ def serve():
                             except OSError:pass
                     profile_ready=len(profile_ports)==2
                 now=time.monotonic();elapsed=now-started;report=progress.snapshot(elapsed,port_ready)
+                timing.process_ready(report['ready_processes']);timing.map_stage(progress.stages.get('xi_map'))
                 if 'xi_profile' in programs:
                     report.update(profile_ports_reachable=sorted(profile_ports),profile_ready=profile_ready)
                     if not report['pending_processes'] and not profile_ready:report['stage']='Waiting for profile and IRC ports'
                 ready=not report['pending_processes'] and port_ready and profile_ready
-                if ready:status('running','Server ready — all scripts loaded. You can connect now.',deployment=meta,startup=report)
+                if ready:
+                    timing.step('Load scripts and zones');timing.note(read_ahead=warm.stop(),peak_memory_kib={name:startup_timing.peak_memory(p.pid) for name,p in workers})
+                    outcome='ready';save_timing(startup_timing,timing.summary(outcome))
+                    status('running','Server ready — all scripts loaded. You can connect now.',deployment=meta,startup=report)
                 elif elapsed>STARTUP_TIMEOUT_SECONDS:
                     waiting=', '.join(report['pending_processes']) or ('the login port' if not port_ready else 'profile ports 51220 and 51240')
                     raise RuntimeError('Server startup was not confirmed within 30 minutes; waiting for '+waiting+'. Last stage: '+report['stage']+'. See Server operation log.')
@@ -1232,15 +1396,11 @@ def serve():
             time.sleep(.5)
     finally:
         # Stop game writers before shutting down their database.
-        try:status('stopping','Stopping the managed server and database…',deployment=meta)
+        warm.stop()
+        if outcome!='ready':save_timing(startup_timing,timing.summary(outcome))
+        try:status('stopping','Saving characters and stopping the server…',deployment=meta)
         except OSError:pass  # A full disk must not prevent clean database shutdown.
-        for _,p in workers:
-            if p.poll() is None:
-                try:os.killpg(p.pid,signal.SIGTERM)
-                except ProcessLookupError:pass
-        for _,p in workers:
-            try:p.wait(timeout=15)
-            except subprocess.TimeoutExpired:os.killpg(p.pid,signal.SIGKILL);p.wait(timeout=5)
+        stop_workers(workers)
         try:
             if world is not None:
                 world.stop()
@@ -1252,6 +1412,8 @@ def main():
     req=json.loads((RUN/'request.json').read_text());action=req.get('action')
     if action not in ('deploy','update','start','backup','rollback','inspect','restore-db','create-account','build-source','adopt-build','stage-build','check-staged','deploy-staged','repair-profile','install-build-cache','create-checkpoint','restore-checkpoint'):raise ValueError('Unknown server action')
     checked_jobs(req.get('jobs',2))
+    def stop_requested(*_):(RUN/'stop').touch()
+    signal.signal(signal.SIGTERM,stop_requested)
     if action=='inspect':
         info=source_info(source_root(INPUT));status('inspected','Selected source expects client '+info['expected_client']+'. Meshes: '+', '.join(k+(' present' if v else ' missing') for k,v in info['meshes'].items()),source=info)
     elif action=='install-build-cache':
@@ -1290,7 +1452,9 @@ def main():
         atomic(STATE/'active.json',dict(current=previous,previous=pointer['current']));status('ready','Previous server and database restored together')
 
 if __name__=='__main__':
-    try:main()
+    # Report an outcome only after every process, database last, has exited.
+    try:
+        try:main()
+        finally:stop_children()
     except InterruptedError:status('stopped','Server stopped')
     except Exception as e:status('error',str(e));sys.exit(1)
-    finally:stop_children()

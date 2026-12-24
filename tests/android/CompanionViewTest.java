@@ -161,7 +161,7 @@ public class CompanionViewTest {
         CompanionView first = new CompanionView(context, game);
         context.setContentView(first);
         layout(first);
-        for (String name : new String[]{"Squadmates", "Map", "Inventory", "Actions"}) {
+        for (String name : new String[]{"Squadmates", "Map", "Inventory", "Guilds", "Actions"}) {
             tap(first, name);
             layout(first);
             assertTrue(name, find(first, name).isSelected());

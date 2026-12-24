@@ -1,5 +1,7 @@
 # LSB Android
 
+**0.9.0 (code 93)** is one launcher update and one server rebuild for the handheld solo world: saved parties, squad rules and outfits, guilds and storage on the second screen, squadmates in party battles, and local Pankration. [Release notes](docs/RELEASE-NOTES-0.9.0.md) · [Guide and upgrade steps](docs/handheld-solo-world.md#new-in-090) · [Test route](docs/TESTING-0.9.0.md) · [Development status](docs/release-0.9.0-status.md). An APK for an existing installation must carry the original signature.
+
 The 0.8.4 launcher puts preferences under **Settings**. Search by name or expand a category. Links from Play, Client, Server and Build open the relevant control, and **Back** returns to the task. **Tools** contains guided setup, backups, repairs and diagnostics. In game, **Controller mapping** opens the same controller editor. Updating from 0.8.3 requires only the signed launcher APK.
 
 [Download LSB Android 0.8.4](https://github.com/Russianranger/lsb-android/releases/download/v0.8.4/LSB-Android-0.8.4.apk). In the managed solo world, open **Game menu → Squadmates** to create companions by name and job, summon them, and dismiss them. The menu reads the six saved slots for the character you are playing. [Setup and upgrade guide](docs/handheld-solo-world.md)

@@ -260,8 +260,14 @@ local function applyRole(mate, job, sub, role)
     if sub == xi.job.DNC then dances(mate, mate:getSubLvl(), role, false) end
 end
 
-local function callMate(player, slot, mate)
+-- manual is true for a single call by the player. It always uses the mate's own
+-- outfits and rules. A preset and a recall after zoning keep their saved choice.
+local function callMate(player, slot, mate, manual)
     if away(player, slot) then return false, 'This mate is away on a venture.' end
+    local waiting = xi.handheldSquad.fallenSeconds and xi.handheldSquad.fallenSeconds(player, slot) or 0
+    if waiting > 0 then
+        return false, string.format('%s is waiting for a Raise. Cast one, or call again in %d:%02d.', mate.name, math.floor(waiting / 60), waiting % 60)
+    end
     if not player:isAlive() or player:inMogHouse() or player:hasEnmity() then
         return false, 'Call your mate outside the Mog House while alive and free of enmity.'
     end
@@ -278,6 +284,8 @@ local function callMate(player, slot, mate)
     -- This check is shared with normal FFXI Trust spells. It includes the area's
     -- Trust flag, battlefield and key-item rules, party size and recent joins.
     -- Recruiting an independent companion doesn't grant or consume a Trust spell.
+    local refusal = xi.handheldSquad.refusal(player)
+    if refusal then return false, refusal end
     local template = templates[mate.main]
     local spell = GetSpell(template)
     if not spell or xi.trust.canCast(player, spell, alternate[template], true) ~= 0 then
@@ -286,19 +294,27 @@ local function callMate(player, slot, mate)
     local ownLevel = progress(mate, mate.main).level
     local level = math.min(75, ownLevel, player:getMainLvl())
     local sub, subLevel = 0, 0
-    if mate.sub > 0 and (player:hasJob(0) or player:getMainLvl() >= 18 or ownLevel >= 18) then
+    if mate.sub > 0 and not xi.handheldSquad.supportJobLocked(player) and (player:hasJob(0) or player:getMainLvl() >= 18 or ownLevel >= 18) then
         subLevel = math.min(progress(mate, mate.sub).level, math.floor(level / 2))
         if subLevel > 0 then sub = mate.sub end
     end
+    if manual and xi.handheldSquad.setMemberFlags then xi.handheldSquad.setMemberFlags(player, slot, true, true) end
+    local useGear, useRules = true, true
+    if xi.handheldSquad.memberFlags then useGear, useRules = xi.handheldSquad.memberFlags(player, slot) end
+    mate.useGear, mate.useRules = useGear, useRules
     -- Revalidate saved equipment against the effective level after level sync.
     local outfit = {}
-    for index, id in pairs(mate.gear) do
-        if HandheldCanEquip(id, mate.main, level, index) then outfit[index] = id end
+    for index, id in pairs(useGear and mate.gear or {}) do
+        if HandheldCanEquip(id, mate.main, level, index) and not xi.handheldSquad.slotLocked(player, index) then outfit[index] = id end
     end
     local trust = SpawnHandheldMate(player, template, mate.name, mate.main, level, sub, subLevel, outfit, slot)
     if not trust then return false, 'The map could not call this mate here.' end
     trust:setLocalVar('HH_LEVEL', ownLevel)
     applyRole(trust, mate.main, sub, mate.role)
+    -- Behaviour, situational outfits and advanced rules from tactics.lua. A mate
+    -- without any saved choice keeps exactly the role installed above.
+    if xi.handheldSquad.prepareMate then xi.handheldSquad.prepareMate(player, slot, mate, trust, outfit, level) end
+    xi.handheldSquad.shareLocks(player, trust)
     if player:getLocalVar('HH_XP_LISTENER') == 0 then
         player:addListener('EXPERIENCE_POINTS', listener, gainExperience)
         player:setLocalVar('HH_XP_LISTENER', 1)
@@ -316,7 +332,11 @@ local function callMate(player, slot, mate)
             removeIdleListener(owner)
         end
     end
-    trust:addListener('DEATH', 'HANDHELD_SQUAD_FALL', forget)
+    trust:addListener('DEATH', 'HANDHELD_SQUAD_FALL', function(entity)
+        local owner = entity:getMaster() or GetPlayerByID(entity:getLocalVar('HANDHELD_MATE'))
+        forget(entity)
+        if owner and xi.handheldSquad.mateFell then xi.handheldSquad.mateFell(owner, slot, entity) end
+    end)
     trust:addListener('HANDHELD_MATE_RELEASE', 'HANDHELD_SQUAD_RELEASE', forget)
     return true, string.format('%s joined you as %s %d (%s).', mate.name, jobs[mate.main], level, mate.role)
 end
@@ -333,6 +353,7 @@ local function help(player)
     say(player, '!squad equip SLOT copies eligible worn gear. !squad unequip SLOT clears copied gear for this job.')
     say(player, '!squad gear SLOT shows gear. !squad levels SLOT lists trained jobs.')
     say(player, '!squad release SLOT NAME permanently removes a saved mate and frees their slot.')
+    say(player, '!squad preset [save|call|delete] 1-5 [NAME] keeps five parties. !squad order SLOT ws|spell|ability NAME asks once.')
     if xi.handheldSquad.ventureCommand then say(player, '!squad venture status | start SLOT TASK | claim SLOT.') end
 end
 
@@ -353,6 +374,8 @@ local function recruit(player, roster, name, jobName, level)
     if not HandheldSquadCreate(player:getID(), free, name, job, level) then return false, 'The mate could not be saved.' end
     -- A replacement can have the same name, job, and slot as a released mate.
     player:getData().handheldSquadMenu = nil
+    player:setCharVar('[HHSquad]Fallen' .. free, 0)
+    if xi.handheldSquad.setMemberFlags then xi.handheldSquad.setMemberFlags(player, free, true, true) end
     return true, 'Saved ' .. name .. '.', free
 end
 
@@ -452,8 +475,24 @@ local function editMate(player, slot, mate, action, value)
     return true, 'Updated ' .. mate.name .. '.'
 end
 
+-- Presets, tactics and gear build on the same checks as chat and touch.
+xi.handheldSquad.api =
+{
+    jobs = jobs, jobIds = jobIds, roles = roles, slotNames = slotNames, say = say, progress = progress, ownMate = ownMate,
+    activeMate = activeMate, recallOrder = recallOrder, forgetSlot = forgetSlot, away = away, unlocked = unlocked,
+    callMate = callMate, dismissSlot = dismissSlot, dismissAll = dismissAll,
+}
+-- action -> function(player, roster, args, snapshot): ok, message, data
+xi.handheldSquad.actions = xi.handheldSquad.actions or {}
+-- Actions that only read never need a matching roster revision.
+xi.handheldSquad.reads = xi.handheldSquad.reads or {}
+-- name -> function(player, words): true when the chat command was handled
+xi.handheldSquad.chat = xi.handheldSquad.chat or {}
+
 local function command(player, action, arg, value, extra)
     action = string.lower(action or '')
+    local extension = xi.handheldSquad.chat[action]
+    if extension then return extension(player, arg, value, extra) end
     if action == 'help' then return help(player) end
     if action == 'venture' and xi.handheldSquad.ventureCommand then
         return xi.handheldSquad.ventureCommand(player, arg, value, extra)
@@ -485,7 +524,7 @@ local function command(player, action, arg, value, extra)
     local mate = slot and roster[slot]
     if not mate then return say(player, 'Choose a saved slot from !squad list.') end
     if action == 'call' then
-        local _, message = callMate(player, slot, mate)
+        local _, message = callMate(player, slot, mate, true)
         return say(player, message)
     elseif action == 'levels' then
         return say(player, trainedLevels(mate) .. '. Other accessible jobs start at 1.')
@@ -531,14 +570,16 @@ local function menuSnapshot(player, roster)
                 state = 'pending'
             end
             local trained = progress(mate, mate.main)
+            local fallen = xi.handheldSquad.fallenSeconds and xi.handheldSquad.fallenSeconds(player, slot) or 0
             slots[#slots + 1] = {
+                fallen = fallen,
                 slot = slot, name = mate.name, mainJob = jobs[mate.main], subJob = jobs[mate.sub] or '',
                 role = mate.role, level = trained.level, xp = trained.xp, needed = trained.needed or mate.initialXpNeeded, state = state,
                 levels = trainedLevels(mate), gear = next(mate.gear) and table.concat(gearLabels(mate, true), ', ') or 'Template gear',
                 venture = assignments[slot] and xi.handheldSquad.ventureSummary(assignments[slot]),
             }
             fields[#fields + 1] = table.concat({ slot, mate.name, mate.main, mate.sub, mate.role, state,
-                player:getLocalVar('HH_CALL' .. slot), assignments[slot] and assignments[slot].task or '' }, ',')
+                player:getLocalVar('HH_CALL' .. slot), assignments[slot] and assignments[slot].task or '', fallen > 0 and 'fallen' or '' }, ',')
         end
     end
     local key = table.concat(fields, '|')
@@ -552,7 +593,8 @@ local function menuSnapshot(player, roster)
         tasks[#tasks + 1] = xi.handheldSquad.ventureSummary(task)
     end
     return {
-        extended = true, tasks = tasks,
+        extended = true, tasks = tasks, presets = xi.handheldSquad.presetSummary and xi.handheldSquad.presetSummary(player, roster) or {},
+        calling = xi.handheldSquad.presetProgress and xi.handheldSquad.presetProgress(player) or nil,
         character = { id = player:getID(), name = player:getName(), level = level },
         revision = data.handheldSquadMenu.revision, jobs = jobsAllowed, slots = slots, maxStartLevel = math.min(level, 12),
     }
@@ -564,8 +606,17 @@ xi.handheldSquad.menuRequest = function(player, action, args)
     local roster = HandheldSquadRoster(player:getID())
     local snapshot = menuSnapshot(player, roster)
     if action == 'list' then return { ok = true, message = '', roster = snapshot } end
+    local extension = xi.handheldSquad.actions[action]
+    if extension and xi.handheldSquad.reads[action] then
+        local ok, message, data = extension(player, roster, args or {}, snapshot)
+        return { ok = ok, message = message or '', roster = snapshot, data = data }
+    end
     if type(args) ~= 'table' or args.revision ~= snapshot.revision then
         return { ok = false, message = 'Your squad changed. Check the refreshed roster and try again.', roster = snapshot }
+    end
+    if extension then
+        local ok, message, data = extension(player, roster, args, snapshot)
+        return { ok = ok, message = message or '', roster = menuSnapshot(player, HandheldSquadRoster(player:getID())), data = data }
     end
     local ok, message = false, 'Unknown squad action.'
     if action == 'new' then
@@ -583,7 +634,7 @@ xi.handheldSquad.menuRequest = function(player, action, args)
         if type(slot) ~= 'number' or not roster[slot] then
             message = 'Choose an occupied squad slot.'
         elseif action == 'call' then
-            ok, message = callMate(player, slot, roster[slot])
+            ok, message = callMate(player, slot, roster[slot], true)
         elseif action == 'dismiss' then
             ok, message = dismissSlot(player, slot)
         elseif action == 'venture_start' or action == 'venture_claim' then
@@ -614,21 +665,6 @@ module:addOverride('xi.player.onGameIn', function(player, firstLogin, zoning)
     if not zoning then
         player:setCharVar(recallVar, 0)
     elseif not player:inMogHouse() then
-        player:timer(7000, function(owner)
-            local wanted = recallOrder(owner)
-            if wanted == '' then return end
-            local roster = HandheldSquadRoster(owner:getID())
-            for digit in order:gmatch('[1-6]') do
-                local slot = tonumber(digit)
-                if wanted:find(digit, 1, true) and not activeMate(owner, slot) then
-                    if roster[slot] then
-                        local _, message = callMate(owner, slot, roster[slot])
-                        say(owner, message)
-                    else
-                        forgetSlot(owner, slot)
-                    end
-                end
-            end
-        end)
+        xi.handheldSquad.rejoin(player, 7000, 10)
     end
 end)

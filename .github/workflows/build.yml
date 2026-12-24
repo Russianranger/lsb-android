@@ -83,13 +83,13 @@ jobs:
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --keystore "$RUNNER_TEMP/ci-only.jks"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/LSB-Android-0.8.7.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/LSB-Android-0.9.0.apk
       - name: Record APK payload hashes for device signing verification
         run: |
           python3 - <<'PY'
           import hashlib, json, zipfile
           from pathlib import Path
-          apk = Path('out/LSB-Android-0.8.7.apk')
+          apk = Path('out/LSB-Android-0.9.0.apk')
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               names = z.namelist()
@@ -110,7 +110,7 @@ jobs:
         with:
           name: runtime-device-build
           path: |
-            out/LSB-Android-0.8.7.apk
+            out/LSB-Android-0.9.0.apk
             out/runtime-probes/
             out/runtime-assets/
             out/presentation/
@@ -144,6 +144,23 @@ jobs:
           path: out/apk-tools/
       - name: Note device build signing
         run: echo 'This is a disposable-certificate build check. Use the separately delivered device APK for updates.' >> "$GITHUB_STEP_SUMMARY"
+      # Does nothing until the owner stores the original keystore (base64) as a repository secret.
+      - name: Sign the tested package with the original key
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/one-release-0.9.0')
+        env:
+          ORIGINAL_KEYSTORE: ${{ secrets.LSB_SIGNING_KEYSTORE }}
+        run: |
+          set -o pipefail # A refused key has to fail this step, not only print a line.
+          if [ -z "$ORIGINAL_KEYSTORE" ]; then echo 'No original key in this repository. Nothing was signed for updates.'; exit 0; fi
+          trap 'rm -f "$RUNNER_TEMP/original.jks"' EXIT
+          (umask 077; printf %s "$ORIGINAL_KEYSTORE" | base64 -di > "$RUNNER_TEMP/original.jks")
+          python3 scripts/sign-apk.py --apk out/LSB-Android-0.9.0.apk --keystore "$RUNNER_TEMP/original.jks" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" --output out/signed/LSB-Android-0.9.0.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('out/signed/*.apk') != ''
+        with:
+          name: LSB-Android-0.9.0-original-signature
+          path: out/signed/
   windows-launcher:
     needs: verify
     runs-on: windows-latest

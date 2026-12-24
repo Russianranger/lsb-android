@@ -175,24 +175,29 @@ def prepare_python(root, requirements, command, atomic):
     atomic(receipt, value)
 
 
+def workspace_mode(directory, key):
+    if directory.is_symlink():
+        raise ValueError('Invalid incremental build directory')
+    if not directory.exists():
+        return 'first'
+    root = directory / 'server'
+    try:
+        saved = json.loads((directory / 'configuration.json').read_text())
+    except (FileNotFoundError, ValueError):
+        return 'clean'
+    if saved == key and root.is_dir() and not root.is_symlink() and not (directory / 'interrupted').exists():
+        return 'incremental'
+    return 'clean'
+
+
 def prepare(directory, candidate, options, hook, programs, clean, cancelled, command, atomic):
     root = directory / 'server'
     key = configuration(root, options, hook)
     saved = directory / 'configuration.json'
-    if directory.is_symlink():
-        raise ValueError('Invalid incremental build directory')
-    mode = 'first'
-    if directory.exists():
-        try:
-            reusable = (json.loads(saved.read_text()) == key and root.is_dir()
-                        and not root.is_symlink() and not (directory / 'interrupted').exists())
-        except (FileNotFoundError, ValueError):
-            reusable = False
-        if clean or not reusable:
-            shutil.rmtree(directory)
-            mode = 'clean'
-        else:
-            mode = 'incremental'
+    mode = workspace_mode(directory, key)
+    if mode != 'first' and (clean or mode == 'clean'):
+        shutil.rmtree(directory)
+        mode = 'clean'
     root.mkdir(parents=True, exist_ok=True)
     # Left behind only by an ungraceful exit. Do not trust partially written
     # objects, linked targets or generated files from a killed build process.

@@ -52,13 +52,15 @@ xi.handheldSquad.ventureAction = function(player, action, slot, selection)
         local result = HandheldVentureClaim(owner, slot)
         local messages = {
             claimed = 'Mate XP awarded. Pick up the supplies or gil at your Delivery Box.',
+            capped = 'Your mate waits at your level limit until your next limit break. Pick up the rest at your Delivery Box.',
             away = 'Your mate is still away. Check !venture status.',
             missing = 'No venture to claim for that slot.',
             mailbox = 'Your delivery queue is full. Collect earlier parcels, then claim again.',
             retry = 'The reward could not be delivered. The assignment can be claimed again.',
         }
-        if result == 'claimed' then player:getData().handheldSquadMenu = nil end
-        return result == 'claimed', messages[result] or 'Check !venture status before claiming again.'
+        local done = result == 'claimed' or result == 'capped'
+        if done then player:getData().handheldSquadMenu = nil end
+        return done, messages[result] or 'Check !venture status before claiming again.'
     elseif action == 'start' then
         local task = type(selection) == 'string' and string.lower(selection) or ''
         local chosen

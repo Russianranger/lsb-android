@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 import tempfile, unittest
-import hashlib, io, json, subprocess, sys, types
+import hashlib, io, json, socket, subprocess, sys, types
 from unittest import mock
 spec=importlib.util.spec_from_file_location('manager',Path(__file__).resolve().parents[2]/'server/manager.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -182,13 +182,6 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual((m.STATE/'active.json').read_bytes(),pointer)
                 self.assertEqual(json.loads((old/'deployment.json').read_text()),original)
                 self.assertTrue(all((server/name).read_bytes()==name.encode() for name in m.PROCESSES))
-    def test_shutdown_failure_cleans_children_without_rollback_claim(self):
-        for outcome in (subprocess.CompletedProcess([],1),subprocess.TimeoutExpired('mariadb-admin',30)):
-            with self.subTest(outcome=type(outcome).__name__),tempfile.TemporaryDirectory() as d:
-                m.RUN=Path(d)
-                with mock.patch.object(m.subprocess,'run',side_effect=outcome if isinstance(outcome,Exception) else None,return_value=outcome),mock.patch.object(m,'stop_children') as stop:
-                    with self.assertRaises(RuntimeError) as error:m.stop_database({'root':'test-secret'})
-                stop.assert_called_once();self.assertNotIn('kept',str(error.exception));self.assertNotIn('test-secret',str(error.exception))
     def test_account_late_failure_or_cancel_never_claims_write_was_undone(self):
         for outcome in (OSError('metadata write failed'),InterruptedError('stopped')):
             with self.subTest(outcome=type(outcome).__name__),tempfile.TemporaryDirectory() as d:
@@ -264,6 +257,32 @@ class DependencyTests(unittest.TestCase):
             return subprocess.CompletedProcess(args,0,'libc.so.6 => /lib/libc.so.6\n','')
         with self.assertRaisesRegex(ValueError,'Linux ARM64'):self.check(run)
         self.assertIn('xi_world',(self.logs/'dependencies.log').read_text())
+
+class PortTests(unittest.TestCase):
+    """Two of the listed ports stand for all of them."""
+    def setUp(self):
+        try:m.ensure_ports()
+        except RuntimeError as error:self.skipTest(str(error))
+
+    def test_finished_connections_do_not_delay_the_next_start(self):
+        with socket.socket() as server:
+            server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+            server.bind(('127.0.0.1',54001));server.listen()
+            with socket.create_connection(('127.0.0.1',54001)) as client:
+                peer,_=server.accept()
+                peer.close()  # The side that closes first keeps the finished connection.
+                self.assertEqual(client.recv(1),b'')
+        with socket.socket() as plain,self.assertRaises(OSError):plain.bind(('127.0.0.1',54001))
+        m.ensure_ports()
+
+    def test_a_port_that_is_still_served_is_refused(self):
+        for address,kind,port in (('127.0.0.1',socket.SOCK_STREAM,54001),('0.0.0.0',socket.SOCK_STREAM,54001),('127.0.0.1',socket.SOCK_DGRAM,54230)):
+            with self.subTest((address,kind)),socket.socket(socket.AF_INET,kind) as other:
+                other.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+                other.bind((address,port))
+                if kind==socket.SOCK_STREAM:other.listen()
+                with self.assertRaisesRegex(RuntimeError,'Port '+str(port)+' is in use'):m.ensure_ports()
+
 
 class StartupTests(unittest.TestCase):
     def setUp(self):

@@ -176,4 +176,44 @@ public class SquadmatesDialogTest {
         assertFalse(new File(directory,"request.json").exists()); client.close();
         assertEquals("replacement",new JSONObject(ClientRuntime.read(session,2048)).getString("session"));
     }
+
+    private static void pick(AlertDialog menu, String label) {
+        for (int i = 0; i < menu.getListView().getAdapter().getCount(); i++) {
+            if (menu.getListView().getAdapter().getItem(i).toString().startsWith(label)) {
+                shadowOf(menu).clickOnItem(i);
+                shadowOf(Looper.getMainLooper()).idle();
+                return;
+            }
+        }
+        fail("Missing menu entry " + label);
+    }
+
+    @Test public void partiesAreCheckedBeforeTheyAreCalledFromTheGameMenu() throws Exception {
+        ClientRuntime.write(new File(directory, "capability.json"), "{\"protocol\":1,\"companion\":1,\"pid\":123,\"features\":{\"presets\":1}}");
+        JSONObject roster = roster().put("presets", new JSONArray().put(new JSONObject().put("preset", 2).put("name", "Duo").put("members",
+            new JSONArray().put(new JSONObject().put("slot", 1).put("name", "Mira").put("job", "WHM")).put(new JSONObject().put("slot", 2).put("name", "Leo").put("job", "WHM")))));
+        open();
+        reply(take("list"), true, "zone", "", roster);
+        assertTrue(hasText("Parties · 1 saved"));
+        named("Parties").performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        pick(ShadowAlertDialog.getLatestAlertDialog(), "2 · Duo");
+        pick(ShadowAlertDialog.getLatestAlertDialog(), "Summon party");
+        JSONObject check = take("preset_check");
+        assertEquals(2, check.getJSONObject("args").getInt("preset"));
+        JSONObject answer = new JSONObject().put("session", check.getString("session")).put("id", check.getString("id")).put("context", "zone").put("ok", true).put("message", "")
+            .put("roster", roster).put("data", new JSONObject().put("name", "Duo").put("blocked", "").put("members", new JSONArray().put(1).put(2))
+                .put("missing", new JSONArray().put("Leo: away on a venture")).put("leaving", new JSONArray().put("Iris")));
+        AlertDialog before = ShadowAlertDialog.getLatestAlertDialog();
+        ClientRuntime.write(new File(directory, "response.json"), answer.toString());
+        waitFor(() -> ShadowAlertDialog.getLatestAlertDialog() != before);
+        AlertDialog question = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(shadowOf(question).getMessage().toString().contains("Leo: away on a venture"));
+        assertTrue(shadowOf(question).getMessage().toString().contains("Leaving first: Iris"));
+        assertFalse("nothing happens before the answer", new File(directory, "request.json").isFile());
+        question.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        JSONObject call = take("preset_call").getJSONObject("args");
+        assertTrue(call.getBoolean("partial"));
+        assertEquals(roster.getString("revision"), call.getString("revision"));
+    }
 }

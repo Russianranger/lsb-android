@@ -73,6 +73,6 @@ for version, digest in sdk_jars.items():
 classpath = os.pathsep.join(map(str, [classes, args.android_jar.resolve(), *sorted(deps.glob('*.jar'))]))
 sources = sorted((root/'app/src/main/java').rglob('*.java')) + sorted((root/'tests/android').glob('*.java'))
 run('java', '-m', 'jdk.compiler/com.sun.tools.javac.Main', '--release', '8', '-cp', classpath, '-d', classes, *sources)
-run('java', '-ea', '-Drobolectric.offline=true', '-Drobolectric.dependency.dir='+str(sandbox),
+run('java', '--add-opens=java.base/java.io=ALL-UNNAMED', '-ea', '-Drobolectric.offline=true', '-Drobolectric.dependency.dir='+str(sandbox),
     '-cp', classpath, 'org.junit.runner.JUnitCore',
     *('io.github.russianranger.lsb.'+test.stem for test in sorted((root/'tests/android').glob('*Test.java'))))

@@ -112,8 +112,47 @@ def _xi_header(path, header):
         raise ValueError('Unsupported collision mesh header: ' + path.name)
 
 
-def _inspect(path, kind, cancelled=None):
-    """Validate real assets, not README files or the presence of a directory."""
+def _evidence(info):
+    """The kernel's own change record. Content cannot change without a new ctime."""
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def _receipt_key(root):
+    """Everything besides the files themselves that a previous check relied on."""
+    return dict(format=1, validator=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), root=str(root.resolve()),
+                modules=hashlib.sha256((root / '.gitmodules').read_bytes()).hexdigest())
+
+
+def load_receipt(path, root):
+    """Reuse only a complete receipt for this exact generation and validator."""
+    path = Path(path)
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+            return {}
+        saved = json.loads(path.read_text())
+        files = saved['files']
+        return files if saved.get('key') == _receipt_key(root) and isinstance(files, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def save_receipt(path, root, files):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.is_symlink():
+        raise ValueError('Map receipt folder must be an ordinary directory')
+    pending = path.with_name(path.name + '.new')
+    pending.write_text(json.dumps(dict(key=_receipt_key(root), files=files), separators=(',', ':')))
+    os.replace(pending, path)
+
+
+def _inspect(path, kind, cancelled=None, known=None, seen=None):
+    """Validate real assets, not README files or the presence of a directory.
+
+    known maps a path to the file evidence of an earlier complete check. Only the
+    header read is skipped, and only for identical evidence. Symlinks, sizes, file
+    types and the file list are still checked every time.
+    """
     if not path.exists() and not path.is_symlink():
         return 0
     if path.is_symlink() or not path.is_dir():
@@ -135,6 +174,13 @@ def _inspect(path, kind, cancelled=None):
             total += info.st_size
             if files > MAX_FILES or total > MAX_EXPANDED_BYTES or info.st_size > MAX_FILE_BYTES:
                 raise ValueError('Map assets exceed the supported size: ' + kind)
+            key = kind + '/' + item.relative_to(path).as_posix()
+            if seen is not None:
+                seen[key] = _evidence(info)
+            if known and known.get(key) == _evidence(info):
+                if item.suffix.lower() == suffix and Path(folder) == path:
+                    count += 1
+                continue
             with item.open('rb') as stream:
                 header = stream.read(4096)
             if header.startswith(b'version https://git-lfs.github.com/spec/v1'):
@@ -356,7 +402,7 @@ def _publish(ready, target, cancelled):
         shutil.rmtree(backup)
 
 
-def ensure(root, identity, progress=print, cancelled=None, cache=None):
+def ensure(root, identity, progress=print, cancelled=None, cache=None, receipt=None):
     """Fill missing declared mesh directories; preserve all usable existing data.
 
     The caller stops the server and serializes preparation. A failed download or
@@ -365,7 +411,9 @@ def ensure(root, identity, progress=print, cancelled=None, cache=None):
     """
     root = Path(root)
     declared = _declarations(root)
-    existing = {name: _inspect(root / name, name, cancelled) for name in declared}
+    known = load_receipt(receipt, root) if receipt and declared else None
+    seen = {} if receipt else None
+    existing = {name: _inspect(root / name, name, cancelled, known, seen) for name in declared}
     missing = {name: repository for name, repository in declared.items() if not existing[name]}
     pins = _pins(root, identity, missing, cancelled) if missing else {}
     result = {name: dict(repository=repository, assets=existing[name], provenance='existing-assets')
@@ -417,4 +465,11 @@ def ensure(root, identity, progress=print, cancelled=None, cache=None):
             _publish(ready, target, cancelled)
             result[name] = dict(repository=repository, assets=count, **pin)
             progress(name + ' ready: ' + str(count) + ' map assets')
+    # A download adds new files. Only the next complete check may vouch for them.
+    if receipt and declared and not missing and seen != known:
+        try:
+            save_receipt(receipt, root, seen)
+        except (OSError, ValueError):
+            # The map files are fine. Only the shortcut for the next start is missing.
+            progress('The map check could not be recorded; the next start checks every file again')
     return result

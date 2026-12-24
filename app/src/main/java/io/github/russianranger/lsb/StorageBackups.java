@@ -38,7 +38,9 @@ final class StorageBackups {
     static final class Node {
         final String name,path;
         final boolean directory,link;
-        final long bytes,modified;
+        long bytes;
+        boolean sizeIncomplete;
+        final long modified;
         Node(Path root,Path target)throws IOException {
             BasicFileAttributes a=Files.readAttributes(target,BasicFileAttributes.class,NOFOLLOW);
             name=target.getFileName().toString();path=root.relativize(target).toString();directory=a.isDirectory();link=a.isSymbolicLink();
@@ -54,6 +56,15 @@ final class StorageBackups {
         // A read-only browser must not recreate a root while restore is swapping it.
         File files=new File(c.getApplicationInfo().dataDir,"files"),external=c.getExternalFilesDir(null);
         return new StorageBackups(files,new File(external==null?files:external,"lsb"),new File(c.getNoBackupFilesDir(),"session-transfer"));
+    }
+    static void addRetainedGroups(Context context, Map<Path, AppStorage.Group> groups) throws Exception {
+        for (Item item : at(context).catalog()) {
+            if (item.id.startsWith("cleanup:") ||
+                    (item.deletable && (item.id.startsWith("client:") || item.id.startsWith("server:") || item.id.startsWith("fex:")))) {
+                groups.put(item.target, AppStorage.Group.BACKUPS);
+                for (Path related : item.related) groups.put(related, AppStorage.Group.BACKUPS);
+            }
+        }
     }
     static List<Item> inventory(Context c,SafeZip.Progress progress)throws Exception {return at(c).inventory(progress);}
     static List<Node> children(Context c,String id,String relative)throws Exception {return at(c).children(id,relative);}
@@ -112,14 +123,26 @@ final class StorageBackups {
         Path state=files.resolve("server-runtime/state"),pointer=state.resolve("active.json");
         requireParents(files,pointer);JSONObject server=json(pointer);String current=serverId(server,"current"),previous=serverId(server,"previous");
         boolean selectedServer=exists(pointer)&&!current.isEmpty()&&regular(files,"server-runtime/state/generations/"+current+"/deployment.json");
+        Path stagedReceipt = state.resolve("staged.json");
+        String staged = "";
+        if (exists(stagedReceipt)) {
+            // Build steps 3 and 4 retain a separate database until deployment.
+            try {
+                requireRegular(stagedReceipt);
+                staged = new JSONObject(FilesEx.read(stagedReceipt.toFile(), 1024 * 1024)).getString("generation");
+                if (!staged.matches(UUID_PATTERN)) selectedServer = false;
+            } catch (IOException | org.json.JSONException invalid) { selectedServer = false; }
+        }
         for(Path generation:childrenOf(files,state.resolve("generations"))) {
             String id=generation.getFileName().toString();if(!id.matches(UUID_PATTERN))continue;
-            boolean active=id.equals(current),rollback=id.equals(previous);
-            String detail=active?"Protected: your active server and database.":rollback?"Recovery server and database pair. Deleting it removes rollback to this deployment and its saved character progress.":"Unused server/database generation from an earlier deployment or failed staging operation.";
+            boolean active=id.equals(current),rollback=id.equals(previous),pending=id.equals(staged);
+            String detail=active?"Protected: your active server and database.":pending?"Protected: selected for the staged deployment in Build steps 3–5.":rollback?"Recovery server and database pair. Deleting it removes rollback to this deployment and its saved character progress.":"Unused server/database generation from an earlier deployment or failed staging operation.";
             if(!selectedServer)detail="Protected: server selection metadata is missing or incomplete; complete deployment before removing generations.";
-            add(items,"server:"+id,active?"Active server and database":rollback?"Server and database recovery copy":"Older server/database copy "+shortId(id),detail,files,generation,selectedServer&&!active,rollback?"server":"",id);
+            add(items,"server:"+id,active?"Active server and database":pending?"Staged server and database":rollback?"Server and database recovery copy":"Older server/database copy "+shortId(id),detail,files,generation,selectedServer&&!active&&!pending,rollback?"server":"",id);
         }
-        fixed(items,"client-import","Current imported client","Protected: source used to prepare clients and export launch packages.",managed,"session/current",false);
+        boolean removableImport=directory(managed,"session/current/client")&&directory(files,"rt/clients")&&new ImportedClientCleanup(new PreparedClientStore(files.resolve("rt/clients").toFile()),new ClientStore(managed.resolve("session").toFile())).available();
+        fixed(items,"client-import","Original imported client files",removableImport?"Remove this original after validating the active client. Verified PlayOnline updates may differ from the old import; their update history is checked. Otherwise matching copies are compared. Prepared files, personal settings, connection, active loader, server and database are kept. Fresh preparation and external launcher packages will require reimporting your original ZIP.":"Protected: finish import, preparation, staged updates and loader validation before removing the original.",managed,"session/current/client",removableImport);
+        fixed(items,"client-import-settings","Imported client settings","Protected: connection and region settings remain available after the original files are removed.",managed,"session/current/session.properties",false);
         boolean importHealthy=directory(managed,"session/current/client")&&!exists(managed.resolve("session/swap"));
         fixed(items,"client-import-previous","Previous imported client",importHealthy?"Previous imported source. Deleting it removes Switch to previous client for this import.":"Protected: the current import or an interrupted swap needs recovery.",managed,"session/previous",importHealthy);
         fixed(items,"server-source","Current imported server source","Protected: selected source used for deployment and compilation.",managed,"server/current",false);
@@ -128,7 +151,8 @@ final class StorageBackups {
         fixed(items,"loader-previous","Previous xiloader","Saved loader from a prior loader import. Keep an external backup if you may need this version.",managed,"session/previous-xiloader.exe",true);
         fixed(items,"sql-import","Imported database dump","The staged SQL import. Deleting it keeps deployed databases; importing or deploying from this dump again requires selecting the original file.",files,"server-runtime/state/import.sql",true);
         fixed(items,"sql-export","Local database backup dump","SQL copy from a completed backup. Your deployed database is separate; the next export creates a fresh dump.",files,"server-runtime/state/export.sql",true);
-        fixed(items,"incremental-build","Incremental server build files","Step 2 reuses these files for faster server updates. Removing them frees space. The next Step 2 build creates a fresh workspace.",files,"server-runtime/state/source-build/incremental",true);
+        fixed(items,"incremental-build","Incremental server build files","Contains the CMake workspace and compiled objects. Removing it forces a fresh workspace at the next Step 2. The compiler cache may still speed up compilation.",files,"server-runtime/state/source-build/incremental",true);
+        fixed(items,"compiler-cache","Server compiler cache","Cached compiler outputs can speed up a changed source or a fresh workspace. Removing this cache keeps the incremental workspace, deployed world and saves.",files,"server-runtime/state/compiler-cache",true);
         for(Path prefix:childrenOf(files,files.resolve("rt/prefix-backups")))if(prefix.getFileName().toString().matches("prefix-[0-9]+"))
             add(items,"prefix:"+prefix.getFileName(),"Saved Windows test environment", "A prior test prefix saved by Create fresh Box64 test prefix. Deleting it keeps prepared clients and the current test environment.",files,prefix,true,"","");
         fixed(items,"client-runtime","Installed client runtime","Protected: required for client launch.",files,"rt/root",false);
@@ -138,7 +162,7 @@ final class StorageBackups {
         fixed(items,"fex-archive","FEX download cache","Downloaded FEX archive. The installed runtime is separate.",files,"rt/fex/download.tar.gz",true);
         fixed(items,"server-archive","Server runtime download cache","Downloaded Ubuntu archive. The installed server runtime is separate.",files,"server-runtime/ubuntu-base.tar.gz",true);
         // An interruption after quarantine leaves only disposable names; never recovery roots/journals.
-        for(Path parent:Arrays.asList(clients,state.resolve("generations"),state.resolve("source-build"),managed.resolve("session"),managed.resolve("server"),files.resolve("rt"),files.resolve("rt/fex"),files.resolve("server-runtime"),state,files.resolve("rt/prefix-backups")))
+        for(Path parent:Arrays.asList(clients,state.resolve("generations"),state.resolve("source-build"),managed.resolve("session"),managed.resolve("session/current"),managed.resolve("server"),files.resolve("rt"),files.resolve("rt/fex"),files.resolve("server-runtime"),state,files.resolve("rt/prefix-backups")))
             trash(items,parent.startsWith(managed)?managed:files,parent);
         for(Path runtime:childrenOf(files,fex))if(runtime.getFileName().toString().matches("[0-9a-f]{64}"))trash(items,files,runtime);
         return items;
@@ -189,6 +213,7 @@ final class StorageBackups {
     String delete(String id,SafeZip.Progress progress)throws Exception {
         checkRecovery();Item item=find(id);if(!item.deletable)throw new IOException("This item is protected: "+item.label);
         requireParents(item.root,item.target);if(Files.isSymbolicLink(item.target))throw new IOException("Backup location became a symbolic link; refresh the browser");
+        if(id.equals("client-import"))new ImportedClientCleanup(new PreparedClientStore(files.resolve("rt/clients").toFile()),new ClientStore(managed.resolve("session").toFile())).verifyAndRetain(progress);
         SafeZip.checkCancelled();
         // First remove rollback selection atomically. A crash can leave an unused full copy,
         // never a pointer selecting a partially removed client or database.
@@ -215,7 +240,7 @@ final class StorageBackups {
             @Override public FileVisitResult postVisitDirectory(Path path,IOException error)throws IOException {if(error!=null)throw error;SafeZip.checkCancelled();requireParents(item.root,path);Files.delete(path);report();return FileVisitResult.CONTINUE;}
             private void report(){if(++count[0]%1000==0)progress.update("Removing "+item.label+" · "+count[0]+" entries");}
         });}
-        return item.label+" deleted. Active clients, runtimes and deployed database retained.";
+        return id.equals("client-import")?"Original imported client files removed. Prepared client, personal settings, connection, loader and deployed database retained. Reimport your ZIP for fresh preparation or external launcher packages.":item.label+" deleted. Active clients, runtimes and deployed database retained.";
     }
     private static void makeWritable(Path path)throws IOException {
         // A copied package may preserve read-only modes. Never chmod a symlink target.
@@ -235,7 +260,7 @@ final class StorageBackups {
     private static void validateIds(Properties p,String... keys)throws IOException {for(String key:keys){String id=p.getProperty(key,"");if(!id.isEmpty()&&!id.matches(UUID_PATTERN))throw new IOException("Invalid client selection metadata");}}
     private static String serverId(JSONObject p,String key)throws Exception {if(!p.has(key)||p.isNull(key))return "";Object value=p.get(key);if(!(value instanceof String)||(!((String)value).matches(UUID_PATTERN)&&!(key.equals("previous")&&value.equals(""))))throw new IOException("Invalid server selection metadata");return (String)value;}
     private static void requireRegular(Path path)throws IOException {if(!Files.isRegularFile(path,NOFOLLOW))throw new IOException("Invalid backup selection metadata");}
-    private static void atomic(Path path,String value)throws IOException {
+    static void atomic(Path path,String value)throws IOException {
         Path tmp=path.resolveSibling(path.getFileName()+".backup-"+java.util.UUID.randomUUID());
         try {
             try(OutputStream out=Files.newOutputStream(tmp,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){out.write(value.getBytes(StandardCharsets.UTF_8));}

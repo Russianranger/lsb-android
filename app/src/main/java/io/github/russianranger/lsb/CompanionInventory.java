@@ -108,6 +108,7 @@ final class CompanionInventory extends LinearLayout implements CompanionPanel {
     private void load() {
         if (!running || waiting) return;
         removeCallbacks(poll);
+        if (host.supports("storage")) { host.reopen(); return; }
         if (!host.extended()) {
             boolean connected = host.connected();
             unavailable(connected
