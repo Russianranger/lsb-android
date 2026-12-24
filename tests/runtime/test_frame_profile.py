@@ -231,6 +231,14 @@ class KernelSamples(unittest.TestCase):
         finally:
             for pair in (early,late):
                 if pair:end(pair)
+    def test_processes_around_the_game_are_known_by_their_short_names(self):
+        names={'10':'libproot.so','11':'libproot.so','12':'x11-frame-bridg','13':'ssianranger.lsb','14':'wineserver','15':'some-other-app','16':'xi_map'}
+        folders=lambda path:list(names)+['self','7'] if path=='/proc' else []
+        crowd=fp.Crowd(7)
+        with mock.patch('os.listdir',folders),mock.patch.object(fp.Crowd,'comm',staticmethod(lambda folder:names[folder.rsplit('/',1)[1]])),\
+             mock.patch('builtins.open',mock.mock_open(read_data='Name:\tx\nTracerPid:\t11\n')),mock.patch('os.open',return_value=-1):crowd.find_processes()
+        self.assertEqual([m['name'] for m in crowd.members],['proot, other','proot of the game','x11-frame-bridge','launcher app','wineserver','xi_map'])
+        self.assertIn(('p',15),crowd.known)
     def test_a_thread_that_names_itself_late_gets_that_name(self):
         crowd=fp.Crowd(1);member=dict(fd=None,name='game thread 1');named=dict(fd=None,name='game thread 2');crowd.fresh=[(member,'/a'),(named,'/b')]
         with mock.patch.object(fp.Crowd,'comm',staticmethod(lambda folder:{'/a':'dxvk-cs','/b':'my name is D:\\x'}.get(folder,'game.exe'))),mock.patch('os.listdir',return_value=[]):crowd.find_threads()

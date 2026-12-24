@@ -63,10 +63,10 @@ ORDINALS = {
     'dsound.dll': {1: 'DirectSoundCreate', 11: 'DirectSoundCreate8'},
 }
 # asm-generic numbers, used by ARM64 only.
-SYSCALLS = {17: 'getcwd', 22: 'epoll_pwait', 25: 'fcntl', 29: 'ioctl', 32: 'flock', 34: 'mkdirat', 35: 'unlinkat', 38: 'renameat', 43: 'statfs',
+SYSCALLS = {8: 'getxattr', 17: 'getcwd', 22: 'epoll_pwait', 25: 'fcntl', 29: 'ioctl', 32: 'flock', 34: 'mkdirat', 35: 'unlinkat', 38: 'renameat', 43: 'statfs',
             46: 'ftruncate', 48: 'faccessat', 56: 'openat', 57: 'close', 61: 'getdents64', 62: 'lseek', 63: 'read', 64: 'write', 67: 'pread64',
             68: 'pwrite64', 72: 'pselect6', 73: 'ppoll', 78: 'readlinkat', 79: 'newfstatat', 80: 'fstat', 82: 'fsync', 83: 'fdatasync', 98: 'futex',
-            101: 'nanosleep', 113: 'clock_gettime', 115: 'clock_nanosleep', 124: 'sched_yield', 129: 'kill', 131: 'tgkill', 135: 'rt_sigprocmask',
+            101: 'nanosleep', 113: 'clock_gettime', 115: 'clock_nanosleep', 124: 'sched_yield', 129: 'kill', 131: 'tgkill', 135: 'rt_sigprocmask', 165: 'getrusage', 172: 'getpid', 178: 'gettid',
             198: 'socket', 202: 'accept', 203: 'connect', 206: 'sendto', 207: 'recvfrom', 211: 'sendmsg', 212: 'recvmsg', 214: 'brk', 215: 'munmap',
             220: 'clone', 222: 'mmap', 226: 'mprotect', 227: 'msync', 233: 'madvise', 260: 'wait4', 276: 'renameat2', 283: 'membarrier',
             291: 'statx', 435: 'clone3', 439: 'faccessat2'}
@@ -367,7 +367,8 @@ def find_process(name):
 class Crowd:
     """The game's other threads and the processes around it, a few times less often
     than the main thread. Keeps processor time and state, nothing else."""
-    AROUND = ('wineserver', 'Xtigervnc', 'x11-frame-bridge', 'xi_map', 'xi_world', 'xi_search', 'xi_connect', 'mariadbd')
+    # The kernel keeps 15 characters of a name.
+    AROUND = {name[:15]: name for name in ('wineserver', 'Xtigervnc', 'x11-frame-bridge', 'xi_map', 'xi_world', 'xi_search', 'xi_connect', 'mariadbd')}
     LIMIT, KEPT = 160, 640  # members read at a time, and members remembered
     THREADS, PROCESSES = 25, 125  # samples between two looks for new ones: one and five seconds
 
@@ -443,7 +444,7 @@ class Crowd:
             elif name.endswith('ranger.lsb'):
                 self.add(('p', pid), folder, 'launcher app')
             elif name in self.AROUND:
-                self.add(('p', pid), folder, name)
+                self.add(('p', pid), folder, self.AROUND[name])
             else:
                 self.known.add(('p', pid))
 
