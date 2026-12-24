@@ -13,6 +13,10 @@ public final class RuntimeService extends Service {
     private static String pendingToken;
     private static volatile SquadMenuClient squadSession;
 
+    static boolean currentSquadSession(SquadMenuClient client) {
+        return client != null && client == squadSession;
+    }
+
     static SquadMenuClient squadMenu(Context context) {
         SquadMenuClient current = squadSession;
         return current != null && ServerRuntime.get(context).ready() && current.supported() ? current : null;

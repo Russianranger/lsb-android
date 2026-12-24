@@ -1,6 +1,6 @@
 -- Exercises the actual command/zone/XP module with the map's event and native
 -- interfaces substituted. The independent SQL test uses real InnoDB.
-local command, gameIn, spawned
+local command, venture, gameIn, spawned
 local mates, recall, timers = {}, 0, {}
 local present = {}
 local lastMessage
@@ -15,7 +15,9 @@ end
 ai = { t = strict({ PARTY=1, SELF=2, TARGET=3, TRIGGER_SELF_ACTION_TARGET=12 }),
        c=strict({ HPP_LT=1, ALWAYS=2, NOT_STATUS=3, NOT_HAS_TOP_ENMITY=4, STATUS=9, TP_GTE=6, NO_SAMBA=23, NO_STORM=24 }),
        r=strict({ MA=1, JA=2 }), s=strict({ HIGHEST=1, SPECIFIC=2, BEST_AGAINST_TARGET=3, HIGHEST_WALTZ=9, STORM_DAY=12, HELIX_DAY=13 }) }
-xi = { objType={ TRUST=3 }, module={ registerCommand=function(name, value) assert(name == 'squad'); command=value.onTrigger end },
+xi = { objType={ TRUST=3 }, module={ registerCommand=function(name, value)
+           if name == 'squad' then command=value.onTrigger else assert(name == 'venture'); venture=value.onTrigger end
+       end },
        trust={ movementType={ MID_RANGE=6, MELEE=0 } }, mobMod={TRUST_DISTANCE=1}, job=strict({DNC=19,SCH=20}),
        ja=strict({PROVOKE=1,DRAIN_SAMBA=184,DRAIN_SAMBA_II=185,DRAIN_SAMBA_III=186,HASTE_SAMBA=189,CURING_WALTZ=190,QUICKSTEP=201,
                   LIGHT_ARTS=211,DARK_ARTS=212,ADDENDUM_WHITE=234,ADDENDUM_BLACK=235}),
@@ -93,7 +95,10 @@ end
 function player:getObjType() return 1 end
 function player:getCharVar() return recall end
 function player:setCharVar(_, v) recall=v end
-function player:getEquipID(slot) return slot==4 and 100 or 200 end
+function player:getEquipID(slot) return not map.bare and slot==4 and 100 or 200 end
+function GetItemByID(id)
+    if id == 100 then return { getName=function() return 'copper_cap' end } end
+end
 function player:removeListener(name) assert(name=='HANDHELD_SQUAD_XP'); map.exp=nil end
 function player:addListener(event, _, fn) assert(event=='EXPERIENCE_POINTS' and not map.exp);map.exp=fn end
 function player:timer(ms, callback) timers[#timers+1]=callback; assert(ms>0) end
@@ -287,7 +292,25 @@ mates, recall, present = {}, 0, {}
 map.level, map.jobUnlocks = 9, false
 local ventures = {}
 function HandheldVentures(owner) assert(owner == 9); return ventures end
-xi.handheldSquad.ventureAway = function(_, slot) return ventures[slot] ~= nil end
+local forage = { task='forage',seconds=3600,xp=300,gil=0,item=833,quantity=2 }
+function HandheldVentureTasks() return {forage} end
+function HandheldVentureStart(owner, slot, task)
+    assert(owner == 9 and task == 'forage')
+    if not mates[slot] or ventures[slot] then return false end
+    ventures[slot] = { task=task,seconds=3600,xp=300,gil=0,item=833,quantity=2,name=mates[slot].name }
+    return true
+end
+local deliveries = 0
+function HandheldVentureClaim(owner, slot)
+    assert(owner == 9)
+    if not ventures[slot] then return 'missing' end
+    if ventures[slot].seconds > 0 then return 'away' end
+    if map.mailboxFull then return 'mailbox' end
+    deliveries = deliveries + 1
+    ventures[slot] = nil
+    return 'claimed'
+end
+dofile((arg[1]:gsub('squad%.lua$', 'ventures.lua')))
 local menu = xi.handheldSquad.menuRequest
 local first = menu(player, 'list', {}).roster
 assert(first.character.name == 'Owner' and first.character.id == 9 and first.maxStartLevel == 9)
@@ -321,7 +344,7 @@ local pending = menu(player, 'list', {}).roster
 assert(pending.slots[1].state == 'pending')
 local dismissed = menu(player, 'dismiss', { revision=pending.revision, slot=1 })
 assert(dismissed.ok and dismissed.roster.slots[1].state == 'ready' and recall == 0)
-ventures[1] = { task='forage', seconds=0 }
+ventures[1] = { task='forage', seconds=0,xp=300,gil=0,item=833,quantity=2 }
 local awayRoster = menu(player, 'list', {}).roster
 assert(awayRoster.slots[1].state == 'away' and not menu(player, 'call', { revision=awayRoster.revision, slot=1 }).ok)
 ventures = {}
@@ -330,4 +353,72 @@ run('release', '1', 'Mira')
 run('new', 'Mira', 'WHM')
 assert(not menu(player, 'call', { revision=old.revision, slot=1 }).ok and not present[1])
 assert(not menu(player, 'release', { revision=menu(player, 'list', {}).roster.revision, slot=1 }).ok and mates[1])
+-- The companion and chat share state. A fresh revision is needed after
+-- every successful write, including a release and a same-name replacement.
+local function current() return menu(player, 'list', {}).roster end
+local function change(action, args)
+    args = args or {}
+    args.revision = current().revision
+    return menu(player, action, args)
+end
+local detail = current()
+assert(detail.extended and detail.tasks[1].task == 'forage' and detail.tasks[1].seconds == 3600)
+assert(detail.tasks[1].rewards == '300 mate XP, 2 Moko Grass')
+assert(detail.slots[1].gear == 'Template gear' and detail.slots[1].levels == 'WHM 1')
+assert(not change('job', {slot=1,job='SCH'}).ok and mates[1].main == 3)
+assert(not change('sub', {slot=1,job='WHM'}).ok)
+assert(not change('role', {slot=1,role='unknown'}).ok)
+assert(not change('role', {slot=1,role=true}).ok)
+assert(not change('job', {slot=7,job='RDM'}).ok)
+assert(change('role', {slot=1,role='healer'}).roster.slots[1].role == 'healer')
+assert(change('sub', {slot=1,job='WAR'}).roster.slots[1].subJob == 'WAR')
+local switched = change('job', {slot=1,job='WAR'}).roster.slots[1]
+assert(switched.mainJob == 'WAR' and switched.subJob == '' and switched.levels == 'WAR 1, WHM 1')
+assert(change('sub', {slot=1,job='WHM'}).ok)
+assert(change('sub', {slot=1,job='none'}).roster.slots[1].subJob == '')
+assert(change('job', {slot=1,job='WHM'}).ok)
+mates[1].jobs[3].level = 10
+assert(change('equip', {slot=1}).roster.slots[1].gear == 'head=copper cap')
+map.bare = true
+assert(not change('equip', {slot=1}).ok and mates[1].gear[4] == 100)
+map.bare = false
+local staleGear = current().revision
+run('equip', '1')
+assert(not menu(player, 'unequip', {revision=staleGear,slot=1}).ok and mates[1].gear[4] == 100)
+assert(change('unequip', {slot=1}).ok and not next(mates[1].gear))
+run('equip','1');run('gear','1');has('head=100')
+run('unequip','1'); assert(not next(mates[1].gear))
+run('levels','1');has('WHM 10')
+assert(change('new', {name='Mina',job='RDM'}).ok)
+assert(change('call', {slot=1}).ok and change('call', {slot=2}).ok)
+assert(not change('job', {slot=1,job='WAR'}).ok)
+assert(not change('release', {slot=1,name='Mira'}).ok and mates[1])
+assert(not change('venture_start', {slot=1,task='forage'}).ok and not ventures[1])
+assert(change('dismiss_all').ok and not next(present) and recall == 0)
+assert(not change('venture_start', {slot=2,task='invalid'}).ok and not ventures[2])
+local trip = change('venture_start', {slot=2,task='forage'})
+assert(trip.ok and trip.roster.slots[2].venture.seconds == 3600 and trip.roster.slots[2].venture.task == 'forage')
+assert(not change('venture_start', {slot=2,task='forage'}).ok)
+assert(not change('release', {slot=2,name='Mina'}).ok and mates[2])
+assert(not change('role', {slot=2,role='auto'}).ok and not change('equip', {slot=2}).ok)
+assert(not change('venture_claim', {slot=2}).ok and deliveries == 0)
+ventures[2].seconds = 0
+assert(current().slots[2].venture.seconds == 0)
+map.mailboxFull = true
+assert(not change('venture_claim', {slot=2}).ok and ventures[2] and deliveries == 0)
+map.mailboxFull = false
+local claim = {revision=current().revision,slot=2}
+assert(menu(player, 'venture_claim', claim).ok and not ventures[2] and deliveries == 1)
+assert(not menu(player, 'venture_claim', claim).ok and deliveries == 1)
+run('venture','start','2','forage')
+assert(current().slots[2].state == 'away')
+venture(player,'status','2');has('Moko Grass')
+ventures[2].seconds = 0
+venture(player,'claim','2')
+assert(deliveries == 2 and current().slots[2].state == 'ready')
+assert(not change('release', {slot=2,name='Mira'}).ok and mates[2])
+local confirm = {revision=current().revision,slot=2,name='Mina'}
+run('release','2','Mina');run('new','Mina','RDM')
+assert(not menu(player,'release',confirm).ok and mates[2])
+assert(change('release', {slot=2,name='Mina'}).ok and not mates[2] and mates[1])
 print('handheld squad command, typed menu, job/role, XP, zoning, and cold-login fixtures passed')

@@ -284,7 +284,8 @@ end
 local function help(player)
     say(player, '!squad new NAME JOB [level] | list | call SLOT | dismiss [SLOT]. Save six mates, call up to five.')
     say(player, '!squad job SLOT JOB | sub SLOT JOB/none | role SLOT auto/tank/damage/healer/support.')
-    say(player, '!squad equip SLOT copies eligible worn gear. !squad gear SLOT shows it. !squad levels SLOT lists trained jobs.')
+    say(player, '!squad equip SLOT copies eligible worn gear. !squad unequip SLOT clears copied gear for this job.')
+    say(player, '!squad gear SLOT shows gear. !squad levels SLOT lists trained jobs.')
     say(player, '!squad release SLOT NAME permanently removes a saved mate and frees their slot.')
     if xi.handheldSquad.ventureCommand then say(player, '!squad venture status | start SLOT TASK | claim SLOT.') end
 end
@@ -318,6 +319,93 @@ local function dismissSlot(player, slot)
     return true, string.format('Dismissed personal mate in slot %d.', slot)
 end
 
+local function dismissAll(player)
+    player:setCharVar(recallVar, 0)
+    for slot = 1, 6 do player:setLocalVar('HH_CALL' .. slot, 0) end
+    DismissHandheldMate(player)
+    removeIdleListener(player)
+    return 'Your personal mates have been dismissed.'
+end
+
+local function trainedLevels(mate)
+    local parts = {}
+    for id, name in ipairs(jobs) do
+        if mate.jobs[id] or id == mate.main then parts[#parts + 1] = name .. ' ' .. progress(mate, id).level end
+    end
+    return table.concat(parts, ', ')
+end
+
+local function gearLabels(mate, showNames)
+    local parts = {}
+    for index = 0, 15 do
+        local id = mate.gear[index]
+        if id then
+            local item = showNames and GetItemByID(id)
+            local label = item and item:getName():gsub('_', ' ') or tostring(id)
+            parts[#parts + 1] = slotNames[index] .. '=' .. label
+        end
+    end
+    return parts
+end
+
+local editField = { job = 'job', sub = 'job', role = 'role', release = 'name' }
+
+-- Chat and touch use exactly the same storage and gameplay checks. A change
+-- through chat must invalidate open companion forms, even for identical gear.
+local function editMate(player, slot, mate, action, value)
+    if xi.handheldSquad.isCalled(player, slot) then return false, 'Dismiss this mate before changing their setup.' end
+    if away(player, slot) then return false, 'This mate is away on a venture.' end
+    if action == 'release' then
+        if type(value) ~= 'string' or value:lower() ~= mate.name:lower() then
+            return false, 'To permanently remove this mate and their progress, enter !squad release ' .. slot .. ' ' .. mate.name .. '.'
+        end
+        if not HandheldSquadRelease(player:getID(), slot, mate.name) then return false, 'The mate could not be removed.' end
+        player:getData().handheldSquadMenu = nil
+        return true, mate.name .. ' has left your saved squad.'
+    elseif action == 'equip' or action == 'unequip' then
+        local gear, count = {}, 0
+        if action == 'equip' then
+            for index = 0, 15 do
+                local id = player:getEquipID(index)
+                if id > 0 and HandheldCanEquip(id, mate.main, progress(mate, mate.main).level, index) then
+                    gear[index] = id
+                    count = count + 1
+                end
+            end
+            if count == 0 then return false, 'No worn items are eligible for this job and level. Your saved gear was kept.' end
+        end
+        if not HandheldSquadSetGear(player:getID(), slot, mate.main, gear) then return false, 'The outfit could not be saved.' end
+        player:getData().handheldSquadMenu = nil
+        if action == 'unequip' then return true, 'Restored template gear for ' .. jobs[mate.main] .. '.' end
+        return true, string.format('Saved %d eligible base items from your current outfit for %s.', count, jobs[mate.main])
+    end
+    local main, sub, role = mate.main, mate.sub, mate.role
+    if action == 'role' then
+        role = string.lower(value or '')
+        if not roles[role] then return false, 'Roles are auto, tank, damage, healer and support. Auto uses the job template.' end
+    elseif action == 'job' or action == 'sub' then
+        local job = jobIds[string.upper(value or '')]
+        if action == 'sub' and string.lower(value or '') == 'none' then
+            sub = 0
+        elseif not unlocked(player, job) then
+            return false, 'Choose an unlocked job between WAR and SCH.'
+        elseif action == 'job' then
+            main = job
+            if sub == job then sub = 0 end
+        elseif main == job then
+            return false, 'Main and support jobs must differ.'
+        else
+            sub = job
+        end
+    else
+        return false, 'Unknown squad action.'
+    end
+    if not HandheldSquadSetProfile(player:getID(), slot, main, sub, role) then return false, 'The change could not be saved.' end
+    mate.main, mate.sub, mate.role = main, sub, role
+    player:getData().handheldSquadMenu = nil
+    return true, 'Updated ' .. mate.name .. '.'
+end
+
 local function command(player, action, arg, value, extra)
     action = string.lower(action or '')
     if action == 'help' then return help(player) end
@@ -331,11 +419,7 @@ local function command(player, action, arg, value, extra)
             local _, message = dismissSlot(player, slot)
             return say(player, message)
         end
-        player:setCharVar(recallVar, 0)
-        for slot = 1, 6 do player:setLocalVar('HH_CALL' .. slot, 0) end
-        DismissHandheldMate(player)
-        removeIdleListener(player)
-        return say(player, 'Your personal mates have been dismissed.')
+        return say(player, dismissAll(player))
     end
     local roster = HandheldSquadRoster(player:getID())
     if action == '' or action == 'list' then
@@ -358,69 +442,17 @@ local function command(player, action, arg, value, extra)
         local _, message = callMate(player, slot, mate)
         return say(player, message)
     elseif action == 'levels' then
-        local parts = {}
-        for id, name in ipairs(jobs) do
-            if mate.jobs[id] then parts[#parts + 1] = name .. ' ' .. progress(mate, id).level end
-        end
-        return say(player, table.concat(parts, ', ') .. '. Other accessible jobs start at 1.')
+        return say(player, trainedLevels(mate) .. '. Other accessible jobs start at 1.')
     elseif action == 'gear' then
-        local parts = {}
-        for index = 0, 15 do
-            if mate.gear[index] then parts[#parts + 1] = slotNames[index] .. '=' .. mate.gear[index] end
-        end
+        local parts = gearLabels(mate, false)
         if #parts == 0 then return say(player, 'Template gear. Use !squad equip SLOT to copy eligible worn equipment.') end
         for i = 1, #parts, 5 do say(player, table.concat(parts, ', ', i, math.min(i + 4, #parts))) end
         return
     end
-    if xi.handheldSquad.isCalled(player, slot) then return say(player, 'Dismiss this mate before changing their setup.') end
-    if away(player, slot) then return say(player, 'This mate is away on a venture.') end
-    if action == 'release' then
-        if not value or value:lower() ~= mate.name:lower() then
-            return say(player, 'To permanently remove this mate and their progress, enter !squad release ' .. slot .. ' ' .. mate.name .. '.')
-        end
-        if not HandheldSquadRelease(player:getID(), slot, mate.name) then
-            return say(player, 'The mate could not be removed.')
-        end
-        player:getData().handheldSquadMenu = nil
-        return say(player, mate.name .. ' has left your saved squad.')
-    elseif action == 'equip' then
-        local gear, count = {}, 0
-        for index = 0, 15 do
-            local id = player:getEquipID(index)
-            if id > 0 and HandheldCanEquip(id, mate.main, progress(mate, mate.main).level, index) then
-                gear[index] = id
-                count = count + 1
-            end
-        end
-        if HandheldSquadSetGear(player:getID(), slot, mate.main, gear) then
-            return say(player, string.format('Saved %d eligible base items from your current outfit for %s.', count, jobs[mate.main]))
-        end
-        return say(player, 'The outfit could not be saved.')
-    elseif action == 'role' then
-        local role = string.lower(value or '')
-        if not roles[role] then return say(player, 'Roles are auto, tank, damage, healer and support. Auto uses the job template.') end
-        mate.role = role
-    elseif action == 'job' or action == 'sub' then
-        local job = jobIds[string.upper(value or '')]
-        if action == 'sub' and string.lower(value or '') == 'none' then
-            mate.sub = 0
-        elseif not unlocked(player, job) then
-            return say(player, 'Choose an unlocked job between WAR and SCH.')
-        elseif action == 'job' then
-            mate.main = job
-            if mate.sub == job then mate.sub = 0 end
-        elseif mate.main == job then
-            return say(player, 'Main and support jobs must differ.')
-        else
-            mate.sub = job
-        end
-    else
-        return help(player)
-    end
-    if not HandheldSquadSetProfile(player:getID(), slot, mate.main, mate.sub, mate.role) then
-        return say(player, 'The change could not be saved.')
-    end
-    describe(player, slot, mate)
+    if not editField[action] and action ~= 'equip' and action ~= 'unequip' then return help(player) end
+    local ok, message = editMate(player, slot, mate, action, value)
+    if ok and (action == 'job' or action == 'sub' or action == 'role') then return describe(player, slot, mate) end
+    return say(player, message)
 end
 
 xi.module.registerCommand('squad', { cmdprops = { permission = 0, parameters = 'ssss' }, onTrigger = command })
@@ -456,9 +488,11 @@ local function menuSnapshot(player, roster)
             slots[#slots + 1] = {
                 slot = slot, name = mate.name, mainJob = jobs[mate.main], subJob = jobs[mate.sub] or '',
                 role = mate.role, level = trained.level, xp = trained.xp, needed = trained.needed or mate.initialXpNeeded, state = state,
+                levels = trainedLevels(mate), gear = next(mate.gear) and table.concat(gearLabels(mate, true), ', ') or 'Template gear',
+                venture = assignments[slot] and xi.handheldSquad.ventureSummary(assignments[slot]),
             }
             fields[#fields + 1] = table.concat({ slot, mate.name, mate.main, mate.sub, mate.role, state,
-                player:getLocalVar('HH_CALL' .. slot) }, ',')
+                player:getLocalVar('HH_CALL' .. slot), assignments[slot] and assignments[slot].task or '' }, ',')
         end
     end
     local key = table.concat(fields, '|')
@@ -467,7 +501,12 @@ local function menuSnapshot(player, roster)
         menuSerial = menuSerial + 1
         data.handheldSquadMenu = { key = key, revision = string.format('%d-%d', player:getID(), menuSerial) }
     end
+    local tasks = {}
+    for _, task in ipairs(HandheldVentureTasks()) do
+        tasks[#tasks + 1] = xi.handheldSquad.ventureSummary(task)
+    end
     return {
+        extended = true, tasks = tasks,
         character = { id = player:getID(), name = player:getName(), level = level },
         revision = data.handheldSquadMenu.revision, jobs = jobsAllowed, slots = slots, maxStartLevel = math.min(level, 12),
     }
@@ -491,14 +530,27 @@ xi.handheldSquad.menuRequest = function(player, action, args)
         else
             message = 'Choose a name, job and starting level.'
         end
-    elseif action == 'call' or action == 'dismiss' then
+    elseif action == 'dismiss_all' then
+        ok, message = true, dismissAll(player)
+    else
         local slot = args.slot
         if type(slot) ~= 'number' or not roster[slot] then
             message = 'Choose an occupied squad slot.'
         elseif action == 'call' then
             ok, message = callMate(player, slot, roster[slot])
-        else
+        elseif action == 'dismiss' then
             ok, message = dismissSlot(player, slot)
+        elseif action == 'venture_start' or action == 'venture_claim' then
+            ok, message = xi.handheldSquad.ventureAction(player, action == 'venture_start' and 'start' or 'claim', slot, args.task)
+        elseif action == 'equip' or action == 'unequip' then
+            ok, message = editMate(player, slot, roster[slot], action)
+        elseif editField[action] then
+            local value = args[editField[action]]
+            if type(value) == 'string' then
+                ok, message = editMate(player, slot, roster[slot], action, value)
+            else
+                message = 'Confirm the selected mate and setting.'
+            end
         end
     end
     if ok then

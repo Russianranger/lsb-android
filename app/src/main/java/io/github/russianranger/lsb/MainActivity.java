@@ -1091,6 +1091,7 @@ public final class MainActivity extends Activity {
             if(earlySoloBuild)compile.addView(label("Rebuild this early solo server to apply the squad startup fix. Then prepare a new copy of your current player data in step 3.",13,ACCENT));
             if(build.optInt("solo_world",0)==2)compile.addView(label("This is the 0.8.1 solo server. Rebuild and copy your current player data to use multiple active mates, Ventures and the new world features.",13,ACCENT));
             if(build.optInt("solo_world",0)==3)compile.addView(label("This is the 0.8.2 solo server. Rebuild with handheld solo features and copy your current player data to enable the Squadmates game menu.",13,ACCENT));
+            if(build.optInt("solo_world",0)==4)compile.addView(label("For live map, inventory and full squad controls on the second screen, rebuild with handheld solo features. Choose Keep current player data in step 3 and deploy the checked pair.",13,ACCENT));
             if(!earlySoloBuild&&!built&&buildId.isEmpty()&&"passed".equals(build.optString("state"))&&"jemalloc".equals(build.optString("allocator"))){
                 compile.addView(label("A successful build from the previous app version is available. Verify its saved binaries and assign a build ID to reuse it without compiling again.",13,ACCENT));
                 button(compile,"Verify and reuse previous successful build",()->run("Verifying previous jemalloc build",(ctx,p)->ServerRuntime.get(ctx).performBuild("adopt-build","","","",p))).setEnabled(sr.toolsCurrent()&&idle);
