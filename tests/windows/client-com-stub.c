@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <stdio.h>
+#include "frame-loop.h"
 
 /* Synthetic client-interface fixture for isolated Wine CI prefixes only. */
 static HMODULE module;
@@ -40,12 +41,15 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
     FILE *f=_wfopen(L"D:\\startup-result",L"rb");int kind=f?fgetc(f):'s';if(f)fclose(f);
     if(kind=='x')RaiseException(EXCEPTION_INT_DIVIDE_BY_ZERO,EXCEPTION_NONCONTINUABLE,0,NULL);
     if(kind=='h')for(;;)Sleep(100);
-    if(kind=='m'||kind=='d'){
+    if(kind=='m'||kind=='d'||kind=='p'){
         CLSID cls;IID iid;IUnknown *inner=NULL;
         CLSIDFromString(L"{1027DC46-750D-4B1F-8834-1D25B8BEBAB8}",&cls);
         IIDFromString(L"{493BF7B9-0C3A-43B5-BFA6-28FBEE251E3D}",&iid);
         if(IsEqualCLSID(&probe,&cls)){
             if(kind=='m')return E_OUTOFMEMORY;
+            /* Main class only, as in the client: eight seconds of frames, with
+             * one slow Windows call about once a second. */
+            if(kind=='p'){unsigned shown=frame_loop(module,'c',8);SetLastError(1234);return shown?S_OK:E_UNEXPECTED;}
             char cwd[MAX_PATH];if(!GetCurrentDirectoryA(MAX_PATH,cwd))return E_UNEXPECTED;
             if(!SetCurrentDirectoryA("D:\\FINAL FANTASY XI"))return E_UNEXPECTED;
             HANDLE h=CreateFileA("patch.ver",GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);

@@ -25,6 +25,30 @@ POST_LOGIN={'post-login-pol':('p','polcore_initialization_failed'),
 STARTUP={'trace-ok':('s',0),'trace-fail':('f',0x80004005),'trace-sfalse':('n',1),
          'trace-inner':('m',0x8007000e),'trace-data':('d',0),'trace-exception':('x',None),'trace-stop':('h',None),
          'trace-off':('f',0x80004005)}
+# Eight seconds of frames from the synthetic game, with one slow call about once
+# a second. The value turns the startup trace on in the same launch.
+PROFILE={'profile':False,'profile-with-trace':True}
+
+
+def check_profile(case,request,report):
+    """The report has to name the slow call, with everything else kept intact."""
+    frames=json.loads((LOGS/'frame-profile.json').read_text())
+    assert frames['session_id']==request['session_id'] and frames['policy']=='fixed_metadata_only',frames
+    assert {'loaded','main_imports','device'}<=set(frames['state']) and not frames['errors'],frames
+    assert frames['frames']>=100 and frames['stalled_frames']>=3 and frames['loading_frames']>=1,frames
+    finding=frames['finding']
+    assert finding['cause']=='call' and finding['call'].endswith('!WaitForSingleObject'),finding
+    assert finding['caller'].startswith('FFXiMain+0x') and finding['explains_percent']>=70,finding
+    named=next(r for r in frames['suspects'] if r['call']==finding['call'])
+    assert 950<=named['slow_every_ms']<=1500 and named['ms_per_stall']>=50,named
+    kernel=frames['kernel'];assert kernel['available'] and kernel['during_stalls']['blocked_percent']>=50,kernel
+    assert report['frame_profile']['policy']=='temporary_import_copy',report
+    assert ('startup_trace' in report)==PROFILE[case],report
+    # The wrapped module still returned its own result and error code.
+    fixture=json.loads((SESSION/'startup-fixture.json').read_text())
+    assert fixture=={'hresult':0,'last_error':1234},fixture
+    assert not (SESSION/'frame-profile.bin').exists(),'shared report was not removed'
+    (LOGS/('launch-'+case+'-frames.json')).write_text(json.dumps(frames,indent=2))
 
 
 def main():
@@ -38,7 +62,7 @@ def main():
     manifest['key_files'].pop(manifest['loader'])
     manifest['loader']='FINAL FANTASY XI/boot loader/xiloader.exe'
     loader=CLIENT/manifest['loader'];loader.parent.mkdir(exist_ok=True)
-    for case in ['launch','relaunch','windowed-existing','restore-display','window-idle','window-stop','window-crash','version-repair','version-preserved','startup-diagnostics','startup-exception','exit-failure','stop','missing-dependency','check-only',*REJECTIONS,*POST_LOGIN,*STARTUP]:
+    for case in ['launch','relaunch','windowed-existing','restore-display','window-idle','window-stop','window-crash','version-repair','version-preserved','startup-diagnostics','startup-exception','exit-failure','stop','missing-dependency','check-only',*REJECTIONS,*POST_LOGIN,*STARTUP,*PROFILE]:
         for path in [SESSION/'stop',SESSION/'status.json',SESSION/'loader-process.json',SESSION/'loader-check.json',SESSION/'login-fixture.json',CLIENT/'launch-fail',CLIENT/'launch-hang',CLIENT/'login-reject',CLIENT/'post-login']:
             path.unlink(missing_ok=True)
         for path in [CLIENT/'startup-result',SESSION/'startup-fixture.json']:path.unlink(missing_ok=True)
@@ -56,6 +80,10 @@ def main():
             request['startup_trace']=case!='trace-off'
             (CLIENT/'startup-result').write_text(STARTUP[case][0])
             if case=='trace-data':(CLIENT/'FINAL FANTASY XI'/'patch.ver').write_bytes(b'hello')
+        if case in PROFILE:
+            request['frame_profile']=True
+            if PROFILE[case]:request['startup_trace']=True
+            (CLIENT/'startup-result').write_text('p')
         if case=='version-repair':shutil.copyfile(SESSION/'version-fixture.bin',CLIENT/'FINAL FANTASY XI'/'patch.ver')
         (SESSION/'request.json').write_text(json.dumps(request))
         if case=='exit-failure':(CLIENT/'launch-fail').touch()
@@ -211,6 +239,9 @@ def main():
                 assert report['client_data']['patch.ver']=={'state':'readable','bytes':5},report
                 assert report['client_data']['FTABLE.DAT']['state']=='missing',report
             if case=='trace-inner':assert any(r['event']=='game_main_return' and r['code']==0x8007000e for r in rows),report
+        elif case in PROFILE:
+            check_profile(case,request,report)
+            assert report['process']['child_exit']==0 and report['failure_reason']==('game_start_returned_without_window' if PROFILE[case] else 'closed_before_game_window'),report
         elif case=='missing-dependency':
             assert p.returncode!=0 and state['phase']=='error' and report['status']=='failed',report
             missing=[d for d in report['dependencies']['dependencies'] if not d['ok']]
@@ -233,6 +264,7 @@ def main():
             assert p.returncode==0 and report['status']=='ready' and not (SESSION/'login-fixture.json').exists(),report
         if case in ('launch','relaunch','exit-failure'):
             assert json.loads((SESSION/'login-fixture.json').read_text())['arguments_and_cwd_match']
+        assert case in PROFILE or 'frame_profile' not in report,report
         assert not (SESSION/'display.sock').exists()
         assert hashlib.sha256(loader.read_bytes()).hexdigest()==manifest['key_files'][manifest['loader']]
         assert not list(loader.parent.glob('lsb-startup-*.exe')),'temporary diagnostic copy was not removed'

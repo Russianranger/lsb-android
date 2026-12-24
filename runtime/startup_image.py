@@ -10,7 +10,11 @@ import struct
 import tempfile
 
 
-def instrument(raw):
+TRACE = ('startup-trace.dll', 'LsbStartupTrace')
+PROFILE = ('frame-profile.dll', 'LsbFrameProfile')
+
+
+def instrument(raw, observers=(TRACE,)):
     data = bytearray(raw)
     def need(ok):
         if not ok:
@@ -73,13 +77,18 @@ def instrument(raw):
     need(found)
     rva = align(max(s+max(v,n) for s,v,n,_ in sections),section_align)
     offset = align(len(data),file_align)
-    desc_end = len(descriptors)+40
-    ilt, iat = desc_end, desc_end+8
-    symbol = desc_end+16
-    symbol_bytes = b'\0\0LsbStartupTrace\0'
-    name = symbol+len(symbol_bytes)
-    payload = descriptors+struct.pack('<IIIII',rva+ilt,0,0,rva+name,rva+iat)+bytes(20)
-    payload += struct.pack('<IIII',rva+symbol,0,rva+symbol,0)+symbol_bytes+b'P:\\startup-trace.dll\0'
+    desc_end = len(descriptors)+20*(len(observers)+1)
+    thunks, strings = bytearray(), bytearray()
+    for index, (dll, symbol_name) in enumerate(observers):
+        ilt = rva+desc_end+16*index
+        symbol = rva+desc_end+16*len(observers)+len(strings)
+        strings += b'\0\0'+symbol_name.encode('ascii')+b'\0'
+        name = rva+desc_end+16*len(observers)+len(strings)
+        strings += b'P:\\'+dll.encode('ascii')+b'\0'
+        strings += bytes(len(strings)%2)  # the next hint/name entry stays word aligned
+        descriptors += struct.pack('<IIIII',ilt,0,0,name,ilt+8)
+        thunks += struct.pack('<IIII',symbol,0,symbol,0)
+    payload = descriptors+bytes(20)+thunks+strings
     raw_size = align(len(payload),file_align)
     need(rva+align(len(payload),section_align) < 0x40000000)
     data += bytes(offset-len(data))+payload+bytes(raw_size-len(payload))
@@ -94,12 +103,12 @@ def instrument(raw):
     return bytes(data)
 
 
-def prepare(loader, expected_sha):
+def prepare(loader, expected_sha, observers=(TRACE,)):
     loader = Path(loader)
     raw = loader.read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected_sha:
         raise ValueError('Loader changed after preparation; startup trace was not created.')
-    traced = instrument(raw)
+    traced = instrument(raw, observers)
     # Exclusive same-directory file: retain DLL lookup and working-directory
     # behavior, never overwrite an existing file, and keep the original intact.
     fd, name = tempfile.mkstemp(prefix='lsb-startup-',suffix='.exe',dir=loader.parent)

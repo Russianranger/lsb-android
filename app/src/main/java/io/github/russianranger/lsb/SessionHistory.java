@@ -13,8 +13,8 @@ import io.github.russianranger.lsb.core.SafeZip;
 final class SessionHistory {
     static final int LIMIT=6, INPUT_LIMIT=1_048_576, ARCHIVE_LIMIT=4_194_304;
     private static final String ID="[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-    private static final String[] SOURCES={"runtime-state.json","client-launch.json","native-display-performance.json","display-performance.json","proot-acceleration.json"};
-    private static final String[] KEYS={"runtime","client_launch","native_display","display","proot_acceleration"};
+    private static final String[] SOURCES={"runtime-state.json","client-launch.json","native-display-performance.json","display-performance.json","proot-acceleration.json","frame-profile.json"};
+    private static final String[] KEYS={"runtime","client_launch","native_display","display","proot_acceleration","frame_profile"};
     private static JSONObject read(File file,int limit)throws Exception {
         if(Files.isSymbolicLink(file.toPath())||!file.isFile()||file.length()>limit)throw new IOException("Missing or oversized session receipt");
         return new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));
@@ -42,6 +42,8 @@ final class SessionHistory {
             JSONObject archive=new JSONObject().put("format",1).put("session_id",id).put("runtime",runtime);
             JSONArray omitted=new JSONArray();
             for(int i=1;i<SOURCES.length;i++){
+                // Only a session with the frame profile on writes this one.
+                if(KEYS[i].equals("frame_profile")&&!new File(logs,SOURCES[i]+suffix).isFile())continue;
                 try{
                     JSONObject receipt=read(new File(logs,SOURCES[i]+suffix),INPUT_LIMIT);
                     if(id.equals(receipt.optString("session_id")))archive.put(KEYS[i],receipt);

@@ -25,7 +25,7 @@ final class RuntimePresets {
                 .putBoolean("turnip_sysmem",false).putBoolean("dxvk_staged_buffers",false)
                 .putString("performance_trial","none").putInt("display_fps",60)
                 .putString("display_profile","windowed720").putBoolean("borderless",true)
-                .putBoolean("startup_trace",false).putBoolean("dxvk_diagnostics",false);
+                .putBoolean("startup_trace",false).putBoolean("dxvk_diagnostics",false).putBoolean("frame_profile",false);
         }else if("box64".equals(choice))e.putBoolean("fex",false);
         else throw new IOException("Choose a supported gameplay preset");
         e.apply();

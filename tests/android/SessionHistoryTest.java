@@ -56,6 +56,23 @@ public class SessionHistoryTest {
         write(logs,"native-display-performance.json",receipt(99));write(logs,"proot-acceleration.json",receipt(99));SessionHistory.capture(logs);out=exported(logs);
         latest=out.get(index.getJSONObject(1).getString("file"));assertFalse(latest.has("native_display"));assertFalse(latest.has("proot_acceleration"));assertTrue(latest.getJSONArray("omitted").toString().contains("different session"));
     }
+    @Test public void aFrameProfileStaysWithItsSessionAndSwitchesItselfOff()throws Exception{
+        File logs=logs();write(logs,"runtime-state.json",receipt(1));SessionHistory.capture(logs);
+        Map<String,JSONObject> out=exported(logs);JSONObject first=out.get("runtime/sessions/index.json").getJSONArray("sessions").getJSONObject(0);
+        assertFalse(out.get(first.getString("file")).getJSONArray("omitted").toString().contains("frame-profile"));
+        write(logs,"frame-profile.json",new JSONObject().put("session_id",id(1)).put("frames",900));SessionHistory.capture(logs);
+        assertEquals(900,exported(logs).get(first.getString("file")).getJSONObject("frame_profile").getInt("frames"));
+
+        android.content.SharedPreferences prefs=org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("runtime",0);
+        prefs.edit().putBoolean("frame_profile",true).commit();
+        // Another session's report, no report, or a launch without a frame keep it on.
+        ClientRuntime.endFrameProfile(prefs,logs,id(2));assertTrue(prefs.getBoolean("frame_profile",false));
+        ClientRuntime.endFrameProfile(prefs,logs(),id(1));assertTrue(prefs.getBoolean("frame_profile",false));
+        write(logs,"frame-profile.json",new JSONObject().put("session_id",id(1)).put("frames",0));
+        ClientRuntime.endFrameProfile(prefs,logs,id(1));assertTrue(prefs.getBoolean("frame_profile",false));
+        write(logs,"frame-profile.json",new JSONObject().put("session_id",id(1)).put("frames",900));
+        ClientRuntime.endFrameProfile(prefs,logs,id(1));assertFalse(prefs.getBoolean("frame_profile",true));
+    }
     @Test public void malformedIdsOversizedFilesAndUnfinishedWritesAreExcluded()throws Exception{
         File logs=logs();write(logs,"runtime-state.json",receipt(1));SessionHistory.capture(logs);
         write(logs,"runtime-state.json",receipt(2).put("session_id","../escape"));SessionHistory.capture(logs);

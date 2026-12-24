@@ -223,12 +223,14 @@ final class ClientSettingsEditors {
 
     static LauncherSettings.Group diagnostics(MainActivity activity) {
         ClientSettingsEditors e = new ClientSettingsEditors(activity);
+        e.toggle("frame-profile", "Find frame stalls", "FPS stutter hitch slow frame profile timing 30 60 troubleshooting recording",
+            "frame_profile", false, "Records what holds up slow frames in the next game session, then switches itself off. Play for two minutes, close the game and export a support ZIP.");
         e.toggle("startup-trace", "Capture FFXI startup and graphics", "client startup trace logging recording troubleshooting",
             "startup_trace", false, "Records the next game launch for graphics troubleshooting. Capture can affect FPS.");
         e.toggle("stutter-diagnostics", "Show stutter diagnostics", "DXVK shader activity FPS overlay frame timing",
             "dxvk_diagnostics", false, "Shows shader activity and frame timing on the next game launch.");
         return e.group("diagnostics-capture", "Diagnostics & capture", () ->
-            "Startup capture " + (e.prefs.getBoolean("startup_trace", false) ? "on" : "off") + " · Stutter overlay "
+            "Frame stalls " + (e.prefs.getBoolean("frame_profile", false) ? "on" : "off") + " · Startup capture " + (e.prefs.getBoolean("startup_trace", false) ? "on" : "off") + " · Stutter overlay "
             + (e.prefs.getBoolean("dxvk_diagnostics", false) ? "on" : "off"));
     }
 }

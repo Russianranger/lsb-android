@@ -95,6 +95,9 @@ public class FantasyTilesTest {
             ((Switch)settings.findViewWithTag("startup-trace")).performClick();
             assertTrue(prefs.getBoolean("startup_trace",false));
             assertFalse(prefs.getBoolean("dxvk_diagnostics",false));
+            assertFalse(((Switch)settings.findViewWithTag("frame-profile")).isChecked());
+            ((Switch)settings.findViewWithTag("frame-profile")).performClick();
+            assertTrue(prefs.getBoolean("frame_profile",false));
         } finally {prefs.edit().clear().commit();ClientRuntime.resetAfterRestore();}
     }
     @Test public void provenFilteringDefaultsOnMigratesFAndPreservesExplicitOptOut()throws Exception{
