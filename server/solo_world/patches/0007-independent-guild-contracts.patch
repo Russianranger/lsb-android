@@ -1,0 +1,154 @@
+diff --git a/scripts/globals/hobbies/crafting/guild_points.lua b/scripts/globals/hobbies/crafting/guild_points.lua
+index d6b76d1..02571b3 100644
+--- a/scripts/globals/hobbies/crafting/guild_points.lua
++++ b/scripts/globals/hobbies/crafting/guild_points.lua
+@@ -220,11 +220,22 @@ end
+ -----------------------------------
+ -- NPC Events
+ -----------------------------------
++-- Keep the original contract as the primary guild for single-guild rewards
++-- such as the Festive Moogle. Each additional representative tracks their own contract.
++local function contractForMenu(player, guildId)
++    if player:getCharVar('[GUILD]currentGuild') == guildId + 1 or
++        player:getCharVar('[HHGuild]contract_' .. guildId) ~= 0 then
++        return guildId
++    end
++
++    return -1
++end
++
+ xi.crafting.guildPointOnTrade = function(player, npc, trade, csid, guildId)
+     local ID                 = zones[player:getZoneID()]
+     local _, remainingPoints = player:getCurrentGPItem(guildId)
+ 
+-    if player:getCharVar('[GUILD]currentGuild') - 1 == guildId then
++    if contractForMenu(player, guildId) == guildId then
+         if remainingPoints == 0 then
+             player:messageText(npc, ID.text.NO_MORE_GP_ELIGIBLE)
+         else
+@@ -253,10 +264,14 @@ xi.crafting.guildPointOnTrigger = function(player, csid, guildId)
+     local skillCap                = (rank + 1) * 10
+     local keyItemBits             = calculateKeyItemBitmask(player, rank, xi.crafting.guildKeyItemTable[guildId])
+ 
+-    player:startEvent(csid, player:getCurrency(currency), player:getCharVar('[GUILD]currentGuild') - 1, gpItem, remainingPoints, skillCap, 0, keyItemBits, 0)
++    player:startEvent(csid, player:getCurrency(currency), contractForMenu(player, guildId), gpItem, remainingPoints, skillCap, 0, keyItemBits, 0)
+ end
+ 
+ xi.crafting.guildPointOnEventUpdate = function(player, option, target, guildId)
++    if contractForMenu(player, guildId) == -1 then
++        return
++    end
++
+     local category           = bit.band(bit.rshift(option, 2), 3)
+ 
+     local ID                 = zones[player:getZoneID()]
+@@ -318,7 +333,7 @@ xi.crafting.guildPointOnEventUpdate = function(player, option, target, guildId)
+             end
+         end
+ 
+-        player:updateEvent(player:getCurrency(currency), player:getCharVar('[GUILD]currentGuild') - 1, item.cost, remainingPoints, skillCap, 0, calculateKeyItemBitmask(player, rank, xi.crafting.guildKeyItemTable[guildId]), 1)
++        player:updateEvent(player:getCurrency(currency), contractForMenu(player, guildId), item.cost, remainingPoints, skillCap, 0, calculateKeyItemBitmask(player, rank, xi.crafting.guildKeyItemTable[guildId]), 1)
+         -- Todo: Revisit parameter 1 and 2. Theory: Parameter 1 will be item ID. Parameter 2 will be 0 or 1 (0 like KIs or quantity like with crystals).
+         -- TODO: Revisit parameter 8. Theory: 1 = successful purchuase. 0 = failed purchuase.
+ 
+@@ -356,16 +371,13 @@ xi.crafting.guildPointOnEventFinish = function(player, option, guildId)
+     local rank = player:getSkillRank(xi.crafting.guildTable[guildId][1])
+ 
+     -- Contract Dialog.
+-    if bit.tobit(option) == -1 and rank >= 3 then
+-        local oldGuild = player:getCharVar('[GUILD]currentGuild') - 1
+-        player:setCharVar('[GUILD]currentGuild', guildId + 1)
+-
+-        if oldGuild == -1 then
+-            player:messageSpecial(ID.text.GUILD_NEW_CONTRACT, guildId)
++    if bit.tobit(option) == -1 and rank >= 3 and contractForMenu(player, guildId) == -1 then
++        if player:getCharVar('[GUILD]currentGuild') == 0 then
++            player:setCharVar('[GUILD]currentGuild', guildId + 1)
+         else
+-            player:messageSpecial(ID.text.GUILD_TERMINATE_CONTRACT, guildId, oldGuild)
+-            -- Restrict player ability to turn in GP items until next day.
+-            player:setCharVar('[GUILD]daily_points', 1, JstMidnight())
++            player:setCharVar('[HHGuild]contract_' .. guildId, 1)
+         end
++
++        player:messageSpecial(ID.text.GUILD_NEW_CONTRACT, guildId)
+     end
+ end
+diff --git a/src/map/guild.cpp b/src/map/guild.cpp
+index ebe49de..bbc08d6 100644
+--- a/src/map/guild.cpp
++++ b/src/map/guild.cpp
+@@ -27,6 +27,21 @@
+ #include "utils/charutils.h"
+ #include "utils/itemutils.h"
+ 
++namespace
++{
++// The primary guild keeps its original tally, expiry and legacy switch cooldown.
++// Extra contracts reuse the same native item patterns with their own daily allowance.
++auto dailyPointsVar(const CCharEntity& character, uint8 guildId) -> std::string
++{
++    if (character.getCharVar("[GUILD]currentGuild") == guildId + 1)
++    {
++        return "[GUILD]daily_points";
++    }
++
++    return "[HHGuild]daily_" + std::to_string(guildId);
++}
++} // namespace
++
+ CGuild::CGuild(uint8 id, const std::string& _pointsName)
+ : m_id(id)
+ {
+@@ -84,7 +99,8 @@ auto CGuild::addGuildPoints(CCharEntity* PChar, const CItem* PItem, const uint32
+     uint8 rank = PChar->RealSkills.rank[m_id + 48];
+ 
+     rank                   = std::clamp<uint8>(rank, 3, 9);
+-    const uint16 curPoints = PChar->getCharVar("[GUILD]daily_points");
++    const auto   dailyVar  = dailyPointsVar(*PChar, m_id);
++    const uint16 curPoints = PChar->getCharVar(dailyVar);
+ 
+     if (curPoints == 1)
+     {
+@@ -99,24 +115,19 @@ auto CGuild::addGuildPoints(CCharEntity* PChar, const CItem* PItem, const uint32
+         {
+             if (GPItem.item->getID() == PItem->getID())
+             {
+-                // if a player ranks up to a new pattern whose maxpoints are fewer than the player's current daily points
+-                // then we'd be trying to push a negative number into quantity. our edit to CGuild::getDailyGPItem should
+-                // prevent this, but let's be doubly sure.
+-                uint16 quantity    = std::min<uint16>((((GPItem.maxpoints - std::clamp<uint16>(curPoints, 0, GPItem.maxpoints)) / GPItem.points) + 1), tradedQuantity);
+-                uint16 pointsToAdd = GPItem.points * quantity;
+-
+-                if (curPoints <= GPItem.maxpoints)
++                if (curPoints >= GPItem.maxpoints || GPItem.points == 0)
+                 {
+-                    pointsToAdd = std::clamp<uint16>(pointsToAdd, 0, GPItem.maxpoints - curPoints);
+-                }
+-                else
+-                {
+-                    pointsToAdd = 0;
++                    return { 0, 0 };
+                 }
+ 
++                // Consume only the items needed to reach this guild's allowance.
++                const uint16 remaining   = GPItem.maxpoints - curPoints;
++                const uint16 quantity    = std::min<uint32>((remaining + GPItem.points - 1) / GPItem.points, tradedQuantity);
++                const uint16 pointsToAdd = std::min<uint32>(remaining, quantity * GPItem.points);
++
+                 charutils::AddPoints(PChar, pointsName.c_str(), pointsToAdd);
+                 // Tally of earned points expire at JST midnight.
+-                PChar->setCharVar("[GUILD]daily_points", curPoints + pointsToAdd, luautils::JstMidnight());
++                PChar->setCharVar(dailyVar, curPoints + pointsToAdd, luautils::JstMidnight());
+ 
+                 return { quantity, pointsToAdd };
+             }
+@@ -133,7 +144,7 @@ auto CGuild::getDailyGPItem(CCharEntity* PChar) const -> std::pair<uint16, uint1
+     rank = std::clamp<uint8>(rank, 3, 9);
+ 
+     const auto GPItem    = m_GPItems[rank - 3];
+-    const auto curPoints = static_cast<uint16>(PChar->getCharVar("[GUILD]daily_points"));
++    const auto curPoints = static_cast<uint16>(PChar->getCharVar(dailyPointsVar(*PChar, m_id)));
+ 
+     // curPoints set to 1 means the player recently changed guild and is barred from trading for the day.
+     if (curPoints == 1)

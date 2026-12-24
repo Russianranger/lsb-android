@@ -1,0 +1,80 @@
+diff --git a/scripts/quests/jeuno/The_Road_to_Aht_Urhgan.lua b/scripts/quests/jeuno/The_Road_to_Aht_Urhgan.lua
+index ee15a67..2c9b5be 100644
+--- a/scripts/quests/jeuno/The_Road_to_Aht_Urhgan.lua
++++ b/scripts/quests/jeuno/The_Road_to_Aht_Urhgan.lua
+@@ -175,7 +175,8 @@ quest.sections =
+ 
+                 onTrigger = function(player, npc)
+                     local questProgress = quest:getVar(player, 'Prog')
+-                    local timePassed    = quest:getVar(player, 'Timer') <= VanadielUniqueDay() and not quest:getMustZone(player)
++                    -- Handheld solo: Faursel finishes either order on the next visit after zoning.
++                    local returnedToJeuno = not quest:getMustZone(player)
+ 
+                     -- No decision yet. Faursel reads the lists again.
+                     -- Prog 0: accepted back when 10062 granted the quest.
+@@ -184,7 +185,7 @@ quest.sections =
+ 
+                     -- Purchased the Boarding Permit
+                     elseif questProgress == 2 then
+-                        if timePassed then
++                        if returnedToJeuno then
+                             -- Capture: the parameters 10067 starts with. Zeros end the cutscene before the fade to black.
+                             return quest:progressEvent(10067, 15, 1, 3, -1, 541, 540, 0, 99)
+                         else
+@@ -193,7 +194,7 @@ quest.sections =
+ 
+                     -- Traded Items for Boarding Permit
+                     elseif questProgress == 3 then
+-                        if timePassed then
++                        if returnedToJeuno then
+                             return quest:progressEvent(10070)
+                         else
+                             return quest:event(10072) -- Come back tomorrow.
+diff --git a/scripts/zones/Aht_Urhgan_Whitegate/npcs/Ghatsad.lua b/scripts/zones/Aht_Urhgan_Whitegate/npcs/Ghatsad.lua
+index 7c74543..6c0f4f9 100644
+--- a/scripts/zones/Aht_Urhgan_Whitegate/npcs/Ghatsad.lua
++++ b/scripts/zones/Aht_Urhgan_Whitegate/npcs/Ghatsad.lua
+@@ -84,6 +84,12 @@ local function getWaitRange(turbanType, trade)
+     return { 0, 0 }
+ end
+ 
++-- Handheld solo: a recorded paid order is ready on the next conversation.
++-- Keep the stored Vana'diel date intact, including for orders from an older world.
++local function getSoloReadyDay(player)
++    return math.min(player:getCharVar('PUP_AttachmentReady'), VanadielUniqueDay())
++end
++
+ local function getNumUnlockedHeads(player)
+     local headCount = 0
+ 
+@@ -127,7 +133,7 @@ end
+ 
+ local function play_event902(player, newAttachmentStatus, waitDays)
+     -- Add safety if an invalid item was traded
+-    if waitDays == nil then
++    if not waitDays or waitDays < 1 then
+         return
+     end
+ 
+@@ -141,9 +147,10 @@ end
+ entity.onTrade = function(player, npc, trade)
+     local attachmentStatus   = player:getCharVar('PUP_AttachmentStatus')
+     local numUnlockedHeads   = getNumUnlockedHeads(player)
+-    local attachmentReadyDay = player:getCharVar('PUP_AttachmentReady')
++    local attachmentReadyDay = getSoloReadyDay(player)
+     local attachmentReady    = attachmentReadyDay ~= 0 and attachmentReadyDay <= VanadielUniqueDay()
+-    local tradeHasPayment    = trade:getItemQty(unlockCost[numUnlockedHeads][1]) == unlockCost[numUnlockedHeads][2]
++    local cost               = unlockCost[numUnlockedHeads]
++    local tradeHasPayment    = cost and trade:getItemQty(cost[1]) == cost[2]
+ 
+     -- Initial Trade: Has Materials + Payment, or just Materials
+     if attachmentStatus >= 2 and attachmentStatus <= 4 then
+@@ -219,7 +226,7 @@ entity.onTrigger = function(player, npc)
+     local numUnlockedHeads    = getNumUnlockedHeads(player)
+     local attachmentStatus    = player:getCharVar('PUP_AttachmentStatus')
+     local unlockedAttachments = getHeadMask(player)
+-    local attachmentReadyDay  = player:getCharVar('PUP_AttachmentReady')
++    local attachmentReadyDay  = getSoloReadyDay(player)
+     local attachmentReady     = attachmentReadyDay ~= 0 and attachmentReadyDay <= VanadielUniqueDay()
+ 
+     -- attachment status:

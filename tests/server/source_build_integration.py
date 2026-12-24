@@ -39,6 +39,7 @@ SOURCE = WORK / 'import' / f'server-{REVISION}'
 PROFILE_ONLY = os.environ.get('LSB_PROFILE_ONLY') == '1'
 SOURCE_BUILD = WORK / 'state/source-build'
 STAGING = WORK / 'staging' if PROFILE_ONLY else SOURCE_BUILD / 'incremental/server'
+APP_TOOLS = WORK / 'app-server-tools'
 
 
 def sha256(path):
@@ -171,12 +172,62 @@ def native_outputs(programs):
     return objects, executables
 
 
-def incremental_solo_build(backend, programs):
-    request = dict(jobs=2, solo_world=True, source_identity=dict(repository='LandSandBoat/server',
-                                                                 commit=REVISION))
+def solo_request():
+    return dict(jobs=2, solo_world=True, source_identity=dict(repository='LandSandBoat/server', commit=REVISION))
+
+
+def load_backend(directory):
+    spec = importlib.util.spec_from_file_location('server_backend', directory / 'manager.py')
+    backend = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backend)
+    backend.LOGS = ARTIFACTS / 'logs'
+    backend.RUN = ARTIFACTS / 'run'
+    backend.STATE = WORK / 'state'
+    backend.STATE.mkdir(exist_ok=True)
+    backend.INPUT = SOURCE
+    return backend
+
+
+def upgrade_app_tools():
+    # The APK replaces its tools at a stable path. CMake keeps that path for
+    # the jemalloc hook, so pointing CMake at two separate checkouts would
+    # accidentally test a clean configuration instead of a device upgrade.
+    shutil.copytree('/src/out/baseline-0.8.6/server', APP_TOOLS)
+    subprocess.run([sys.executable, '-u', __file__, '--seed-0.8.6'], check=True)
+    previous = json.loads((SOURCE_BUILD / 'server/android-build.json').read_text())
+    assert previous['state'] == 'passed' and previous['solo_world'] == 5
+    assert previous['incremental']['mode'] == 'first'
+    shutil.rmtree(APP_TOOLS)
+    shutil.copytree('/src/server', APP_TOOLS)
+    return previous
+
+
+def incremental_solo_build(backend, programs, previous):
+    request = solo_request()
+    baseline_objects, baseline_links = native_outputs(programs)
     backend.build_source(request)
-    _, cold = backend.load_build()
+    _, updated = backend.load_build()
+    assert updated['selected_source'] == previous['selected_source']
+    assert updated['incremental']['mode'] == 'incremental'
+    assert updated['solo_world'] == 6 and updated['content_sha256'] != previous['content_sha256']
     original = native_outputs(programs)
+    objects, links = original
+    assert objects.keys() == baseline_objects.keys()
+    rebuilt = sorted(name for name in objects if objects[name] != baseline_objects[name])
+    relinked = sorted(name for name in links if links[name] != baseline_links[name])
+    upgrade = dict(previous_solo_format=5, updated_solo_format=6,
+                   native_objects_reused=len(objects) - len(rebuilt), native_objects_rebuilt=rebuilt,
+                   native_targets_relinked=relinked, elapsed_seconds=updated['elapsed_seconds'])
+    print('0.8.6 → 0.8.7 Step 2: ' + json.dumps(upgrade), flush=True)
+    assert rebuilt == [
+        'src/map/CMakeFiles/xi_map_core.dir/guild.cpp.o',
+        'src/map/CMakeFiles/xi_map_packets_c2s.dir/packets/c2s/0x0ac_guild_sell.cpp.o',
+    ], rebuilt
+    assert relinked == ['xi_map'], relinked
+    assert updated['incremental']['rebuilt_programs'] == relinked
+    for name in programs:
+        if name not in relinked:
+            assert updated['binaries'][name] == previous['binaries'][name], name
     note = SOURCE / 'scripts/lsb_incremental_probe.lua'
     entry = SOURCE / 'src/profile/main.cpp'
     entry_bytes = entry.read_bytes()
@@ -186,9 +237,10 @@ def incremental_solo_build(backend, programs):
         backend.build_source(request)
         published, runtime = backend.load_build()
         assert (published / note.relative_to(SOURCE)).read_bytes() == note.read_bytes()
-        assert runtime['content_sha256'] != cold['content_sha256']
-        assert runtime['binaries'] == cold['binaries']
+        assert runtime['content_sha256'] != updated['content_sha256']
+        assert runtime['binaries'] == updated['binaries']
         assert native_outputs(programs) == original, 'Lua update compiled or relinked native code'
+        assert runtime['incremental']['rebuilt_programs'] == []
         with entry.open('ab') as output:
             output.write(b'\nstatic_assert(sizeof(void*) == 8);\n')
         backend.build_source(request)
@@ -200,10 +252,11 @@ def incremental_solo_build(backend, programs):
         relinked = [name for name in links if links[name] != original[1][name]]
         assert len(rebuilt) == 1 and rebuilt[0].endswith('main.cpp.o') and 'profile' in rebuilt[0], rebuilt
         assert relinked == ['xi_profile'], relinked
+        assert native['incremental']['rebuilt_programs'] == relinked
         # Upstream generates Lua enums alongside the private compile sources.
         enums = list((STAGING / 'scripts/enum').glob('*.codegen.lua'))
         assert enums and all((published / p.relative_to(STAGING)).read_bytes() == p.read_bytes() for p in enums)
-        return published, dict(native_objects=len(objects), lua_objects_rebuilt=0, lua_targets_relinked=[],
+        return published, dict(app_upgrade=upgrade, native_objects=len(objects), lua_objects_rebuilt=0, lua_targets_relinked=[],
                                native_objects_rebuilt=rebuilt, native_targets_relinked=relinked)
     finally:
         note.unlink(missing_ok=True)
@@ -242,15 +295,8 @@ def main():
         before = source_fingerprint(SOURCE)
         report['imported_source'] = before
 
-        sys.path.insert(0, '/src/server')
-        spec = importlib.util.spec_from_file_location('server_backend', '/src/server/manager.py')
-        backend = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(backend)
-        backend.LOGS = ARTIFACTS / 'logs'
-        backend.RUN = ARTIFACTS / 'run'
-        backend.STATE = WORK / 'state'
-        backend.STATE.mkdir()
-        backend.INPUT = SOURCE
+        previous = None if PROFILE_ONLY else upgrade_app_tools()
+        backend = load_backend(Path('/src/server') if PROFILE_ONLY else APP_TOOLS)
         info = backend.source_info(SOURCE)
         report['source_info'] = info
         assert info['expected_client'] == EXPECTED_CLIENT, info
@@ -264,7 +310,7 @@ def main():
             backend.build(STAGING, 2, targets=programs)
             published = STAGING
         else:
-            published, report['incremental_builds'] = incremental_solo_build(backend, programs)
+            published, report['incremental_builds'] = incremental_solo_build(backend, programs, previous)
         backend.validate_binaries(published, programs)
         report['backend_build_report'] = json.loads((backend.LOGS / 'build-report.json').read_text())
         assert source_fingerprint(SOURCE) == before, 'Compilation modified the imported source'
@@ -344,4 +390,13 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if sys.argv[1:] == ['--seed-0.8.6']:
+        # A separate interpreter exits before we install and import the new
+        # code, exactly as when the launcher starts a later Step 2 operation.
+        backend = load_backend(APP_TOOLS)
+        try:
+            backend.build_source(solo_request())
+        finally:
+            backend.stop_children()
+    else:
+        main()

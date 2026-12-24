@@ -133,6 +133,7 @@ class IncrementalBuildTests(unittest.TestCase):
         self.assertEqual(status['phase'], 'build_ready')
         _, receipt = manager.load_build(status['build']['build_id'])
         self.assertEqual(receipt['selected_source']['commit'], '%040x' % self.commit)
+        self.assertCountEqual(receipt['incremental']['rebuilt_programs'], linked)
         return receipt
 
     def test_source_data_and_header_updates_follow_compiler_dependencies(self):

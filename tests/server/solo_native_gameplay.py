@@ -16,9 +16,15 @@ FIXTURES = {
     'solo_nms_integration.lua': 'systems/handheld_solo_nms.lua',
     'solo_ventures_integration.lua': 'systems/handheld_ventures.lua',
     'solo_charreq_integration.lua': 'packets/c2s/handheld_charreq.lua',
+    'solo_quest_waits_integration.lua': 'systems/handheld_quest_waits.lua',
+    'solo_artifact_armor_integration.lua': 'systems/handheld_artifact_armor.lua',
+    'solo_guild_contracts_integration.lua': 'systems/handheld_guild_contracts.lua',
+    'solo_guild_stock_integration.lua': 'systems/handheld_guild_stock.lua',
 }
 ZONES = ('West_Ronfaure', 'East_Ronfaure', 'Ghelsba_Outpost', 'Southern_San_dOria',
-         'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm')
+         'Port_San_dOria', 'Yuhtunga_Jungle', 'Attohwa_Chasm', 'Northern_San_dOria',
+         'Lower_Jeuno', 'Port_Jeuno', 'Upper_Jeuno', 'Aht_Urhgan_Whitegate', 'Wajaom_Woodlands',
+         'Mhaura', 'Selbina', 'Heavens_Tower', 'Windurst_Walls')
 
 
 def prepare(root, logs):

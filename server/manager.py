@@ -274,6 +274,11 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False, incremen
         status('building','Configuring the server with jemalloc…')
         command(['cmake','-S',work,'-B',work/'build',*options],cwd=work,env=env)
         if headers:incremental.preserve_header_times(headers)
+        before=None
+        if incremental_dir is not None:
+            configured_outputs=incremental.target_paths(work)
+            if configured_outputs is not None:
+                before=incremental.executable_stamps(configured_outputs,programs)
         message=('Checking dependencies and building changed server files' if report.get('incremental',{}).get('mode')=='incremental'
                  else 'Compiling '+', '.join(programs)+' with jemalloc')
         status('building',message+'…')
@@ -287,6 +292,9 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False, incremen
         outputs=None
         if incremental_dir is not None:
             outputs=incremental.target_paths(work)
+            if before is not None and outputs is not None:
+                after=incremental.executable_stamps(outputs,programs)
+                report['incremental']['rebuilt_programs']=[name for name in programs if after.get(name)!=before.get(name)]
             # Include files generated into the source by upstream, particularly
             # scripts/enum/*.codegen.lua, in the independently deployable payload.
             incremental.mirror(work,root,ALL_PROCESSES,cancelled,publishing=True)

@@ -270,3 +270,17 @@ def target_paths(root):
                     raise ValueError('Server target output is outside its private workspace')
                 paths[entry['name']] = output
     return paths
+
+
+def executable_stamps(outputs, programs):
+    """Measure CMake's linker outputs before they are copied into the deployment."""
+    stamps = {}
+    for name in programs:
+        path = outputs.get(name)
+        if path is not None:
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                continue
+            stamps[name] = (path, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return stamps

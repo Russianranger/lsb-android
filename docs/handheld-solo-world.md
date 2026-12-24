@@ -2,6 +2,22 @@
 
 The optional solo build runs inside the managed LandSandBoat server. One FFXI client connects with the existing xiloader. Market activity, Conquest and companion behavior use the local database and server. The player keeps the world's configured level cap and expansions.
 
+## Solo quests and guilds in 0.8.7
+
+| In game | What changes |
+|---|---|
+| **Boarding permit** | Pay Faursel or complete his normal item trade in Lower Jeuno. Leave the zone and return to collect the permit. This also works if your order was pending when you updated. |
+| **Automaton upgrades** | Talk to Ghatsad again after handing in everything required for a frame or head. He can finish a fully paid order on your next conversation, including one placed before the update. |
+| **Artifact Armor** | Call a personal squadmate with the required main job before approaching the quest giver. You and the mate must each meet the quest's level requirement. A called mate accompanies you through a city where Trusts cannot appear. Guslam offers your own eligible job first, then the first qualifying mate in summon order. Your character still completes the prerequisites and receives the rewards. |
+| **Guild Points** | At Novice rank or higher, sign with each craft's Union Representative, including fishing. Keep all your contracts. Each representative accepts their own daily item and spends only that craft's balance. Daily allowances reset at Japanese midnight. Your previous contract, balances and current day's progress carry forward. |
+| **Guild shop stock** | Regular supplies replenish up to the shop's listed target on the first visit of a new Vana'diel day (57 minutes 36 seconds of real time). Purchases still deplete the shelf. The shop remembers what you bought or sold through a restart. Items stocked only by player sales still require a sale. The first visit after upgrading starts with the shop's configured opening stock. |
+
+**Testing the incremental build on an existing handheld**
+
+1. For a direct comparison, run Step 2 once on **0.8.6** with the supported source and handheld solo features enabled. A successful Step 2 is sufficient to save the workspace. You can leave your current world deployed.
+2. Install 0.8.7 over the existing launcher. Stop the client and server, reuse the same Step 1 source, keep **Build with handheld solo features** enabled and run **Build → Step 2**. The completed build shows **Incremental build**, the number of unchanged executables, and the names rebuilt. If you are starting with a fresh workspace, Step 2 creates it on this run.
+3. Choose **Keep current player data · copy and update** in Step 3. Check the build and character count in Step 4, then deploy the checked pair in Step 5. Start the server and sign in normally.
+
 ## Incremental server updates in 0.8.6
 
 For a launcher-only update, install the APK and use **Play → Quick login**. Run **Build → Step 2** when you want to update the server itself. For a new LandSandBoat revision, fetch or import it in Step 1 first. For updated handheld solo features bundled with the APK, you can reuse your selected compatible source and keep **Build with handheld solo features** enabled.
