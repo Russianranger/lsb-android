@@ -8,6 +8,8 @@ Continue on `perf/steady-30-fps`, based on the merged 0.9.0 (`436487d`). That me
 
 **Rules that still hold.** Game files are never changed, only a temporary loader copy and pointers in the running process. Diagnostics hold fixed labels and numbers. Never read the game's command line, because it holds the login: find the process by its kernel name. Keep `windows/frame-profile.c` and `runtime/frame_profile.py` in step; `test_frame_profile.py` compares both layouts.
 
+**CI.** The FEX jobs take the pinned runtime from the release `runtime-fex-v3`, because the artifact of its build run has expired. Two failures are old and go away on a retry: an "Observed D3D8 pixel" or "Compressed texture" fixture that times out in the Box64 job, and Maven Central refusing a download.
+
 Android version 0.9.1, code 94. Server pin, client and solo format are unchanged. An APK for the owner's installation needs the original certificate, as described below for 0.9.0.
 
 ---

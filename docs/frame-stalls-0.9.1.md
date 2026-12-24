@@ -16,6 +16,7 @@
 - **The step runs in the game client's own loop.** A check that asks once per frame whether 1000 ms have passed gives exactly this spread: 1000 ms plus up to one frame. A separate timer, or a helper that sleeps for a second, does not.
 - **The server makes it longer.** The extra 20 to 30 ms follow a 400 ms clock that matches LandSandBoat's scheduler. Whether that is the shared processor or the work of a network packet is not proven.
 - **Which step it is, the logs cannot say.** These are ruled out: the picture upload, the display bridge, the window observer, the controller bridge, the server supervisor's own loop, DXVK, the loader, and repeated failures of DLLs, COM or Windows calls.
+- **Wine's logging is not worth cutting.** It writes 247 to 666 lines in a whole session, whether that lasts three minutes or nine. Without them, a failed start could no longer be explained.
 
 ## The profile
 
@@ -42,6 +43,10 @@ It is in the support ZIP under `runtime/`, and with its session under `runtime/s
 | `fps` | The average, and the average without stalls. Loading screens do not count |
 
 Frames over 48 ms are stalls. Frames over 250 ms are loading, and are kept apart so that they cannot hide the stall.
+
+## How the profile is checked
+
+A synthetic game (`tests/windows/frame-loop.h`) paces its frames like the client and stalls about once a second in five ways: a slow Windows call, its own code, short sleeps until a busy worker is done, the same for a worker that is stuck in a call, and not at all. The report has to name the right one. Every awkward kind of call (x87 and 64-bit results, callbacks, `longjmp`, ten arguments, tail jumps, error codes, registers and stack) gives the same result with and without the profile, on two threads, and so do the system's real Direct3D 8, DirectInput and sound objects. CI runs this on Windows, and on ARM with Wine 10, FEX and Box64, in containers and under PRoot. The real client has not been profiled yet.
 
 ## Next
 

@@ -66,7 +66,7 @@ try:
         else:
             # The client's own pattern: short sleeps until a worker is done.
             assert finding['call'].endswith('!Sleep') and finding['waits'],finding
-            if kind=='w':assert any(n.startswith('game thread') for n in finding['busy_meanwhile']),(finding,kernel)
+            if kind=='w':assert any(n.startswith('game thread') for n in finding.get('busy_meanwhile',())),(finding,kernel)
             else:assert finding['worker_call'].endswith('!ReadFile') and report['other_threads'][0]['caller'].startswith('FFXiMain+0x'),report['other_threads']
     print('PASS: profiled calls keep results, registers, stack and errors on both threads; own code, a busy worker and a stuck one are named',flush=True)
     # Both native host preloads must coexist with the actual DirectInput path.

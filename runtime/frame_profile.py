@@ -368,67 +368,103 @@ class Crowd:
     """The game's other threads and the processes around it, a few times less often
     than the main thread. Keeps processor time and state, nothing else."""
     AROUND = ('wineserver', 'Xtigervnc', 'x11-frame-bridge', 'xi_map', 'xi_world', 'xi_search', 'xi_connect', 'mariadbd')
-    LIMIT, RESCAN = 160, 125  # members, and samples between two looks for new ones
+    LIMIT, KEPT = 160, 640  # members read at a time, and members remembered
+    THREADS, PROCESSES = 25, 125  # samples between two looks for new ones: one and five seconds
 
     def __init__(self, pid):
-        self.pid, self.at, self.members, self.known, self.files = pid, array('d'), [], set(), []
-
-    def add(self, key, path, label):
-        self.known.add(key)
-        try:
-            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
-        except OSError:
-            return
-        self.files.append(fd)
-        self.members.append(dict(fd=fd, name=label, first=len(self.at), time=array('L'), state=array('B')))
+        self.pid, self.at, self.numbered = pid, array('d'), 0
+        self.members, self.live, self.fresh, self.known = [], [], [], set()
 
     @staticmethod
-    def comm(path):
+    def comm(folder):
         try:
-            with open(path, 'rb') as stream:
+            with open(folder + '/comm', 'rb') as stream:
                 return stream.read(64).strip().decode('ascii', 'replace')
         except OSError:
             return ''
 
-    def scan(self):
-        folder = '/proc/%d/task' % self.pid
-        own = self.comm('/proc/%d/comm' % self.pid)
+    def add(self, key, folder, label):
+        """Read one thread or process from the next sample on."""
+        if len(self.live) >= self.LIMIT or len(self.members) >= self.KEPT:
+            return
+        self.known.add(key)
         try:
-            tasks = sorted(int(t) for t in os.listdir(folder))
+            fd = os.open(folder + '/stat', os.O_RDONLY | os.O_CLOEXEC)
+        except OSError:
+            return
+        member = dict(fd=fd, name=label, first=len(self.at), time=array('L'), state=array('B'))
+        self.members.append(member)
+        self.live.append(member)
+        self.fresh.append((member, folder))
+
+    def find_threads(self):
+        root = '/proc/%d' % self.pid
+        own = self.comm(root)
+        # DXVK and others name a thread just after starting it, so look once more.
+        for member, folder in self.fresh:
+            name = self.comm(folder)
+            if member['name'].startswith('game thread') and name != own and NAME.fullmatch(name):
+                member['name'] = name
+        self.fresh = []
+        try:
+            tasks = sorted(int(t) for t in os.listdir(root + '/task'))
+        except (OSError, ValueError):
+            return
+        for tid in tasks:
+            if ('t', tid) in self.known:
+                continue
+            folder = '%s/task/%d' % (root, tid)
+            name = self.comm(folder)
+            if tid == self.pid:
+                label = 'game main thread'
+            elif name != own and NAME.fullmatch(name):
+                label = name
+            else:
+                self.numbered += 1
+                label = 'game thread %d' % self.numbered
+            self.add(('t', tid), folder, label)
+
+    def find_processes(self):
+        try:
             with open('/proc/%d/status' % self.pid) as stream:
                 tracer = next((int(line.split()[1]) for line in stream if line.startswith('TracerPid:')), 0)
             others = [int(e) for e in os.listdir('/proc') if e.isdigit() and int(e) != self.pid]
         except (OSError, ValueError, IndexError):
             return
-        for tid in tasks:
-            if ('t', tid) in self.known or len(self.members) >= self.LIMIT:
-                continue
-            name = self.comm('%s/%d/comm' % (folder, tid))
-            number = sum(1 for m in self.members if m['name'].startswith('game thread'))
-            label = 'game main thread' if tid == self.pid else 'game thread %d' % number if name == own or not NAME.fullmatch(name) else name
-            self.add(('t', tid), '%s/%d/stat' % (folder, tid), label)
         for pid in others:
-            if ('p', pid) in self.known or len(self.members) >= self.LIMIT:
+            if ('p', pid) in self.known:
                 continue
-            name = self.comm('/proc/%d/comm' % pid)
-            label = ('proot of the game' if pid == tracer else 'proot, other' if name in ('libproot.so', 'proot') else
-                     'launcher app' if name.endswith('ranger.lsb') else name if name in self.AROUND else '')
-            if label:
-                self.add(('p', pid), '/proc/%d/stat' % pid, label)
+            folder = '/proc/%d' % pid
+            name = self.comm(folder)
+            if pid == tracer:
+                self.add(('p', pid), folder, 'proot of the game')
+            elif name in ('libproot.so', 'proot'):
+                self.add(('p', pid), folder, 'proot, other')
+            elif name.endswith('ranger.lsb'):
+                self.add(('p', pid), folder, 'launcher app')
+            elif name in self.AROUND:
+                self.add(('p', pid), folder, name)
             else:
                 self.known.add(('p', pid))
 
     def sample(self, now):
-        if len(self.at) % self.RESCAN == 0:
-            self.scan()
-        for member in self.members:
+        if len(self.at) % self.THREADS == 0:
+            self.find_threads()
+        if len(self.at) % self.PROCESSES == 0:
+            self.find_processes()
+        ended = False
+        for member in self.live:
             try:
                 parts = os.pread(member['fd'], 512, 0).rsplit(b')', 1)[-1].split()
-                member['time'].append(int(parts[11]) + int(parts[12]))
-                member['state'].append(parts[0][0])
-            except (OSError, ValueError, IndexError):  # it ended: hold the last value
-                member['time'].append(member['time'][-1] if member['time'] else 0)
-                member['state'].append(0)
+                used, state = int(parts[11]) + int(parts[12]), parts[0][0]
+            except (OSError, ValueError, IndexError):  # it ended: what was seen of it stays
+                os.close(member['fd'])
+                member['fd'], ended = None, True
+                continue
+            member['time'].append(used)
+            member['state'].append(state)
+        if ended:
+            self.live = [m for m in self.live if m['fd'] is not None]
         self.at.append(now)
 
     def explain(self, mark):
@@ -439,7 +475,7 @@ class Crowd:
             kind = mark((self.at[j - 1] + self.at[j]) / 2)
             if kind:
                 special[kind].append(j)
-        for member in self.members:
+        for member in list(self.members):
             time_, state, first = member['time'], member['state'], member['first']
             last = min(count, first + len(time_)) - 1
 
@@ -461,9 +497,10 @@ class Crowd:
         return sorted(rows, key=lambda r: -r['busier_by'])[:12]
 
     def close(self):
-        for fd in self.files:
-            os.close(fd)
-        self.files = []
+        for member in self.live:
+            os.close(member['fd'])
+            member['fd'] = None
+        self.live = []
 
 
 class Sampler(threading.Thread):

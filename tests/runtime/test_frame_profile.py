@@ -205,19 +205,36 @@ class KernelSamples(unittest.TestCase):
         self.assertGreater(rows['game thread 3']['during_stalls']['cpu_percent'],60);self.assertLess(rows['game thread 3']['other_frames']['cpu_percent'],5)
         self.assertEqual(rows['game thread 3']['states'],dict(R=20,D=0,t=0));self.assertEqual(list(rows),['game thread 3'])
     @unittest.skipUnless(Path('/proc/self/task').exists(),'needs Linux')
-    def test_the_crowd_is_found_by_name_and_never_reads_command_lines(self):
+    def test_the_crowd_follows_threads_that_come_and_go(self):
         import threading
-        stop=threading.Event();workers=[threading.Thread(target=stop.wait) for _ in range(2)]
-        for w in workers:w.start()
-        opened=[];real=os.open
+        def start():
+            stop=threading.Event();worker=threading.Thread(target=stop.wait);worker.start();return worker,stop
+        def end(pair):
+            pair[1].set();pair[0].join()
+            while Path('/proc/self/task/%d'%pair[0].native_id).exists():time.sleep(.001)
+        crowd=fp.Crowd(os.getpid());self.addCleanup(crowd.close);opened=[];real=os.open
+        early=start();late=None
         try:
             with mock.patch('os.open',lambda path,*a,**k:(opened.append(str(path)),real(path,*a,**k))[1]):
-                crowd=fp.Crowd(os.getpid());crowd.sample(1.0);crowd.sample(2.0)
-            names=[m['name'] for m in crowd.members]
-            self.assertIn('game main thread',names);self.assertGreaterEqual(sum(n.startswith('game thread') for n in names),2)
-            self.assertTrue(all(len(m['time'])==2 for m in crowd.members));self.assertFalse([p for p in opened if 'cmdline' in p])
+                crowd.sample(0.0);before=[m['name'] for m in crowd.members]
+                self.assertIn('game main thread',before);self.assertTrue(any(n.startswith('game thread') for n in before))
+                # A worker that starts right after a look is found one second later, not five.
+                late=start()
+                for n in range(1,fp.Crowd.THREADS+2):crowd.sample(n*.04)
+                self.assertEqual(len(crowd.members),len(before)+1);self.assertEqual(crowd.members[-1]['first'],fp.Crowd.THREADS)
+                self.assertEqual(len(crowd.members[-1]['time']),2)
+                # One that ended keeps what was seen of it, and is not read again.
+                gone=next(m for m in crowd.live if os.readlink('/proc/self/fd/%d'%m['fd']).endswith('/%d/stat'%early[0].native_id))
+                end(early);early=None;live,seen=len(crowd.live),len(gone['time']);crowd.sample(2.0);crowd.sample(2.04)
+                self.assertEqual(len(crowd.live),live-1);self.assertIsNone(gone['fd']);self.assertEqual(len(gone['time']),seen)
+            self.assertFalse([p for p in opened if 'cmdline' in p]);self.assertEqual({p.rsplit('/',1)[1] for p in opened},{'stat'})
         finally:
-            stop.set();[w.join() for w in workers];crowd.close()
+            for pair in (early,late):
+                if pair:end(pair)
+    def test_a_thread_that_names_itself_late_gets_that_name(self):
+        crowd=fp.Crowd(1);member=dict(fd=None,name='game thread 1');named=dict(fd=None,name='game thread 2');crowd.fresh=[(member,'/a'),(named,'/b')]
+        with mock.patch.object(fp.Crowd,'comm',staticmethod(lambda folder:{'/a':'dxvk-cs','/b':'my name is D:\\x'}.get(folder,'game.exe'))),mock.patch('os.listdir',return_value=[]):crowd.find_threads()
+        self.assertEqual((member['name'],named['name'],crowd.fresh),('dxvk-cs','game thread 2',[]))
     def test_too_few_samples_give_a_reason(self):
         s=fp.Sampler('game.exe');s.error='PermissionError'
         self.assertEqual(s.explain([]),dict(available=False,samples=0,reason='PermissionError'))
