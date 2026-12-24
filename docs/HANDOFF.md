@@ -1,3 +1,17 @@
+# 0.9.1: toward a steady 30 FPS, then 60
+
+Continue on `perf/steady-30-fps`, based on the merged 0.9.0 (`436487d`). That merge went into `feature/update-preview-storage`, the branch of PR #12, not into `main`. `main` is still 0.8.4 until PRs #9 to #12 are merged.
+
+[What the logs show, how the profile works, how to read it](frame-stalls-0.9.1.md) · [Release notes](RELEASE-NOTES-0.9.1.md) · [Test route](TESTING-0.9.1.md)
+
+**State.** The profile, the server's lower priority and the 720-line window are done. The fix for the once-a-second stall waits for one `frame-profile.json` from the Thor: `finding` names the step. Do not guess at a fix before that.
+
+**Rules that still hold.** Game files are never changed, only a temporary loader copy and pointers in the running process. Diagnostics hold fixed labels and numbers. Never read the game's command line, because it holds the login: find the process by its kernel name. Keep `windows/frame-profile.c` and `runtime/frame_profile.py` in step; `test_frame_profile.py` compares both layouts.
+
+Android version 0.9.1, code 94. Server pin, client and solo format are unchanged. An APK for the owner's installation needs the original certificate, as described below for 0.9.0.
+
+---
+
 # 0.9.0: one release for the handheld solo world
 
 Continue on `feature/one-release-0.9.0`, based on 0.8.8 (`d6f26a1`, the tip of the stacked PRs #9 to #12). The [status matrix](release-0.9.0-status.md) says what is done, what waits for the device, and what is blocked. [Release notes](RELEASE-NOTES-0.9.0.md), [test route](TESTING-0.9.0.md), [sources](provenance-0.9.0.md).

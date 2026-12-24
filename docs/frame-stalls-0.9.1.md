@@ -1,0 +1,50 @@
+# The once-a-second stall on the Thor (0.9.1)
+
+**The game loses 1 to 1.4 FPS to one long frame a second. Everything else already runs at 30.** Source: one support ZIP from the Thor with 0.9.0 and its six recorded sessions.
+
+| Measured | Result |
+|---|---|
+| Average of each session | 28.60 to 28.88 FPS |
+| The same sessions without their long frames | 29.78 to 30.01 FPS |
+| Normal frame | 33.3 to 33.6 ms |
+| Long frame | About 60 ms, and 80 to 94 ms when it meets the server's 400 ms tick |
+| Time between two long frames | Never under 1000 ms, spread evenly up to about 1040 ms |
+| Frames lost between the game and the screen | None that matter: 5,878 shown of 5,905 captured |
+
+**What follows from this**
+
+- **The step runs in the game client's own loop.** A check that asks once per frame whether 1000 ms have passed gives exactly this spread: 1000 ms plus up to one frame. A separate timer, or a helper that sleeps for a second, does not.
+- **The server makes it longer.** The extra 20 to 30 ms follow a 400 ms clock that matches LandSandBoat's scheduler. Whether that is the shared processor or the work of a network packet is not proven.
+- **Which step it is, the logs cannot say.** These are ruled out: the picture upload, the display bridge, the window observer, the controller bridge, the server supervisor's own loop, DXVK, the loader, and repeated failures of DLLs, COM or Windows calls.
+
+## The profile
+
+**Settings → Diagnostics & capture → Find frame stalls** records one game session and then switches itself off. It has two halves.
+
+**In the game** (`windows/frame-profile.c`), a small DLL times every Windows, Direct3D 8, DirectInput and DirectSound call that the game's main thread makes, and the time the game spends in its own code between two calls. It also keeps the slow calls of the game's worker threads. It loads like the startup trace: through a temporary copy of the loader that is deleted afterwards. No game file or instruction changes, only pointers in this one process. If it cannot be attached, the game starts without it.
+
+**Outside the game** (`runtime/frame_profile.py`), a sampler reads the kernel's view of the same thread: running, waiting for a core, blocked in a system call, or stopped by PRoot. Less often it also looks at the game's other threads, Wine's server, PRoot, the display and the game server. The client's main thread waits for its own worker threads with many short sleeps, so the slow step may be in one of them.
+
+**What is recorded:** function names from import tables, call sites relative to a module, counts, durations, system call numbers and kernel wait names. A slow call that names a file keeps only a hash, the length, the folder depth, the drive letter and the extension. No paths, file contents, addresses, window titles, input or account text.
+
+## Reading `frame-profile.json`
+
+It is in the support ZIP under `runtime/`, and with its session under `runtime/sessions/`.
+
+| Field | Meaning |
+|---|---|
+| `finding` | The answer: a `call` with its caller, `game_code` between two calls, `mixed`, `no_stalls`, or a reason why there is none. For a call that only waits, `busy_meanwhile` names who was working |
+| `suspects` | What stalled frames spend more time on than normal ones. `slow_every_ms` near 1000 marks the culprit |
+| `own_code` | The longest stretches without a call, with the calls before and after |
+| `other_threads` | Slow calls of the game's worker threads that fall into the stalls. The first one is `worker_call` in the finding |
+| `work_ms` | Work in a normal frame, without sleeping and presenting. At or below 16.7 ms there is room for 60 FPS |
+| `kernel` | `during_stalls` against `other_frames`. High `waiting_for_cpu_percent` means too few cores, high `stopped_by_proot_percent` means PRoot. `busier_during_stalls` lists the other threads and processes |
+| `fps` | The average, and the average without stalls. Loading screens do not count |
+
+Frames over 48 ms are stalls. Frames over 250 ms are loading, and are kept apart so that they cannot hide the stall.
+
+## Next
+
+1. The profile from the Thor names the step. Then cache or skip it. **Done means 29.9 FPS or better over ten minutes in town, without the once-a-second stall.**
+2. A 30 / 60 / Auto switch, through the same DLL. The client measures time in whole sixtieths of a second, so the world slows down when 60 is not held. Auto has to fall back to 30.
+3. Holding 60 in towns, starting from `work_ms`.
