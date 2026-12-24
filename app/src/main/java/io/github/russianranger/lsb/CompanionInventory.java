@@ -111,7 +111,7 @@ final class CompanionInventory extends LinearLayout implements CompanionPanel {
         if (!host.extended()) {
             boolean connected = host.connected();
             unavailable(connected
-                ? "For a live bag here, rebuild and deploy your solo server with 0.8.5. In step 3, keep your current player data."
+                ? "For a live bag here, build and deploy your solo server with this launcher. In step 3, keep your current player data."
                 : "Sign in to a managed solo world for live bag contents. You can open the item menu on the game screen now.");
             if (!connected) postDelayed(poll, 5000);
             return;

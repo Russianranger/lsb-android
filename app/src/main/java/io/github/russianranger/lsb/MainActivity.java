@@ -928,6 +928,19 @@ public final class MainActivity extends Activity {
         String a=first.optString("snapshot_id"),b=second.optString("snapshot_id");
         return !a.isEmpty()&&!b.isEmpty()&&a.equals(b);
     }
+    private static String nativeBuildSummary(JSONObject build){
+        JSONObject incremental=build.optJSONObject("incremental");
+        if(incremental==null)return "";
+        switch(incremental.optString("mode")){
+            case "first":return "First build · compiled files saved for updates";
+            case "clean":return "Clean build · new set of compiled files";
+            case "incremental":
+                int changed=incremental.optInt("changed_files",-1),removed=incremental.optInt("removed_files",-1);
+                if(changed<0||removed<0)return "Incremental build";
+                return "Incremental build\nSource files · "+changed+" added or changed · "+removed+" removed";
+            default:return "";
+        }
+    }
     private static String databaseModeLabel(String mode){
         switch(mode){case "fresh":return "Fresh database from this build's SQL";case "import":return "Imported SQL backup, updated for this build";case "copy-current":return "Copy of current accounts and characters, updated for this build";default:return "Database choice not recorded";}
     }
@@ -1083,7 +1096,7 @@ public final class MainActivity extends Activity {
             if(report.exists())button(source,"Continue to Build",()->selectBuildStep(2),true);
         }else if(buildStep==2){
             LinearLayout compile=detail;
-            compile.addView(label("Next build uses the fetched source shown in step 1. jemalloc is required and checked for every required server program, including the profile service in newer source.",13,MUTED));
+            compile.addView(label("The first build saves compiled files on this device. Later builds compile only affected native code. Lua and SQL updates can reuse every server binary.",13,MUTED));
             compile.addView(label("Workers  j"+Math.max(1,Math.min(16,prefs.getInt("jobs",2)))+"   ·   Solo features  "+(prefs.getBoolean("solo_world",false)?"On":"Off"),15,TEXT));
             button(compile,"Change build defaults",()->openSettings("build-defaults","jobs"),true);
             if(!sr.toolsCurrent())button(compile,sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle);
@@ -1098,6 +1111,8 @@ public final class MainActivity extends Activity {
             }
             if(built){
                 compile.addView(label(build.optInt("solo_world",0)>0?"Handheld solo features included":"Standard world build",13,ACCENT));
+                String summary=nativeBuildSummary(build);
+                if(!summary.isEmpty())compile.addView(label(summary,13,TEXT));
                 compile.addView(label("COMPLETED BUILD\nBuild ID: "+buildId+"\nAllocator: jemalloc · Workers: j"+build.optInt("jobs",2)+"\nCompleted: "+receiptTime(build,"finished_at")+"\n"+sourceIdentity(builtSource),13,TEXT));
                 if(!sameSource(selected,builtSource))compile.addView(label("This completed build is from a different or unverified source snapshot. Step 3 stages the build ID above, not the newly fetched source.",14,ACCENT));
             }else compile.addView(label(buildId.isEmpty()?"No identified successful build yet. Build the fetched source or verify an available previous build before preparing its database.":"Latest build status: "+build.optString("state","unknown")+". Finish a successful jemalloc build before staging.",13,MUTED));
@@ -1171,7 +1186,7 @@ public final class MainActivity extends Activity {
         button(tools,sr.toolsCurrent()?"Server runtime ready":sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle&&!sr.toolsCurrent());
         if(!sr.toolsCurrent())tools.addView(label("Install or update the ARM64 compiler, MariaDB and jemalloc before building. Existing source and deployed databases are retained.",13,MUTED));
         button(tools,sr.compilerCacheInstalled()?"Compiler cache installed":"Install compiler cache",()->run("Installing compiler cache",(ctx,p)->ServerRuntime.get(ctx).perform("install-build-cache",false,p))).setEnabled(idle&&sr.toolsCurrent()&&!sr.compilerCacheInstalled());
-        tools.addView(label("Reuses compiled objects across source builds, with compiler, header and option checks. Limited to 2 GiB; every result still passes binary and jemalloc validation.",12,MUTED));
+        tools.addView(label("Optional 2 GiB compiler cache. It can speed up recompilation when a new build workspace is needed. Step 2 reuses its saved build files automatically.",12,MUTED));
         LinearLayout existing=card("Advanced: imported compiled server");
         existing.addView(label("For an existing server ZIP that already contains matching Linux ARM64 binaries. This path uses the fetched/imported snapshot in step 1 and the imported SQL backup, not the completed build in step 2.",13,MUTED));
         button(existing,"Deploy imported binaries with imported SQL",()->confirm("Deploy imported binaries and SQL",sourceIdentity(selected)+"\n\nUses binaries inside this selected snapshot and the imported SQL backup. Current accounts and characters will be replaced by those in the backup; the current server/database pair is retained for rollback.",()->run("Deploying imported server and SQL",(ctx,p)->ServerRuntime.get(ctx).perform("deploy",false,p)))).setEnabled(sr.toolsCurrent()&&report.exists()&&sql.optBoolean("available")&&idle);

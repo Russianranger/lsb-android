@@ -67,6 +67,11 @@ final class SessionBackup {
                     if(!root.equals("files"))return false;
                     if(nested!=null&&(path.equals(nested)||path.startsWith(nested+"/")))return true;
                     if(path.equals(SETTINGS))return true;
+                    // SessionArchive skips the whole directory at this point. Keep both
+                    // the published server and any previous build awaiting recovery.
+                    if(path.equals("server-runtime/state/source-build/incremental")
+                        ||path.equals("server-runtime/state/source-build/pending")
+                        ||path.startsWith("server-runtime/state/source-build/.backup-delete-"))return true;
                     return path.equals("server-runtime/state/compiler-cache")||path.startsWith("server-runtime/state/compiler-cache/")
                         ||path.equals("rt/run")||path.startsWith("rt/run/")||path.equals("rt/tmp")||path.startsWith("rt/tmp/")
                         ||path.equals("server-runtime/run")||path.startsWith("server-runtime/run/")||path.equals("server-runtime/tmp")||path.startsWith("server-runtime/tmp/");

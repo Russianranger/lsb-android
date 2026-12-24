@@ -114,10 +114,16 @@ public class SessionBackupTest {
         files.put("server-runtime/state/generations/"+GENERATION+"/database/ibdata1","raw stopped database fixture");
         files.put("server-runtime/state/generations/"+GENERATION+"/database-credentials.json","{\"game\":\"fixture-private-secret\"}");
         files.put("server-runtime/state/generations/"+GENERATION+"/server/xi_map","server binary fixture");
+        files.put("server-runtime/state/source-build/server/android-build.json","published build receipt");
+        files.put("server-runtime/state/source-build/server/xi_map","published binary");
+        files.put("server-runtime/state/source-build/previous/android-build.json","interrupted publication recovery");
         for(Map.Entry<String,String> item:files.entrySet())write(source.files,item.getKey(),item.getValue());
         write(managed,"session/current/client/ROM/0/0.DAT","original client fixture");write(managed,"session/current/session.properties","host=127.0.0.1\nregion=US\n");
         write(managed,"server/current/scripts/mob.lua","custom server script");
         write(source.files,"server-runtime/state/compiler-cache/fixture.o","reproducible cache fixture");
+        write(source.files,"server-runtime/state/source-build/incremental/build/map.o","reusable native object");
+        write(source.files,"server-runtime/state/source-build/pending/tools/update.py","unfinished candidate");
+        write(source.files,"server-runtime/state/source-build/.backup-delete-"+GENERATION+"/build/map.o","interrupted cache cleanup");
         write(source.files,"rt/run/credentials.pipe","transient");write(source.files,"rt/tmp/socket","transient");
         write(source.files,"server-runtime/run/status.json","{\"phase\":\"running\"}");write(source.files,"server-runtime/tmp/socket","transient");
         Path wine=new File(source.files,"rt/root/bin/wine").toPath();Files.setPosixFilePermissions(wine,EnumSet.of(PosixFilePermission.OWNER_READ,PosixFilePermission.OWNER_WRITE,PosixFilePermission.OWNER_EXECUTE));
@@ -147,6 +153,7 @@ public class SessionBackupTest {
         assertTrue(Files.isSameFile(new File(target.files,"rt/root/bin/wine").toPath(),new File(target.files,"rt/root/bin/wine-hardlink").toPath()));
         assertEquals(Files.getPosixFilePermissions(wine),Files.getPosixFilePermissions(new File(target.files,"rt/root/bin/wine").toPath()));
         for(String path:Arrays.asList("rt/run/credentials.pipe","rt/tmp/socket","server-runtime/run/status.json","server-runtime/tmp/socket","server-runtime/state/compiler-cache/fixture.o"))assertFalse(path,new File(target.files,path).exists());
+        for(String name:Arrays.asList("incremental","pending",".backup-delete-"+GENERATION))assertFalse(new File(target.files,"server-runtime/state/source-build/"+name).exists());
         assertFalse(new File(target.files,SETTINGS).exists());assertFalse(SessionBackup.active);
         SetupGuide.restored(target);assertTrue(SetupGuide.local(target));assertTrue(SetupGuide.next(target).ready());sameSettings(source,target);
     }

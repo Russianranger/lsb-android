@@ -2,6 +2,21 @@
 
 The optional solo build runs inside the managed LandSandBoat server. One FFXI client connects with the existing xiloader. Market activity, Conquest and companion behavior use the local database and server. The player keeps the world's configured level cap and expansions.
 
+## Incremental server updates in 0.8.6
+
+For a launcher-only update, install the APK and use **Play → Quick login**. Run **Build → Step 2** when you want to update the server itself. For a new LandSandBoat revision, fetch or import it in Step 1 first. For updated handheld solo features bundled with the APK, you can reuse your selected compatible source and keep **Build with handheld solo features** enabled.
+
+| Server change | What Step 2 does |
+|---|---|
+| First build with 0.8.6 | Creates a persistent CMake workspace. Allow time for a full build. An existing compiler cache can reduce the work. |
+| Only Lua, SQL or ordinary runtime data changed | Prepares a new checked server payload. Up-to-date native objects and executables are reused. |
+| C++ or a header changed | Compiles the affected source files and relinks the programs that depend on them. A widely used header can affect most of the server. |
+| Build settings or dependencies changed | Reconfigures the build. An incompatible toolchain or a cleared workspace needs a fresh build. |
+
+After a server update, choose **Keep current player data · copy and update** in Step 3, check the staged build and database in Step 4, and deploy in Step 5. You can continue using the current deployment until you install the checked pair. The solo patches still need to match the selected LandSandBoat source.
+
+The saved build files use device storage. To reclaim it, remove **Incremental server build files** under **Manage backups and storage**. The next Step 2 build recreates them. Complete-session backups keep the verified build and your world. After restoring one, the next source build creates a new workspace.
+
 ## Second screen in 0.8.5
 
 The companion starts off. On a Thor, turn on the lower panel in extended display mode. In the launcher, enable **Settings → Display & performance → Second screen companion**. You can also use **Game menu → Turn on second screen** or **Turn off second screen** while playing. Android must expose the other screen as a presentation display. The companion remembers the last tab, closes with the game view, and keeps controller focus on the game. Check **Game menu → Client status** if the lower panel stays blank.

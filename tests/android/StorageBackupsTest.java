@@ -102,4 +102,14 @@ public class StorageBackupsTest {
     @Test public void importedAndExportedSqlCanBeRemovedWithoutDatabase()throws Exception {
         text(files,"server-runtime/state/import.sql","import");text(files,"server-runtime/state/export.sql","export");store.delete("sql-import",QUIET);store.delete("sql-export",QUIET);assertTrue(new File(files,"server-runtime/state/generations/"+A+"/database/data").isFile());
     }
+    @Test public void removingIncrementalFilesKeepsPublishedBuildAndWorld()throws Exception {
+        String build="server-runtime/state/source-build/";
+        text(files,build+"incremental/build/map.o","compiled object");
+        text(files,build+"server/xi_map","ready to stage");
+        assertTrue(item("incremental-build").deletable);
+        store.delete("incremental-build",QUIET);
+        assertFalse(new File(files,build+"incremental").exists());
+        assertEquals("ready to stage",FilesEx.read(new File(files,build+"server/xi_map"),100));
+        assertEquals(A,FilesEx.read(new File(files,"server-runtime/state/generations/"+A+"/database/data"),100));
+    }
 }
