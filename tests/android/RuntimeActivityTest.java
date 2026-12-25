@@ -105,6 +105,32 @@ public class RuntimeActivityTest {
         assertTrue(Fullscreen.enabled(activity.get()));status=(android.widget.TextView)field(RuntimeActivity.class,"status").get(activity.get());assertEquals(android.view.View.GONE,status.getVisibility());
         menuItem(4);assertFalse(Fullscreen.enabled(activity.get()));assertEquals(android.view.View.VISIBLE,status.getVisibility());assertEquals("Latest hidden status",status.getText().toString());
     }
+    private static android.widget.RadioGroup rateDialog(RuntimeActivity viewer)throws Exception{
+        java.lang.reflect.Method open=RuntimeActivity.class.getDeclaredMethod("frameRate");open.setAccessible(true);open.invoke(viewer);
+        return org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewWithTag("frame-rate-choices");
+    }
+    private static String rateText(){
+        return ((android.widget.TextView)org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewWithTag("frame-rate-now")).getText().toString();
+    }
+    @Test public void frameRateMenuChangesARunningGameOrTheNextLaunch()throws Exception{
+        android.content.SharedPreferences prefs=RuntimeEnvironment.getApplication().getSharedPreferences("runtime",0);
+        try{
+            open();RuntimeActivity viewer=activity.get();
+            java.lang.reflect.Method menu=RuntimeActivity.class.getDeclaredMethod("showMenu");menu.setAccessible(true);menu.invoke(viewer);
+            android.app.AlertDialog game=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();int last=game.getListView().getCount()-1;
+            assertEquals("Stop client",game.getListView().getItemAtPosition(last));assertEquals("Frame rate",game.getListView().getItemAtPosition(last-1));game.dismiss();
+            // A session with the game's own timing: only the next launch can change.
+            android.widget.RadioGroup choices=rateDialog(viewer);assertTrue(rateText().contains("own timing"));assertEquals(1,choices.getCheckedRadioButtonId());
+            choices.check(3);assertEquals("60",FrameRateControl.chosen(prefs));assertEquals("Applies at the next launch.",rateText());
+            // A session with the control: the running game reads the new choice.
+            byte[] shared=new byte[FrameRateControl.BYTES];shared[40]=31;File file=new File(runtime.run,"frame-rate.bin");Files.write(file.toPath(),shared);
+            field(ClientRuntime.class,"frameRate").set(runtime,new FrameRateControl(runtime.run));
+            choices=rateDialog(viewer);assertEquals(3,choices.getCheckedRadioButtonId());choices.check(4);
+            assertEquals("Changed to Auto FPS.",rateText());assertEquals("auto",FrameRateControl.chosen(prefs));
+            assertEquals(2,ByteBuffer.wrap(Files.readAllBytes(file.toPath())).order(ByteOrder.LITTLE_ENDIAN).getInt(16));
+            choices.check(1);assertEquals("Applies at the next launch.",rateText());assertEquals("client",FrameRateControl.chosen(prefs));
+        }finally{field(ClientRuntime.class,"frameRate").set(runtime,null);Files.deleteIfExists(new File(runtime.run,"frame-rate.bin").toPath());prefs.edit().clear().commit();}
+    }
     private File session(String id)throws Exception {
         File pad=runtime.gamepadState();
         Files.deleteIfExists(pad.toPath());

@@ -34,6 +34,7 @@ final class ClientRuntime {
     private AudioBridge audio;
     private volatile String sessionId;
     private volatile String visibleGameSession;
+    private volatile FrameRateControl frameRate;
     private final DisplayPerformance performance;
     private final NativePerformance nativePerformance;
     private volatile Thread preparingThread;
@@ -69,6 +70,8 @@ final class ClientRuntime {
     boolean alive(){Process p=process;return active||starting||(p!=null&&p.isAlive());}
     boolean displayAvailable(){Process p=process;return p!=null&&p.isAlive()&&displaySocket().exists();}
     String sessionKey(){return sessionId;}
+    /** The running game's frame rate, or null when this session keeps the game's own pacing. */
+    FrameRateControl frameRate(){return frameRate;}
     boolean gameWindowReady(String id) {
         return id != null && id.equals(sessionId) && id.equals(visibleGameSession) && !stopRequested && alive();
     }
@@ -310,7 +313,7 @@ final class ClientRuntime {
     private void assets()throws Exception {
         backend.mkdirs();probes.mkdirs();
         for(String name:context.getAssets().list("runtime")){
-            File dest=new File(name.equals("fex-check.exe")||name.equals("graphics-check.exe")||name.equals("runtime-probe.exe")||name.equals("probe-com.dll")||name.equals("client-init.exe")||name.equals("client-launch.exe")||name.equals("playonline-run.exe")||name.equals("repair-io.exe")||name.equals("ddraw-check.exe")||name.equals("startup-trace.dll")||name.equals("frame-profile.dll")?probes:backend,name);
+            File dest=new File(name.equals("fex-check.exe")||name.equals("graphics-check.exe")||name.equals("runtime-probe.exe")||name.equals("probe-com.dll")||name.equals("client-init.exe")||name.equals("client-launch.exe")||name.equals("playonline-run.exe")||name.equals("repair-io.exe")||name.equals("ddraw-check.exe")||name.equals("startup-trace.dll")||name.equals("frame-profile.dll")||name.equals("frame-rate.dll")?probes:backend,name);
             try(InputStream in=context.getAssets().open("runtime/"+name);OutputStream out=new FileOutputStream(dest)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
             if(name.equals("x11-upload-check")||name.equals("vulkan-probe")||name.equals("wineserver")||name.equals("x11-frame-bridge"))Os.chmod(dest.getPath(),0700);
         }
@@ -393,6 +396,8 @@ final class ClientRuntime {
             }
             if(action.equals("launch")||action.equals("probe"))applyGraphicsSettings(request);
             if(useFex)request.put("fex_x87",!updating&&runtimePreferences.getBoolean("fex_x87",false));
+            String chosenRate=action.equals("launch")?FrameRateControl.chosen(runtimePreferences):FrameRateControl.CLIENT;
+            if(action.equals("launch"))FrameRateControl.request(request,chosenRate);
             if(action.equals("gamepad-config")){request.put("gamepad",true);try(RandomAccessFile pad=new RandomAccessFile(gamepadState(),"rw")){pad.setLength(64);}}
             write(new File(run,"request.json"),request.toString());
             write(new File(run,"status.json"),new JSONObject().put("format",1).put("session_id",sessionId).put("action",action).put("phase",initialize?"copying_client":"preparing_runtime").put("game_files_mounted",false).toString());
@@ -463,7 +468,10 @@ final class ClientRuntime {
             starting=false;preparingThread=null;
             try(OutputStream input=process.getOutputStream()){if(action.equals("launch"))login.send(input);}
             if(stopRequested)write(new File(run,"stop"),"stop\n");status=action.equals("update-client")?"PlayOnline repair is opening in the staged copy. Use Check Files → FINAL FANTASY XI → File Repair.":initialize?"Initializing working client. Open the display for installer prompts.":clientOperation?"Checking the loader and starting the client…":"Starting Windows checks. Open the display to follow progress.";
+            HeatLog heat=action.equals("launch")?new HeatLog(new File(logs,"heat.json"),sessionId,HeatLog.android(context.getSystemService(android.os.PowerManager.class))):null;
+            FrameRateControl rate=chosenRate.equals(FrameRateControl.CLIENT)?null:new FrameRateControl(run);frameRate=rate;
             while(!process.waitFor(1,TimeUnit.SECONDS)){
+                if(heat!=null){int thermal=heat.tick();if(rate!=null)rate.tick(thermal);}
                 File statusFile = new File(run,"status.json");
                 if(statusFile.isFile())try{
                     JSONObject receipt = new JSONObject(read(statusFile,131072));
@@ -472,6 +480,7 @@ final class ClientRuntime {
                     OperationProgress.client.update(status);
                 }catch(Exception ignored){}
             }
+            if(heat!=null)heat.write();
             if(action.equals("launch"))endFrameProfile(runtimePreferences,logs,sessionId);
             JSONObject finalState=state().optJSONObject("launch");
             if(initialize||action.equals("verify-client-update"))retainInitialization(candidate);
@@ -518,7 +527,7 @@ final class ClientRuntime {
             if(login!=null)login.close();
             preparingThread=null;Thread.interrupted();
             if(process!=null&&process.isAlive()){process.destroy();if(!process.waitFor(5,TimeUnit.SECONDS)){process.destroyForcibly();process.waitFor(5,TimeUnit.SECONDS);}}
-            visibleGameSession=null;
+            visibleGameSession=null;frameRate=null;
             try{reapOrphans();}finally{if(acceleration!=null)acceleration.close();if(audio!=null){audio.close();audio=null;}process=null;starting=false;active=false;}
         }
     }

@@ -317,7 +317,7 @@ class LaunchContracts(unittest.TestCase):
             manifest={'key_files':{'x':hashlib.sha256(loader.read_bytes()).hexdigest()}};notes=[]
             s=mock.Mock(req={'session_id':'0'*36,'frame_profile':True});profile=mock.Mock();profile.unavailable=notes.append
             with mock.patch.object(client_launch,'client_path',lambda _:loader),mock.patch.object(client_launch,'PROBE',folder),mock.patch.object(fp,'FrameProfile',return_value=profile):
-                report={};self.assertEqual(client_launch.observe(s,report,manifest,'x'),(None,profile))
+                report={};self.assertEqual(client_launch.observe(s,report,manifest,'x'),(None,(profile,)))
                 self.assertEqual((len(notes),report),(1,{}))
                 # A missing component must not leave a temporary copy behind either.
                 loader.write_bytes(fixture());manifest['key_files']['x']=hashlib.sha256(loader.read_bytes()).hexdigest();(folder/PROFILE[0]).unlink()

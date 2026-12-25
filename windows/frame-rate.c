@@ -136,8 +136,10 @@ static INTEGER uint64_t frame_q8(void){
 static INTEGER uint64_t pace(uint64_t now,uint64_t period_q8){
     uint64_t now_q8=now<<8;int32_t steer=shared->steer_ns;
     if(steer>-83000&&steer<83000)period_q8+=(uint64_t)((int64_t)steer*(int64_t)second*256/1000000000);
-    /* A whole frame late: start again from here. Never catch up in a burst. */
-    if(!next_q8||now_q8>=next_q8+period_q8)next_q8=now_q8;
+    /* A whole frame late: leave the missed ones out and stay on the same beat, which
+     * may be the display's. Never catch up in a burst. */
+    if(!next_q8)next_q8=now_q8;
+    else if(now_q8>=next_q8+period_q8)next_q8+=(now_q8-next_q8)/period_q8*period_q8;
     else if(now_q8<next_q8)now=wait_until((next_q8+255)>>8);
     next_q8+=period_q8;
     return now;

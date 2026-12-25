@@ -59,6 +59,7 @@ final class NativeFrameStats {
     }
     static final class Sample {
         final long start,since,end,lastPost,totalFrames,totalShm;final int width,height,count,dropped;
+        double[] step; // only with the frame rate control: see DisplayLock.report()
         final long[] c,events;final String failure;final boolean terminal,overlap,eventCapture;final int displayMode,displayCap;final float displayHz;
         Sample(long start,long since,long end,long lastPost,long totalFrames,long totalShm,int width,int height,long[] c,long[] events,int count,int dropped,String failure,boolean terminal,int displayMode,float displayHz,int displayCap,boolean overlap,boolean eventCapture){
             this.start=start;this.since=since;this.end=end;this.lastPost=lastPost;this.totalFrames=totalFrames;this.totalShm=totalShm;this.width=width;this.height=height;this.c=c;this.events=events;this.count=count;this.dropped=dropped;this.failure=failure;this.terminal=terminal;this.displayMode=displayMode;this.displayHz=displayHz;this.displayCap=displayCap;this.overlap=overlap;this.eventCapture=eventCapture;
@@ -90,6 +91,8 @@ final class NativeFrameStats {
                     .put("unchanged_between_posts",events[at+2]).put("loop_gap_ms",events[at+8]/1e6).put("request_age_ms",events[at+9]/1e6).put("request_overlap_ms",events[at+10]/1e6);
                 for(int i=0;i<names.length;i++)gap.put(names[i]+"_ms",events[at+3+i]/1e6);gaps.put(gap);
             }
+            String[] steps={"refresh_ms","post_before_deadline_ms","frames_in_step_percent"};
+            if(step!=null)for(int i=0;i<steps.length;i++)if(!Double.isNaN(step[i]))out.put(steps[i],Math.round(step[i]*1e4)/1e4);
             out.put("gap_events",gaps);if(failure!=null)out.put("failure",failure);return out;
         }
     }

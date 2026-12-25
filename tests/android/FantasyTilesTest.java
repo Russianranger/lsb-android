@@ -60,6 +60,11 @@ public class FantasyTilesTest {
             resolution.setSelection(1);
             layout(settings,920);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals("windowed540",prefs.getString("display_profile",""));
+            assertTrue(ClientSettingsEditors.displaySummary(activity).contains(" 60 Hz "));
+            Spinner rate=settings.findViewWithTag("frame-rate");assertEquals(FrameRateControl.CHOICES.size(),rate.getCount());assertEquals(0,rate.getSelectedItemPosition());
+            rate.setSelection(FrameRateControl.CHOICES.indexOf("auto"));
+            layout(settings,920);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertEquals("auto",FrameRateControl.chosen(prefs));assertTrue(ClientSettingsEditors.displaySummary(activity).contains(" Auto FPS "));
             ((Switch)settings.findViewWithTag("borderless")).performClick();
             ((Switch)settings.findViewWithTag("staged-geometry")).performClick();
             ((Switch)settings.findViewWithTag("turnip-sysmem")).performClick();

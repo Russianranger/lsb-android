@@ -23,7 +23,7 @@ final class RuntimePresets {
                 .putBoolean("dxvk_271",true).putBoolean("native_surface",true).putBoolean("shm_upload",true)
                 .putBoolean("dxvk_two_compilers",true).putBoolean("proot_acceleration",true)
                 .putBoolean("turnip_sysmem",false).putBoolean("dxvk_staged_buffers",false)
-                .putString("performance_trial","none").putInt("display_fps",60)
+                .putString("performance_trial","none").putInt("display_fps",60).putString(FrameRateControl.KEY,FrameRateControl.CLIENT)
                 .putString("display_profile","windowed720").putBoolean("borderless",true)
                 .putBoolean("startup_trace",false).putBoolean("dxvk_diagnostics",false).putBoolean("frame_profile",false);
         }else if("box64".equals(choice))e.putBoolean("fex",false);
@@ -45,6 +45,7 @@ final class RuntimePresets {
             &&p.getBoolean("dxvk_two_compilers",false)&&p.getBoolean("proot_acceleration",true)
             &&!p.getBoolean("turnip_sysmem",false)&&!p.getBoolean("dxvk_staged_buffers",false)
             &&p.getString("performance_trial","none").equals("none")&&p.getInt("display_fps",30)==60
+            &&FrameRateControl.chosen(p).equals(FrameRateControl.CLIENT)
             &&p.getString("display_profile","windowed720").equals("windowed720")&&p.getBoolean("borderless",true)
             &&!p.getBoolean("startup_trace",false)&&!p.getBoolean("dxvk_diagnostics",false);
         return thor?"Thor tested gameplay · FEX / Turnip / DXVK":"FEX gameplay · custom settings";
