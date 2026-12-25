@@ -132,7 +132,7 @@ public final class RuntimeActivity extends Activity {
         for(int i=0;i<FrameRateControl.LABELS.length;i++){
             RadioButton choice=new RadioButton(this);choice.setId(i+1);choice.setText(FrameRateControl.LABELS[i]);choice.setMinHeight(Math.round(48*density));choices.addView(choice);
         }
-        choices.check(1+FrameRateControl.CHOICES.indexOf(FrameRateControl.chosen(prefs)));
+        choices.check(1+FrameRateControl.CHOICES.indexOf(running!=null&&running.live()?running.current():FrameRateControl.chosen(prefs)));
         choices.setOnCheckedChangeListener((group,id)->{
             String value=FrameRateControl.CHOICES.get(id-1);prefs.edit().putString(FrameRateControl.KEY,value).apply();
             boolean applied=running!=null&&running.choose(value);

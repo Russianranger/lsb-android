@@ -122,10 +122,10 @@ public class RuntimeActivityTest {
             // A session with the game's own timing: only the next launch can change.
             android.widget.RadioGroup choices=rateDialog(viewer);assertTrue(rateText().contains("own timing"));assertEquals(1,choices.getCheckedRadioButtonId());
             choices.check(3);assertEquals("60",FrameRateControl.chosen(prefs));assertEquals("Applies at the next launch.",rateText());
-            // A session with the control: the running game reads the new choice.
+            // A session with the control: the running game reads the new choice. It started at a steady 30.
             byte[] shared=new byte[FrameRateControl.BYTES];shared[40]=31;File file=new File(runtime.run,"frame-rate.bin");Files.write(file.toPath(),shared);
             field(ClientRuntime.class,"frameRate").set(runtime,new FrameRateControl(runtime.run));
-            choices=rateDialog(viewer);assertEquals(3,choices.getCheckedRadioButtonId());choices.check(4);
+            choices=rateDialog(viewer);assertEquals(2,choices.getCheckedRadioButtonId());choices.check(4);
             assertEquals("Changed to Auto FPS.",rateText());assertEquals("auto",FrameRateControl.chosen(prefs));
             assertEquals(2,ByteBuffer.wrap(Files.readAllBytes(file.toPath())).order(ByteOrder.LITTLE_ENDIAN).getInt(16));
             choices.check(1);assertEquals("Applies at the next launch.",rateText());assertEquals("client",FrameRateControl.chosen(prefs));

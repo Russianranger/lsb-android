@@ -81,6 +81,12 @@ final class FrameRateControl {
         return open() && (shared.getInt(STATE) & PACING) != 0 && shared.getInt(UNAVAILABLE) == 0;
     }
 
+    /** What the running game was last told, which can differ from the setting for the next launch. */
+    synchronized String current() {
+        int mode = open() ? shared.getInt(MODE) + 1 : 0;
+        return CHOICES.get(mode > 0 && mode < CHOICES.size() ? mode : 0);
+    }
+
     synchronized boolean choose(String choice) {
         int mode = CHOICES.indexOf(choice) - 1;
         if (mode < 0 || !live()) return false;

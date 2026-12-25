@@ -80,6 +80,7 @@ public class FrameRateControlTest {
         rate.display(16_670_000, 5);
         assertFalse(rate.choose("60"));
         assertEquals("The game has not started yet.", rate.describe());
+        assertEquals("client", rate.current());
         assertEquals(0, folder.list().length);
 
         game(folder, 3, 0, 0, 0, 0, 0, 0);
@@ -92,6 +93,7 @@ public class FrameRateControlTest {
         for (String choice : new String[]{"60", "auto", "30"}) {
             assertTrue(rate.choose(choice));
             assertEquals(FrameRateControl.CHOICES.indexOf(choice) - 1, controls(folder)[0]);
+            assertEquals(choice, rate.current());
         }
         assertFalse("The game's own timing needs a new launch", rate.choose("client"));
         rate.display(16_671_234, -4321);
