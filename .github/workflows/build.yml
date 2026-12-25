@@ -118,6 +118,8 @@ jobs:
             out/windows-tests/frame-profile.dll
             out/windows-tests/frame-profile-game.dll
             out/windows-tests/frame-profile-check.exe
+            out/windows-tests/frame-rate.dll
+            out/windows-tests/frame-rate-check.exe
             out/windows-tests/loader-stub.exe
             out/windows-tests/prerequisite-stub.exe
             out/windows-tests/login-stub.exe

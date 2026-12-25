@@ -84,7 +84,7 @@ int main(int argc,char **argv){
         else if(!strcmp(argv[i],"--poll-metadata")&&!poll_metadata)poll_metadata=1;
         else return 2;
     }
-    int fps=atoi(argv[3]);if(fps!=30&&fps!=60)return 2;
+    int fps=atoi(argv[3]);if(fps!=30&&fps!=60&&fps!=120)return 2; /* the most captures per second */
     signal(SIGPIPE,SIG_IGN);XSetErrorHandler(error_handler);
     Display *d=XOpenDisplay(NULL);if(!d){fprintf(stderr,"No X display\n");return 3;}
     int fixes_event,fixes_error;if(!XFixesQueryExtension(d,&fixes_event,&fixes_error)){fprintf(stderr,"XFixes cursor capture required\n");return 3;}

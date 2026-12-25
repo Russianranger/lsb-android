@@ -5,6 +5,7 @@ import struct, subprocess, sys, threading, time, uuid
 sys.path.insert(0,'/opt/lsb')
 from supervisor import Supervisor
 from frame_profile import FrameProfile
+from frame_rate import FrameRate,analyse,snapshot
 library=Path('/opt/lsb/liblsb-gamepad.so')
 header=library.read_bytes()[:20]
 assert header[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',header,18)[0]==183, 'Gamepad bridge must be ELF64 AArch64'
@@ -69,6 +70,22 @@ try:
             if kind=='w':assert any(n.startswith('game thread') for n in finding.get('busy_meanwhile',())),(finding,kernel)
             else:assert finding['worker_call'].endswith('!ReadFile') and report['other_threads'][0]['caller'].startswith('FFXiMain+0x'),report['other_threads']
     print('PASS: profiled calls keep results, registers, stack and errors on both threads; own code, a busy worker and a stuck one are named',flush=True)
+    # The frame rate control inside a translated program: every register is kept, a
+    # model of the client's pacer runs at an even 60 with its world at real speed,
+    # and waits for a worker thread are short.
+    for case in ('state','60','waits'):
+        rate=FrameRate(s.req['session_id'],'60');shared=rate.prepare()['LSB_FRAME_RATE']
+        s.wait(s.spawn(s.wine_command(r'Z:\fixtures\frame-rate-check.exe',shared,case),'frame-rate-check.log'),150,'Frame rate checks');s.logs[-1].thread.join(3)
+        text=Path('/logs/frame-rate-check.log').read_text(errors='replace');print('\n'.join(re.findall(r'^LSB_RATE .*$',text,re.M)),flush=True);report=analyse(snapshot(rate.path));rate.finish()
+        if case=='state':assert re.search(r'^LSB_RATE state errors=0 divisor=0 ',text,re.M),'The call changed the state of the program'
+        elif case=='60':
+            seen=[(float(a),float(b)) for a,b in re.findall(r' fps=([\d.]+) world=([\d.]+)',text)]
+            assert len(seen)==5 and seen[0][0]>57 and all(.98<world<1.02 for _,world in seen),seen
+            print(json.dumps({k:v for k,v in report.items() if k!='timeline'}),flush=True);assert report['state']=='pacing' and not report['failures'],report
+        else:
+            waited={int(a):int(b) for a,b in re.findall(r'worker_us=(\d+) waited_us=(\d+)',text)}
+            assert waited[50]<900 and 30000<=waited[30000]<34000,waited
+    print('PASS: frame rate control keeps every register, an even 60, the speed of the world and short waits',flush=True)
     # Both native host preloads must coexist with the actual DirectInput path.
     s.req['shm_upload']=True;s.configure_upload()
     assert s.state['shm_upload_active'],s.state

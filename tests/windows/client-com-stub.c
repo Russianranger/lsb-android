@@ -3,6 +3,7 @@
 #include <objbase.h>
 #include <stdio.h>
 #include "frame-loop.h"
+#include "frame-pacer.h"
 
 /* Synthetic client-interface fixture for isolated Wine CI prefixes only. */
 static HMODULE module;
@@ -35,13 +36,38 @@ static ULONG STDMETHODCALLTYPE release(IUnknown *self){
     if(((Private)(*(void***)self)[7])()!=0x1234)TerminateProcess(GetCurrentProcess(),98);
     return 1;
 }
+/* Frames with the client's own pacer: a second in the lobby, then ten in the
+ * world, with one slow Windows call about once a second. The world's speed and
+ * the frame rate are measured here, by the program that is being paced. */
+static HRESULT paced_frames(void){
+    IDirect3D8 *(WINAPI *create)(UINT)=(void*)GetProcAddress(module,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
+    IDirect3DDevice8 *device=NULL;D3DPRESENT_PARAMETERS mode={0};HANDLE never=CreateEventA(NULL,TRUE,FALSE,NULL);
+    if(!d3d||!never||FAILED(d3d->lpVtbl->CreateDevice(d3d,0,D3DDEVTYPE_HAL,NULL,0,&mode,&device)))return E_UNEXPECTED;
+    double fps[2],world[2],start=now_ms();
+    for(unsigned part=0;part<2;part++){
+        character=part;double moved=0,begun=0,second=now_ms(),last=0,length=part?11000:2000;unsigned frames=0,seen=0;
+        for(double entered=now_ms();now_ms()-entered<length;){
+            burn(4);
+            if(part&&now_ms()-second>=1000){second=now_ms();WaitForSingleObject(never,60);}
+            device->lpVtbl->Present(device,NULL,NULL,NULL,NULL);
+            pace(object_pointer);last=now_ms();
+            if(++seen==20)begun=last;else if(seen>20){frames++;moved+=step_of(object_pointer);}
+        }
+        fps[part]=frames*1000/(last-begun);world[part]=moved*1000/60/(last-begun);
+    }
+    CloseHandle(never);
+    FILE *f=_wfopen(L"Z:\\session\\rate-fixture.json",L"wb");if(!f)return E_ACCESSDENIED;
+    fprintf(f,"{\"lobby\":{\"fps\":%.2f,\"world\":%.4f},\"play\":{\"fps\":%.2f,\"world\":%.4f},\"divisor\":%lu,\"seconds\":%.0f}\n",
+        fps[0],world[0],fps[1],world[1],(unsigned long)paced.divisor,(now_ms()-start)/1000);fclose(f);
+    return S_OK;
+}
 static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
     (void)message;
     if(pol!=(IUnknown*)self)return E_INVALIDARG; /* Observer must forward identity/arguments. */
     FILE *f=_wfopen(L"D:\\startup-result",L"rb");int kind=f?fgetc(f):'s';if(f)fclose(f);
     if(kind=='x')RaiseException(EXCEPTION_INT_DIVIDE_BY_ZERO,EXCEPTION_NONCONTINUABLE,0,NULL);
     if(kind=='h')for(;;)Sleep(100);
-    if(kind=='m'||kind=='d'||kind=='p'){
+    if(kind=='m'||kind=='d'||kind=='p'||kind=='r'){
         CLSID cls;IID iid;IUnknown *inner=NULL;
         CLSIDFromString(L"{1027DC46-750D-4B1F-8834-1D25B8BEBAB8}",&cls);
         IIDFromString(L"{493BF7B9-0C3A-43B5-BFA6-28FBEE251E3D}",&iid);
@@ -50,6 +76,7 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
             /* Main class only, as in the client: eight seconds of frames, with
              * one slow Windows call about once a second. */
             if(kind=='p'){unsigned shown=frame_loop(module,'c',8);SetLastError(1234);return shown?S_OK:E_UNEXPECTED;}
+            if(kind=='r'){HRESULT shown=paced_frames();SetLastError(1234);return shown;}
             char cwd[MAX_PATH];if(!GetCurrentDirectoryA(MAX_PATH,cwd))return E_UNEXPECTED;
             if(!SetCurrentDirectoryA("D:\\FINAL FANTASY XI"))return E_UNEXPECTED;
             HANDLE h=CreateFileA("patch.ver",GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);

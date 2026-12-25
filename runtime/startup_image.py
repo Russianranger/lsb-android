@@ -11,7 +11,11 @@ import tempfile
 
 
 TRACE = ('startup-trace.dll', 'LsbStartupTrace')
+RATE = ('frame-rate.dll', 'LsbFrameRate')
 PROFILE = ('frame-profile.dll', 'LsbFrameProfile')
+# The order of loading. The profile comes last, so that it measures the calls
+# that the frame rate control makes and not only the ones it replaced.
+OBSERVERS = (TRACE, RATE, PROFILE)
 
 
 def instrument(raw, observers=(TRACE,)):

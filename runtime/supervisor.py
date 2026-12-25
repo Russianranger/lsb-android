@@ -49,13 +49,14 @@ def verify_bundle(folder):
 
 def validate_request(req):
     if req.get('format')!=1 or req.get('renderer') not in ('turnip26','turnip24','software'):raise ValueError('Unsupported runtime request')
-    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
+    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
     if 'network_preflight' in req and (req.get('action')!='update-client' or type(req['network_preflight']) is not bool):raise ValueError('Unsupported network check request')
     if 'repair_diagnostics' in req and (req.get('action')!='update-client' or type(req['repair_diagnostics']) is not bool):raise ValueError('Unsupported repair diagnostics request')
     if 'updater_hardware_graphics' in req and (req.get('action')!='update-client' or type(req['updater_hardware_graphics']) is not bool):raise ValueError('Unsupported updater graphics request')
     if req.get('performance_trial','none') not in ('none','one_compiler','cached_dynamic','gpl_fast','syscall_filter','retain_pipelines','lighter_scene'):raise ValueError('Unsupported performance trial')
     if req.get('engine','box64') not in ('box64','fex'):raise ValueError('Unsupported runtime engine')
     if req.get('display_fps',30) not in (30,60):raise ValueError('Unsupported display frame rate')
+    if 'frame_rate' in req and (req.get('action')!='launch' or req['frame_rate'] not in ('client','30','60','auto')):raise ValueError('Unsupported frame rate setting')
     if req.get('dxvk_version','2.5.3') not in ('2.5.3','2.7.1'):raise ValueError('Unsupported DXVK version')
     for key in ('gamepad','dxvk_hud','dxvk_diagnostics','native_surface','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','fex_x87','proot_acceleration'):
         if key in req and not isinstance(req[key],bool):raise ValueError('Unsupported '+key+' setting')
@@ -66,6 +67,14 @@ def validate_request(req):
     if not isinstance(req.get('audio'),bool):raise ValueError('Invalid audio setting')
     if not isinstance(req.get('session_id'),str) or len(req['session_id'])!=36:raise ValueError('Missing session identity')
     return req
+
+
+def display_rates(req):
+    """Frames per second for the viewer, and the most that the native display takes.
+    With the frame rate control the game keeps an even pace, up to 60, so each frame
+    is taken as soon as it is there. A second clock at the same rate would delay some."""
+    if req.get('frame_rate','client')!='client':return 60,120
+    return (req.get('display_fps',30),)*2
 
 
 class PrivateEvents:
@@ -591,7 +600,7 @@ class Supervisor:
             manifest=json.loads((BUNDLE/'presentation-bundle.json').read_text())
             if manifest.get('format')!=1 or executable.is_symlink() or hashlib.sha256(executable.read_bytes()).hexdigest()!=manifest.get('sha256'):
                 raise ValueError('Native display component checksum failed')
-            self.spawn([str(executable),str(SESSION/'native-display.sock'),str(SESSION/'framebuffer.bin'),str(self.req.get('display_fps',30))], 'native-display.log',fixed_output=True)
+            self.spawn([str(executable),str(SESSION/'native-display.sock'),str(SESSION/'framebuffer.bin'),str(display_rates(self.req)[1])], 'native-display.log',fixed_output=True)
             self.status(native_surface_requested=True)
         except (OSError,ValueError,KeyError) as error:
             # The Android viewer falls back to the existing RFB path. A missing
@@ -635,7 +644,7 @@ class Supervisor:
         else:self.env['WINEDLLOVERRIDES']+=';winepulse.drv,winealsa.drv=d'
         (SESSION/'Xauthority').touch(mode=0o600)
         self.wait(self.spawn(['xauth','-f',str(SESSION/'Xauthority'),'add',':7','.',secrets.token_hex(16)],'xauth.log'),10,'X authentication')
-        x=self.spawn(['Xtigervnc',':7','-geometry','960x540' if self.req.get('display_profile')=='windowed540' else '1280x720','-depth','24','-rfbport','-1','-rfbunixpath',str(SESSION/'display.sock'),'-rfbunixmode','0600','-SecurityTypes','None','-nolisten','tcp','-auth',str(SESSION/'Xauthority'),'-AlwaysShared','-ZlibLevel','1','-FrameRate',str(self.req.get('display_fps',30)),'-desktop','LSB runtime probe'],'display.log')
+        x=self.spawn(['Xtigervnc',':7','-geometry','960x540' if self.req.get('display_profile')=='windowed540' else '1280x720','-depth','24','-rfbport','-1','-rfbunixpath',str(SESSION/'display.sock'),'-rfbunixmode','0600','-SecurityTypes','None','-nolisten','tcp','-auth',str(SESSION/'Xauthority'),'-AlwaysShared','-ZlibLevel','1','-FrameRate',str(display_rates(self.req)[0]),'-desktop','LSB runtime probe'],'display.log')
         for _ in range(200):
             self.stopped()
             if x.poll() is not None:raise RuntimeError('Display startup failed; see display.log')

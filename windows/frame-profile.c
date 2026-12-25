@@ -19,11 +19,8 @@
  *
  * runtime/frame_profile.py reads the result; keep both layouts in step. */
 #define COBJMACROS
-#include <windows.h>
-#include <objbase.h>
+#include "game-modules.h"
 #include <stddef.h>
-#include <stdint.h>
-#include <string.h>
 #include <d3d8.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
@@ -352,7 +349,6 @@ static BOOL page_open(void){
     if(!page_cursor)return FALSE;
     page_end=page_cursor+4096;pages_used++;return TRUE;
 }
-static BOOL redirect(void **pointer,void *value);
 static void page_close(void){
     if(page_cursor){
         BYTE *start=page_end-4096;DWORD old;BOOL ready=VirtualProtect(start,4096,PAGE_EXECUTE_READ,&old);
@@ -370,11 +366,6 @@ static BOOL redirect_later(void **pointer,void *code){
 static void copy_name(char *out,size_t size,const char *in){
     size_t n=0;for(;in&&in[n]&&n+1<size;n++)out[n]=(in[n]>32&&in[n]<127&&in[n]!='"'&&in[n]!='\\')?in[n]:'?';
     memset(out+n,0,size-n);
-}
-static BOOL executable(const void *address){
-    MEMORY_BASIC_INFORMATION region;
-    return VirtualQuery(address,&region,sizeof(region))&&region.State==MEM_COMMIT&&
-        (region.Protect&(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY));
 }
 static BOOL ours(const void *address){
     return pages&&(const BYTE*)address>=pages&&(const BYTE*)address<pages+FP_PAGES*4096;
@@ -440,42 +431,6 @@ static void *thunk(uint32_t slot){
     int32_t distance=(int32_t)((BYTE*)fp_enter-(p+23));p[18]=0xe8;memcpy(p+19,&distance,4);
     void **target=&targets[slot];p[23]=0xff;p[24]=0x25;memcpy(p+25,&target,4);
     return codes[slot]=p;
-}
-static BOOL redirect(void **pointer,void *value){
-    DWORD old,unused,access=executable(pointer)?PAGE_EXECUTE_READWRITE:PAGE_READWRITE;
-    if(!VirtualProtect(pointer,sizeof(*pointer),access,&old)){report.errors++;return FALSE;}
-    InterlockedExchangePointer(pointer,value);
-    if(!VirtualProtect(pointer,sizeof(*pointer),old,&unused))report.errors++;
-    return TRUE;
-}
-static IMAGE_NT_HEADERS32 *headers(HMODULE module){
-    if(!module)return NULL;
-    BYTE *base=(BYTE*)module;IMAGE_DOS_HEADER *dos=(IMAGE_DOS_HEADER*)base;
-    if(dos->e_magic!=IMAGE_DOS_SIGNATURE)return NULL;
-    IMAGE_NT_HEADERS32 *nt=(IMAGE_NT_HEADERS32*)(base+dos->e_lfanew);
-    return nt->Signature==IMAGE_NT_SIGNATURE&&nt->OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR32_MAGIC?nt:NULL;
-}
-typedef BOOL (*ImportFn)(void **target,const char *dll,const char *name,uint32_t ordinal,unsigned module);
-static unsigned imports(HMODULE module,unsigned id,ImportFn action){
-    IMAGE_NT_HEADERS32 *nt=headers(module);if(!nt)return 0;
-    BYTE *base=(BYTE*)module;DWORD size=nt->OptionalHeader.SizeOfImage;unsigned count=0;
-    IMAGE_DATA_DIRECTORY dir=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if(!dir.VirtualAddress||dir.VirtualAddress>=size||dir.Size>size-dir.VirtualAddress)return 0;
-    for(DWORD n=0;n+sizeof(IMAGE_IMPORT_DESCRIPTOR)<=dir.Size;n+=sizeof(IMAGE_IMPORT_DESCRIPTOR)){
-        IMAGE_IMPORT_DESCRIPTOR *d=(IMAGE_IMPORT_DESCRIPTOR*)(base+dir.VirtualAddress+n);
-        if(!d->Name)break;
-        if(!d->OriginalFirstThunk||!d->FirstThunk||d->Name>=size-1)continue;
-        const char *dll=(const char*)base+d->Name;
-        for(DWORD j=0;j<size/4;j++){
-            ULONGLONG a=(ULONGLONG)d->OriginalFirstThunk+j*4,b=(ULONGLONG)d->FirstThunk+j*4;
-            if(a+4>size||b+4>size)break;
-            DWORD rva=*(DWORD*)(base+(DWORD)a);if(!rva)break;
-            BOOL by_ordinal=IMAGE_SNAP_BY_ORDINAL32(rva);
-            if(!by_ordinal&&(rva>=size||size-rva<64))continue;
-            if(action((void**)(base+(DWORD)b),dll,by_ordinal?NULL:(const char*)base+rva+2,by_ordinal?IMAGE_ORDINAL32(rva):0,id))count++;
-        }
-    }
-    return count;
 }
 static BOOL measure_import(void **target,const char *dll,const char *name,uint32_t ordinal,unsigned module){
     if((name&&excluded(name))||ours(*target)||!executable(*target))return FALSE; /* also skips imported data */
@@ -639,6 +594,15 @@ static void remember(unsigned id,HMODULE module){
     IMAGE_NT_HEADERS32 *nt=headers(module);if(!nt)return;
     modules[id].base=(uint32_t)module;modules[id].size=nt->OptionalHeader.SizeOfImage;
 }
+/* windows/frame-rate.c waits in the place of the client's pacer. Without this,
+ * its wait would look like time in the game's own code. */
+static void measure_frame_rate(void){
+    HMODULE rate=GetModuleHandleW(L"frame-rate.dll");
+    void **wait=rate?(void**)(void*)GetProcAddress(rate,"LsbFrameRateWait"):NULL;
+    if(!wait||!executable(*wait))return;
+    int slot=new_slot(MODULE_OTHER,"frame-rate.dll","Sleep",0,*wait);
+    if(slot>=0)redirect_later(wait,thunk((uint32_t)slot));
+}
 static void begin(HMODULE main,HMODULE core){
     if(game_thread||!shared)return;
     if(!calibrate()){report.errors++;publish();return;}
@@ -648,58 +612,13 @@ static void begin(HMODULE main,HMODULE core){
     remember(MODULE_MAIN,main);remember(MODULE_CORE,core);
     if(imports(main,MODULE_MAIN,measure_import))report.state|=STATE_MAIN_HOOKED;
     if(imports(core,MODULE_CORE,measure_import))report.state|=STATE_CORE_HOOKED;
-    page_close();publish();
+    measure_frame_rate();page_close();publish();
     reporter=CreateThread(NULL,65536,publish_loop,NULL,0,NULL);
     if(reporter)SetThreadPriority(reporter,THREAD_PRIORITY_LOWEST);else report.errors++;
 }
 
-/* Reach the game the way windows/startup-trace.c does: the loader creates the
- * FFXI entry class, and that module creates the main class. */
-typedef HRESULT (WINAPI *CreateInstance)(REFCLSID,IUnknown*,DWORD,REFIID,void**);
-static CreateInstance loader_create,ffxi_create;
-static const CLSID entry_class={0x989d790d,0x6236,0x11d4,{0x80,0xe9,0,0x10,0x5a,0x81,0xe8,0x90}};
-static const CLSID main_class={0x1027dc46,0x750d,0x4b1f,{0x88,0x34,0x1d,0x25,0xb8,0xbe,0xba,0xb8}};
-static HRESULT WINAPI observed_create(REFCLSID,IUnknown*,DWORD,REFIID,void**);
-static HRESULT WINAPI observed_ffxi_create(REFCLSID,IUnknown*,DWORD,REFIID,void**);
-static BOOL observe_loader(void **target,const char *dll,const char *name,uint32_t ordinal,unsigned module){
-    (void)dll;(void)ordinal;(void)module;
-    if(!name||strcmp(name,"CoCreateInstance")||*target==(void*)observed_create)return FALSE;
-    loader_create=(CreateInstance)*target;return redirect(target,(void*)observed_create);
-}
-static BOOL observe_ffxi(void **target,const char *dll,const char *name,uint32_t ordinal,unsigned module){
-    (void)dll;(void)ordinal;(void)module;
-    if(!name||strcmp(name,"CoCreateInstance")||*target==(void*)observed_ffxi_create)return FALSE;
-    ffxi_create=(CreateInstance)*target;return redirect(target,(void*)observed_ffxi_create);
-}
-static HRESULT finish_create(CreateInstance next,REFCLSID cls,IUnknown *outer,DWORD context,REFIID iid,void **out){
-    HRESULT hr=next(cls,outer,context,iid,out);DWORD error=GetLastError();
-    if(SUCCEEDED(hr)&&out&&*out){
-        if(IsEqualGUID(cls,&entry_class)){
-            HMODULE ffxi=GetModuleHandleW(L"FFXi.dll");remember(MODULE_FFXI,ffxi);imports(ffxi,MODULE_FFXI,observe_ffxi);
-        }else if(IsEqualGUID(cls,&main_class)){
-            HMODULE core=GetModuleHandleW(L"polcore.dll");
-            begin(GetModuleHandleW(L"FFXiMain.dll"),core?core:GetModuleHandleW(L"polcoreeu.dll"));
-        }
-    }
-    SetLastError(error);return hr;
-}
-static HRESULT WINAPI observed_create(REFCLSID cls,IUnknown *outer,DWORD context,REFIID iid,void **out){
-    return finish_create(loader_create,cls,outer,context,iid,out);
-}
-static HRESULT WINAPI observed_ffxi_create(REFCLSID cls,IUnknown *outer,DWORD context,REFIID iid,void **out){
-    return finish_create(ffxi_create,cls,outer,context,iid,out);
-}
-static void open_report(void){
-    WCHAR path[MAX_PATH];DWORD n=GetEnvironmentVariableW(L"LSB_FRAME_PROFILE",path,MAX_PATH);
-    if(!n||n>=MAX_PATH)return;
-    /* The supervisor creates the file at its full size; never create or grow one. */
-    HANDLE file=CreateFileW(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
-    if(file==INVALID_HANDLE_VALUE)return;
-    LARGE_INTEGER size;HANDLE map=NULL;
-    if(GetFileSizeEx(file,&size)&&size.QuadPart==(LONGLONG)sizeof(Report))map=CreateFileMappingW(file,NULL,PAGE_READWRITE,0,0,NULL);
-    if(map){shared=MapViewOfFile(map,FILE_MAP_ALL_ACCESS,0,0,sizeof(Report));CloseHandle(map);}
-    CloseHandle(file);
-}
+static void game_failed(void){report.errors++;}
+static void game_ready(HMODULE main,HMODULE core,HMODULE entry){remember(MODULE_FFXI,entry);begin(main,core);}
 __declspec(dllexport) void WINAPI LsbFrameProfile(void){}
 /* App-owned fixture entry; a real launch attaches through the COM classes. */
 __declspec(dllexport) void WINAPI LsbFrameProfileModules(HMODULE main,HMODULE core){begin(main,core);}
@@ -707,12 +626,12 @@ __declspec(dllexport) void WINAPI LsbFrameProfilePublish(void){publish();}
 BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID reserved){
     (void)reserved;
     if(reason==DLL_PROCESS_ATTACH){
-        DisableThreadLibraryCalls(dll);open_report();
+        DisableThreadLibraryCalls(dll);shared=map_shared(L"LSB_FRAME_PROFILE",sizeof(Report));
         if(!shared)return TRUE; /* Nothing to report to: leave the process alone. */
         LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
         report.qpc_frequency=(uint64_t)frequency.QuadPart;report.process=GetCurrentProcessId();report.state=STATE_LOADED;
         report.tsc_start=ticks();report.qpc_start=counter();
-        imports(GetModuleHandleW(NULL),MODULE_OTHER,observe_loader);publish();
+        watch_loader();publish();
     }
     if(reason==DLL_PROCESS_DETACH&&shared){report.state|=STATE_FINISHED;publish();}
     return TRUE;
