@@ -79,7 +79,8 @@ static uint64_t margin;                      /* the last part of a wait is not s
 static struct {uint64_t start,work,longest;uint32_t frames,late,steps,loading;} current;
 static struct {BOOL fast;uint32_t slow,good,wait,pause,settle,hold;} judge={TRUE,0,0,0,0,3,HOLD_NONE};
 
-/* The frame path uses integer registers only; the caller's floating point state is kept. */
+/* The frame path uses integer registers only, so that the caller's floating point
+ * stack needs no saving. FEX 2510 gives it back in another order after FXRSTOR. */
 #define INTEGER __attribute__((target("general-regs-only")))
 NTSYSAPI NTSTATUS NTAPI NtDelayExecution(BOOLEAN,const LARGE_INTEGER*);
 /* A pointer, so that the frame profile can book this wait as waiting. */
@@ -94,16 +95,19 @@ static INTEGER void sleep_ticks(uint64_t ticks){
 
 static void game_failed(void){report.failures++;}
 
-static __attribute__((noinline)) void publish(uint64_t now){
+static INTEGER void copy_words(uint32_t *to,const uint32_t *from,size_t count){
+    __asm__ volatile("rep movsl":"+D"(to),"+S"(from),"+c"(count)::"memory");
+}
+static INTEGER void publish(uint64_t now){
     if(!shared)return;
     published=now;
     /* An odd sequence marks a copy in progress for the reader. The launcher's
      * own fields before `process` are never written here. */
     uint32_t next=(report.sequence+2)&~1u;
-    shared->sequence=next-1;MemoryBarrier();
-    memcpy((BYTE*)shared+offsetof(Report,process),(BYTE*)&report+offsetof(Report,process),sizeof(report)-offsetof(Report,process));
+    shared->sequence=next-1;__sync_synchronize();
+    copy_words((uint32_t*)(void*)((BYTE*)shared+offsetof(Report,process)),&report.process,(sizeof(report)-offsetof(Report,process))/4);
     shared->magic=FR_MAGIC;shared->version=FR_VERSION;shared->size=sizeof(report);
-    MemoryBarrier();shared->sequence=report.sequence=next;
+    __sync_synchronize();shared->sequence=report.sequence=next;
 }
 
 /* A plain sleep wakes up a little late, by an amount that depends on the
@@ -247,14 +251,19 @@ static INTEGER void fr_frame(uint8_t *object){
     if(now-published>=second/4)publish(now);
 }
 /* The replaced instruction is `fld dword [60.0]`, with the frame object in esi.
- * Everything else is given back exactly as it was. */
+ * Everything else is given back exactly as it was. Windows calls may use the SSE
+ * registers. None of the code in between touches the floating point stack. */
 extern void fr_pace(void) __asm__("fr_pace");
 static const float sixty __asm__("fr_sixty") __attribute__((used))=60.0f;
 __asm__(
     ".text\n.p2align 4\n.globl fr_pace\nfr_pace:\n"
-    "\tpushfl\n\tpushal\n\tmovl %esp,%ebp\n\tandl $-16,%esp\n\tsubl $512,%esp\n\tfxsave (%esp)\n\tfninit\n\tcld\n"
+    "\tpushfl\n\tpushal\n\tmovl %esp,%ebp\n\tandl $-16,%esp\n\tsubl $144,%esp\n\tcld\n"
+    "\tmovaps %xmm0,(%esp)\n\tmovaps %xmm1,16(%esp)\n\tmovaps %xmm2,32(%esp)\n\tmovaps %xmm3,48(%esp)\n"
+    "\tmovaps %xmm4,64(%esp)\n\tmovaps %xmm5,80(%esp)\n\tmovaps %xmm6,96(%esp)\n\tmovaps %xmm7,112(%esp)\n\tstmxcsr 128(%esp)\n"
     "\tsubl $12,%esp\n\tpushl %esi\n\tcall fr_frame\n\taddl $16,%esp\n"
-    "\tfxrstor (%esp)\n\tmovl %ebp,%esp\n\tpopal\n\tpopfl\n\tflds fr_sixty\n\tret\n");
+    "\tmovaps (%esp),%xmm0\n\tmovaps 16(%esp),%xmm1\n\tmovaps 32(%esp),%xmm2\n\tmovaps 48(%esp),%xmm3\n"
+    "\tmovaps 64(%esp),%xmm4\n\tmovaps 80(%esp),%xmm5\n\tmovaps 96(%esp),%xmm6\n\tmovaps 112(%esp),%xmm7\n\tldmxcsr 128(%esp)\n"
+    "\tmovl %ebp,%esp\n\tpopal\n\tpopfl\n\tflds fr_sixty\n\tret\n");
 
 /* The client polls its worker threads with Sleep(1). The first waits in a row
  * are short, because most work is done within microseconds; a longer wait is

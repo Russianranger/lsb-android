@@ -14,21 +14,32 @@ static const float other __asm__("model_other") __attribute__((used))=59.0f;
 extern void pacer_end_other(void) __asm__("model_end_other");
 extern uint8_t spare[] __asm__("model_spare");
 extern void probe(void) __asm__("model_probe");
-typedef struct {uint32_t eax,ebx,ecx,edx,edi,ebp,esi,flags;uint8_t fpu[512] __attribute__((aligned(16)));} Registers;
-static Registers before __asm__("model_before") __attribute__((used,aligned(16))),after __asm__("model_after") __attribute__((used,aligned(16)));
+typedef struct {
+    uint32_t eax,ebx,ecx,edx,edi,ebp,esi,flags;
+    double stack[3];uint16_t control,status;uint32_t mxcsr;float vector[8][4];
+} Registers;
+_Static_assert(offsetof(Registers,stack)==32&&offsetof(Registers,control)==56&&offsetof(Registers,mxcsr)==60&&offsetof(Registers,vector)==64,"layout");
+static Registers before __asm__("model_before") __attribute__((used)),after __asm__("model_after") __attribute__((used));
+static const float popped __asm__("model_popped") __attribute__((used))=2;
 static uint32_t saved_stack __asm__("model_stack") __attribute__((used));
 /* `model_end_other` is a pacer of an unknown shape. `model_spare` never runs and is
  * one byte away from a second pacer. */
 __asm__(".text\n"
     "model_end_other:\n\tfstps 0x2c(%esi)\n\tflds model_sixty\n\t.byte 0xd8,0xb6,0x28,0,0,0\n\tfstps 0x3c(%esi)\n\tret\n"
     "model_spare:\n\t.byte 0xd9,0x5e,0x2d,0xd9,0x05\n\t.long model_sixty\n\t.byte 0xd8,0x76,0x28\n\tret\n"
-    "model_probe:\n\tpushal\n\tmovl %esp,model_stack\n\tfxrstor model_before+32\n"
+    /* The floating point stack is set and read with ordinary loads and stores: FEX
+     * does not give it back in the same order after FXRSTOR. */
+    "model_probe:\n\tpushal\n\tmovl %esp,model_stack\n\tfninit\n\tfldcw model_before+56\n"
+    "\tfldl model_before+32\n\tfldl model_before+40\n\tfldl model_before+48\n\tflds model_popped\n"
+    "\tmovups model_before+64,%xmm0\n\tmovups model_before+80,%xmm1\n\tmovups model_before+96,%xmm2\n\tmovups model_before+112,%xmm3\n\tmovups model_before+128,%xmm4\n\tmovups model_before+144,%xmm5\n\tmovups model_before+160,%xmm6\n\tmovups model_before+176,%xmm7\n\tldmxcsr model_before+60\n"
     "\tpushl model_before+28\n\tpopfl\n\tmovl model_before,%eax\n\tmovl model_before+4,%ebx\n\tmovl model_before+8,%ecx\n"
     "\tmovl model_before+12,%edx\n\tmovl model_before+16,%edi\n\tmovl model_before+20,%ebp\n\tmovl model_before+24,%esi\n"
     "\tcall model_end\n"
     "\tmovl %eax,model_after\n\tmovl %ebx,model_after+4\n\tmovl %ecx,model_after+8\n\tmovl %edx,model_after+12\n"
     "\tmovl %edi,model_after+16\n\tmovl %ebp,model_after+20\n\tmovl %esi,model_after+24\n\tpushfl\n\tpopl model_after+28\n"
-    "\tfxsave model_after+32\n\tfninit\n\tcld\n\tmovl model_stack,%esp\n\tpopal\n\tret\n");
+    "\tfnstsw model_after+58\n\tfnstcw model_after+56\n\tfstpl model_after+48\n\tfstpl model_after+40\n\tfstpl model_after+32\n"
+    "\tmovups %xmm0,model_after+64\n\tmovups %xmm1,model_after+80\n\tmovups %xmm2,model_after+96\n\tmovups %xmm3,model_after+112\n\tmovups %xmm4,model_after+128\n\tmovups %xmm5,model_after+144\n\tmovups %xmm6,model_after+160\n\tmovups %xmm7,model_after+176\n\tstmxcsr model_after+60\n"
+    "\tfninit\n\tcld\n\tmovl model_stack,%esp\n\tpopal\n\tret\n");
 
 /* The launcher's fields in the shared report. */
 static volatile uint32_t *shared;
@@ -73,24 +84,21 @@ static void run(const Phase *phases,unsigned count,unsigned skip){
 /* Every register, the flags and the whole floating point state, first with the
  * original instruction and then with the call in its place. */
 static int same_state(const char *path){
-    Registers plain;static const double kept[3]={1.5,-2.5,3.14159265358979};float one=2;uint32_t errors=0;
-    unsigned short control_word=0x027f;
-    memset(&before,0,sizeof(before));
-    __asm__ volatile("fninit\n\tfldcw %4\n\tfldl %1\n\tfldl %2\n\tfldl %3\n\tflds %5\n\tfxsave %0\n\tfninit"
-        :"=m"(before.fpu):"m"(kept[0]),"m"(kept[1]),"m"(kept[2]),"m"(control_word),"m"(one));
-    for(unsigned i=0;i<8;i++)memset(before.fpu+160+i*16,(int)(0x30+i),16);
-    before.eax=0x10203040;before.ebx=0x50607080;before.ecx=0x90a0b0c0;before.edx=0xd0e0f001;before.edi=0x12345678;before.ebp=0x9abcdef0;
-    before.esi=(uint32_t)&paced;before.flags=0x08d7; /* carry, parity, zero, sign, overflow */
-    probe();plain=after;
+    uint32_t errors=0;
+    before=(Registers){0x10203040,0x50607080,0x90a0b0c0,0xd0e0f001,0x12345678,0x9abcdef0,(uint32_t)&paced,
+        0x08d7, /* carry, parity, zero, sign, overflow */
+        {1.5,-2.5,3.14159265358979},0x027f,0,0x7f80,{{0}}}; /* 53 bits; SSE rounds toward zero */
+    for(unsigned i=0;i<32;i++)before.vector[i/4][i%4]=(float)i*1.25f-7;
+    probe();Registers plain=after;
+    if(memcmp(plain.stack,before.stack,sizeof(plain.stack))||memcmp(plain.vector,before.vector,sizeof(plain.vector))||plain.mxcsr!=before.mxcsr||plain.control!=before.control){
+        printf("LSB_RATE the probe itself changes the state\n");return 5;
+    }
     if(!attach(path))return 4;
     shared[MODE]=1;paced.divisor=2;paced.step=paced.limited=2;
     for(unsigned round=0;round<3;round++){
         burn(3);paced.step=paced.limited=2;probe();
-        #define SAME(field) do{if(after.field!=plain.field){errors++;printf("LSB_RATE %s changed %08lx %08lx\n",#field,(unsigned long)plain.field,(unsigned long)after.field);}}while(0)
-        SAME(eax);SAME(ebx);SAME(ecx);SAME(edx);SAME(edi);SAME(ebp);SAME(esi);SAME(flags);
-        /* Control, status and tag words, MXCSR, the three values still on the stack, and
-         * the SSE registers. An unused stack register keeps whatever was there last. */
-        for(unsigned i=0;i<288;i++)if((i<6||(i>=24&&i<28)||(i>=32&&i<80)||i>=160)&&plain.fpu[i]!=after.fpu[i]){errors++;printf("LSB_RATE fpu byte %u changed %02x %02x\n",i,plain.fpu[i],after.fpu[i]);}
+        const uint32_t *a=(const uint32_t*)(const void*)&plain,*b=(const uint32_t*)(const void*)&after;
+        for(unsigned i=0;i<sizeof(plain)/4;i++)if(a[i]!=b[i]){errors++;printf("LSB_RATE state word %u changed %08lx %08lx\n",i,(unsigned long)a[i],(unsigned long)b[i]);}
     }
     printf("LSB_RATE state errors=%u divisor=%u rate=%.2f\n",(unsigned)errors,(unsigned)paced.divisor,(double)paced.rate);
     return errors||paced.divisor?5:0;
