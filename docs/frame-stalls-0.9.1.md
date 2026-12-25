@@ -51,5 +51,5 @@ A synthetic game (`tests/windows/frame-loop.h`) paces its frames like the client
 ## Next
 
 1. The profile from the Thor names the step. Then cache or skip it. **Done means 29.9 FPS or better over ten minutes in town, without the once-a-second stall.**
-2. A 30 / 60 / Auto switch, through the same DLL. The client measures time in whole sixtieths of a second, so the world slows down when 60 is not held. Auto has to fall back to 30.
+2. Done in 0.10.0: [steady 30, 60 or automatic](frame-rate-0.10.0.md), with the world at its real speed.
 3. Holding 60 in towns, starting from `work_ms`.

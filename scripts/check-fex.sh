@@ -92,7 +92,7 @@ docker build -t lsb-fex:modern out/fex-test
 docker run --rm --network none "${common[@]}" "${native[@]}" \
  -e LSB_TEST_RENDERER=turnip26 -e LSB_TEST_DXVK=2.7.1 -e LSB_TEST_VULKAN_ICD=/usr/share/vulkan/icd.d/lvp_icd.json \
  -v "$PWD/out/fex-test/logs/dxvk271:/logs" lsb-fex:modern \
- sh -ec 'python3 /tests/fex_prefix.py copy; python3 /tests/integration.py'
+ sh -ec 'python3 /tests/fex_prefix.py copy; python3 /tests/integration.py; python3 /tests/paced_display.py'
 
 # Full compatibility-mode gate remains mandatory after the focused filter check.
 PROOT_LOADER="$PWD/out/fex-test/proot-src/src/loader/loader" PROOT_NO_SECCOMP=1 PROOT_TMP_DIR="$short/tmp" \

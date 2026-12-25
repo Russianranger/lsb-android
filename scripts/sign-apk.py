@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sign a tested CI APK with the original key, or refuse and leave everything as it is.
 
-  python3 scripts/sign-apk.py --apk CI.apk --keystore KEY.jks --output LSB-Android-0.9.1.apk
+  python3 scripts/sign-apk.py --apk CI.apk --keystore KEY.jks --output LSB-Android-0.10.0.apk
 
 Android installs an update only over the same certificate. This checks the key's own
 certificate before signing anything, signs the already tested package without
@@ -23,7 +23,7 @@ import zipfile
 # The certificate of every LSB Android release, as in docs/validation.md.
 ORIGINAL = 'f1e6b27114c823eaf938d0b43316572303ae9e88743776112a705356c46a035e'
 PACKAGE = 'io.github.russianranger.lsb'
-PREVIOUS_CODE = 93
+PREVIOUS_CODE = 94
 
 
 def run(*command, **options):

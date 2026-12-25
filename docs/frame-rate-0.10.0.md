@@ -1,0 +1,99 @@
+# The frame rate control (0.10.0)
+
+**Steady 30, 60, or automatic, with the game world at its real speed.** Off by default: a launch with the game's own timing loads nothing and changes nothing. Tested with a model of the client's timing on Windows and on ARM with both translators. **Not yet tested with the real client on the Thor.**
+
+## How the client keeps time
+
+The client runs its timing code once per drawn frame. It waits with `Sleep` and `GetLocalTime`, which counts whole milliseconds, averages the last four frames, cuts the result off to whole sixtieths of a second, and moves the world by that amount. A divisor sets the target: 2 is 30 FPS, 1 is 60.
+
+Two things follow.
+
+- **It misses its own target a little.** Whole milliseconds and sleeps that end late cost about half a frame a second at 30, and more at 60. Time lost to a long frame is never made up.
+- **A slow frame slows the world down.** At divisor 1 the smallest step is one sixtieth. At 50 FPS the world runs at 83% of its speed, at 40 FPS at 67%. A plain 60 FPS switch is only right while 60 is held.
+
+This is public knowledge, not taken from game files: [XI on Anything](https://github.com/ff-on-anything/xi-on-anything) (MIT, Joshua Tyree) documents the timing and the places where it lives, and the frame rate add-ons for Ashita and Windower have set the same divisor for years.
+
+## What the control does
+
+`windows/frame-rate.c` becomes `frame-rate.dll`. It loads like the startup trace, through a temporary copy of the loader, and only when a frame rate is chosen.
+
+Once per frame, at the end of the client's own timing code, it
+
+1. **waits to an even beat**, by the high resolution clock, and never catches up in a burst,
+2. **measures the time that has really passed** and gives the world that many whole sixtieths. The rest is carried over to the next frame.
+
+So the world runs at its real speed at any frame rate, and one long frame no longer costs the frames after it.
+
+**One instruction is replaced, in memory only.** Before that, the control must find the end of the timing code and the divisor by their shape, each exactly where it expects them, with the constant 60.0 in place, and then see the client use the same object in its first frames. If anything differs, it leaves the client as it is, at its own 30 FPS, and says why in the support ZIP. Files are never changed.
+
+**The lobby stays at 30.** The title and character screens count frames that were made for 30.
+
+**Short waits.** The client waits for its worker threads with `Sleep(1)`, which costs a whole millisecond even when the worker is done at once. The first waits in a row are 50 and 200 microseconds now. After twenty they are a millisecond again.
+
+**Automatic** starts at 60. It goes to 30 after three seconds below 50 FPS, or when Android reports severe throttling. It tries 60 again after ten seconds if a frame's work fits into 20 ms at that point, and waits twice as long after each failed try, up to two minutes. Heat ends when Android is back at light throttling.
+
+**FEX needs 64-bit x87 for this.** The app switches it on with any of the new choices. Full 80-bit precision costs 85 to 100 times more in the code that moves characters.
+
+**A few things run twice as fast at 60**, because the client counts frames for them: the blinking chat cursor, menu cursors, the network icon. This is the same with any 60 FPS add-on.
+
+## In step with the display
+
+The game's clock and the display's clock drift apart. Whenever frames arrive close to the moment at which Android picks up the next picture, some refreshes repeat a frame and others skip one, for seconds at a time.
+
+`DisplayLock.java` measures the real length of a refresh and where the frames arrive in it, from Android's own timeline (Android 13 and later). Twice a second it sends the game's control the length of a sixtieth on this display, and a correction of at most half a percent.
+
+The capture helper takes up to 120 pictures a second in these sessions. At 60, its own clock would hold frames back after every late one.
+
+## What was measured
+
+**The client's timing model** (`tests/windows/frame-pacer.h`), with 4 ms of work per frame unless noted:
+
+| Load | Client's own timing | With the control |
+|---|---|---|
+| 30, with a 60 ms stall every second, as on the Thor | 28.5 FPS, world at 95% | 30.0 FPS, world at 100% |
+| 60, easy scene | 58.4 FPS, world at 97% | 60.0 FPS, world at 100% |
+| 60, 20 ms per frame | 50 FPS, world at 83% | 50 FPS, world at 100% |
+| 60, 25 ms per frame | 40 FPS, world at 67% | 40 FPS, world at 100% |
+| 60, with a 60 ms stall every second | not measured | 57.6 FPS, world at 100% |
+
+The first row ran on ARM through the whole launch, the other rows of the client's own timing under Wine on a PC. The Thor itself showed 28.6 to 28.9 FPS with the game's own timing.
+
+**From the program to the screen** (`tests/runtime/paced_display.py`), on ARM with FEX, DXVK 2.7.1 and the capture helper: 60.0 FPS, and all 540 frames of nine seconds arrive in the pixels that Android reads. 95% of them within 17.8 ms of the one before.
+
+**In step with the display** (`tests/DisplayLockTest.java`), simulated at 60 and 120 Hz with clocks that differ by up to 0.09%: without the lock up to 4.5% of all frames are shown too long or not at all, up to 399 in one stretch. With it, none.
+
+**From a late frame on**, a picture waited 5 ms for the old 60 per second capture. It waits 1.5 ms now (`scripts/test-capture-events.py`).
+
+**On ARM** (Neoverse N2, FEX, DXVK 2.7.1), with a synthetic scene of a busy town's 12,200 Direct3D calls:
+
+| Question | Result | Consequence |
+|---|---|---|
+| What do the Direct3D calls cost the game's thread? | 1.6 to 2.2 ms per frame | A separate thread or a filter for them is not worth its risk |
+| What does relaxed memory ordering gain? | About a tenth of that | It stays strict |
+| What does polling a worker with `Sleep(1)` cost? | About 1 ms per wait | Short waits |
+| What does full x87 precision cost? | 3.2 ms for 1024 vertices, 0.04 ms with 64 bits | 64 bits required |
+
+## Reading the support ZIP
+
+`runtime/frame-rate.json`, and with its session under `runtime/sessions/`:
+
+| Field | Meaning |
+|---|---|
+| `state` | `pacing` is good. `unavailable` has a `reason`, and the client kept its own timing |
+| `at_60`, `at_30` | Seconds, FPS and `work_ms` at each target. Work below 16.7 ms leaves room for 60 |
+| `late_percent` | Frames that took more than one and a half times their share |
+| `world_speed_percent` | 100 is right |
+| `frames_corrected_percent` | Frames that the client alone would have moved by the wrong amount |
+| `changes` | When automatic mode changed the rate, and why: `too_slow`, `heat`, `fits_again` |
+| `timeline` | The session in at most sixty steps: seconds, target, FPS, work, longest frame, late frames, loading |
+
+`runtime/heat.json` holds Android's throttling status every ten seconds, for every session. The native display report has three new values: `refresh_ms`, `post_before_deadline_ms` and `frames_in_step_percent`.
+
+**Find frame stalls** works together with the control. Its wait counts as sleeping, under the name `frame-rate.dll!Sleep`.
+
+## What only the device can tell
+
+1. Whether the installed client is recognised. `state` says so in the first session.
+2. The work per frame in a crowded town. That decides whether 60 can be held there.
+3. The heat at 60 with a working fan.
+4. Whether `frames_in_step_percent` is close to 100 on the Thor's panel.

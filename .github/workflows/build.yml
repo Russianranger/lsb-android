@@ -83,13 +83,13 @@ jobs:
             --android-jar "$ANDROID_HOME/platforms/android-35/android.jar" \
             --build-tools "$ANDROID_HOME/build-tools/35.0.0" \
             --keystore "$RUNNER_TEMP/ci-only.jks"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/LSB-Android-0.9.1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging out/LSB-Android-0.10.0.apk
       - name: Record APK payload hashes for device signing verification
         run: |
           python3 - <<'PY'
           import hashlib, json, zipfile
           from pathlib import Path
-          apk = Path('out/LSB-Android-0.9.1.apk')
+          apk = Path('out/LSB-Android-0.10.0.apk')
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               names = z.namelist()
@@ -110,7 +110,7 @@ jobs:
         with:
           name: runtime-device-build
           path: |
-            out/LSB-Android-0.9.1.apk
+            out/LSB-Android-0.10.0.apk
             out/runtime-probes/
             out/runtime-assets/
             out/presentation/
@@ -151,7 +151,7 @@ jobs:
         run: echo 'This is a disposable-certificate build check. Use the separately delivered device APK for updates.' >> "$GITHUB_STEP_SUMMARY"
       # Does nothing until the owner stores the original keystore (base64) as a repository secret.
       - name: Sign the tested package with the original key
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/perf/steady-30-fps')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/60-fps')
         env:
           ORIGINAL_KEYSTORE: ${{ secrets.LSB_ANDROID_KEYSTORE }}
         run: |
@@ -159,12 +159,12 @@ jobs:
           if [ -z "$ORIGINAL_KEYSTORE" ]; then echo 'No original key in this repository. Nothing was signed for updates.'; exit 0; fi
           trap 'rm -f "$RUNNER_TEMP/original.jks"' EXIT
           (umask 077; printf %s "$ORIGINAL_KEYSTORE" | base64 -di > "$RUNNER_TEMP/original.jks")
-          python3 scripts/sign-apk.py --apk out/LSB-Android-0.9.1.apk --keystore "$RUNNER_TEMP/original.jks" \
-            --build-tools "$ANDROID_HOME/build-tools/35.0.0" --output out/signed/LSB-Android-0.9.1.apk | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/sign-apk.py --apk out/LSB-Android-0.10.0.apk --keystore "$RUNNER_TEMP/original.jks" \
+            --build-tools "$ANDROID_HOME/build-tools/35.0.0" --output out/signed/LSB-Android-0.10.0.apk | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: hashFiles('out/signed/*.apk') != ''
         with:
-          name: LSB-Android-0.9.1-original-signature
+          name: LSB-Android-0.10.0-original-signature
           path: out/signed/
   windows-launcher:
     needs: verify
@@ -234,17 +234,16 @@ jobs:
   runtime:
     needs: verify
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: runtime-device-build
           path: out
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      # Java from Ubuntu: these images have none, and its usual download service can be offline.
+      - name: Install Java
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq openjdk-17-jdk-headless > /dev/null
       - uses: actions/cache@v4
         with:
           path: .tools/runtime
@@ -293,10 +292,9 @@ jobs:
         run: gh release download runtime-fex-v3 --pattern runtime-fex-arm64.tar.gz --pattern fex-bundle.json --dir out/fex-runtime
       - name: Verify pinned FEX artifact identity
         run: python3 scripts/verify-fex-artifact.py
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      # Java from Ubuntu: these images have none, and its usual download service can be offline.
+      - name: Install Java
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq openjdk-17-jdk-headless > /dev/null
       - uses: actions/cache@v4
         with:
           path: .tools/runtime

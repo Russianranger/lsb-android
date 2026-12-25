@@ -2,7 +2,9 @@
  * frame-pacer.h and prints what the model's world and clock saw.
  *
  *   frame-rate-check.exe <shared file, or - for none> <case> */
+#define COBJMACROS
 #include "frame-pacer.h"
+#include <d3d8.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +110,32 @@ static void waits(void){
     }
     handed=-1;SetEvent(wake);WaitForSingleObject(thread,1000);
 }
+/* Paced frames on a real Direct3D 8 device. Each has a colour of its own, so that
+ * the far end of the display path can tell which ones arrived. */
+static LRESULT CALLBACK window_messages(HWND w,UINT m,WPARAM a,LPARAM b){return DefWindowProcA(w,m,a,b);}
+static int screen(double seconds){
+    HMODULE library=LoadLibraryA("d3d8.dll");
+    IDirect3D8 *(WINAPI *create)(UINT)=library?(void*)GetProcAddress(library,"Direct3DCreate8"):NULL;
+    WNDCLASSA kind={.lpfnWndProc=window_messages,.hInstance=GetModuleHandleA(NULL),.lpszClassName="LsbPacedFrames"};RegisterClassA(&kind);
+    HWND window=CreateWindowA("LsbPacedFrames","Paced frames",WS_POPUP|WS_VISIBLE,0,0,1280,720,NULL,NULL,kind.hInstance,NULL);
+    IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;IDirect3DDevice8 *device=NULL;D3DDISPLAYMODE mode;
+    if(!window||!d3d||FAILED(IDirect3D8_GetAdapterDisplayMode(d3d,0,&mode))){printf("LSB_RATE no display\n");return 6;}
+    D3DPRESENT_PARAMETERS p={.BackBufferWidth=1280,.BackBufferHeight=720,.BackBufferFormat=mode.Format,.BackBufferCount=1,.SwapEffect=D3DSWAPEFFECT_DISCARD,.hDeviceWindow=window,.Windowed=TRUE};
+    HRESULT hr=IDirect3D8_CreateDevice(d3d,0,D3DDEVTYPE_HAL,window,D3DCREATE_HARDWARE_VERTEXPROCESSING,&p,&device);
+    if(FAILED(hr))hr=IDirect3D8_CreateDevice(d3d,0,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&p,&device);
+    if(FAILED(hr)){printf("LSB_RATE device %08lx\n",(unsigned long)hr);return 7;}
+    double start=now_ms(),begun=0,last=0,longest=0;unsigned frames=0,late=0;
+    while(now_ms()-start<seconds*1000){
+        MSG m;while(PeekMessageA(&m,NULL,0,0,PM_REMOVE))DispatchMessageA(&m);
+        burn(4);IDirect3DDevice8_Clear(device,0,NULL,D3DCLEAR_TARGET,0xff400000u+frames,1,0);
+        if(FAILED(IDirect3DDevice8_Present(device,NULL,NULL,NULL,NULL)))return 8;
+        pace(object_pointer);double now=now_ms();
+        if(++frames==60)begun=now;else if(frames>60){if(now-last>longest)longest=now-last;if(now-last>25)late++;}
+        last=now;
+    }
+    printf("LSB_RATE screen frames=%u fps=%.2f longest=%.1f late=%u\n",frames,(frames-60)*1000/(last-begun),longest,late);
+    IDirect3DDevice8_Release(device);IDirect3D8_Release(d3d);DestroyWindow(window);return 0;
+}
 static void poke(uint8_t *at,uint8_t value){DWORD old;VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old);*at=value;VirtualProtect(at,1,old,&old);FlushInstructionCache(GetCurrentProcess(),at,1);}
 
 int wmain(int argc,WCHAR **wide){
@@ -124,6 +152,7 @@ int wmain(int argc,WCHAR **wide){
     else if(!strcmp(what,"no-divisor"))poke(divisor_code+1,0xed);
     if(!strcmp(what,"old")){paced.divisor=1;RUN({3,4,0,-1,0,1},{3,20,0,-1,0,1},{3,25,0,-1,0,1});return 0;} /* the client at a plain 60 */
     attach(path);
+    if(!strcmp(what,"screen")){shared[MODE]=1;return screen(10);}
     if(!strcmp(what,"stranger")){ /* the pacer works on another object than the frame rate setting */
         double t=now_ms();unsigned n=0;while(now_ms()-t<22000&&!shared[UNAVAILABLE]){burn(1);pace(&stranger);n++;}
         printf("LSB_RATE refused=%u after=%u divisor=%u step=%.0f\n",(unsigned)shared[UNAVAILABLE],n,(unsigned)stranger.divisor,(double)stranger.step);return 0;
