@@ -10,14 +10,16 @@ What was tested and what is still open is in [STATUS.md](STATUS.md).
 You need about 4 GB for LSB, and about 17 GB for the game files. The internal drive or a card that the Deck itself has
 formatted will do. Do this in Desktop Mode.
 
-1. Get the package. Until there is a release, open the newest successful run of
-   [Steam Deck package](https://github.com/Russianranger/lsb-android/actions/workflows/deck-build.yml?query=branch%3ASteam-deck)
-   while signed in to GitHub, download **LSB-Deck** and extract it.
-2. Open **Install LSB** in the extracted folder, or run `bash install.sh` there in Konsole. It asks where LSB should live.
-3. LSB opens. Choose **Bring everything from LSB Android** and pick the file that the app made under
-   **Tools → Export complete session backup**. It brings your characters, the world, the game files, macros and map files.
-   Without that backup, the same page takes you through a new world, a folder with the installed game, and an account.
-4. Choose **Add LSB to Steam**. In Game Mode it is in the library under **Non-Steam**.
+1. In LSB Android, stop the game and the server, and use **Tools → Export complete session backup**. Bring the file to the Deck
+   with a cable, a card or a drive. It holds your characters, the world, the game files, macros and map files.
+2. Get the package. Until there is a release, open the newest successful run of
+   [Steam Deck package](https://github.com/Russianranger/lsb-android/actions/workflows/deck-build.yml?query=branch%3ASteam-deck+is%3Asuccess)
+   while signed in to GitHub, download **LSB-Deck** at the bottom of its page, and extract it.
+3. Open **Install LSB** in the extracted folder and let KDE start it, or run `bash install.sh` there in Konsole. It asks where
+   LSB should live, and opens it.
+4. Choose **Bring everything from LSB Android** and pick the file. Then choose your account and enter its password once.
+   Without a backup, the same page takes you through a new world, a folder with the installed game, and an account.
+5. Choose **Add LSB to Steam**. In Game Mode it is in the library under **Non-Steam**.
 
 The game files are your own. LSB does not contain or download them.
 
@@ -44,7 +46,8 @@ data/                       yours: world, game, backups, settings. Updates never
 ```
 
 The only thing outside is one entry in the desktop's menu. To move LSB, close it, move the folder, start `lsb` there and add
-it to Steam again. To remove it, delete the folder. SteamOS updates do not touch it, and it does not touch SteamOS.
+it to Steam again. To remove it, delete the folder and the menu entry. SteamOS updates do not touch it, and it does not touch
+SteamOS.
 
 ## How it works
 

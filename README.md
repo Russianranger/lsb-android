@@ -1,5 +1,7 @@
 # LSB Android
 
+**Steam Deck:** this branch also runs on SteamOS, from one folder, in Game Mode and offline. It has not been tried on a Deck yet. [Guide](deck/README.md) · [What was tested](deck/STATUS.md)
+
 **0.10.0 (code 95)** lets you choose the frame rate: a steady 30, 60, or automatic, with the game world at its real speed. The game's own 30 FPS stays the default. Not yet tested on a device. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.0.md) · [Test route](docs/TESTING-0.10.0.md) · [How it works](docs/frame-rate-0.10.0.md)
 
 **0.9.1 (code 94)** was not released by itself and is part of 0.10.0: a profile that names what holds up slow frames, a server that leaves the fastest cores to the game, and the full 720 lines. [Release notes](docs/RELEASE-NOTES-0.9.1.md)
