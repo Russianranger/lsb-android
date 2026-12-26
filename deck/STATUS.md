@@ -7,7 +7,8 @@ options, sign-in, Direct3D 8, DirectSound, XInput and window as Final Fantasy XI
 ## Works, and is checked by GitHub on every push
 
 `tests/deck/smoke.sh` installs the finished package on a clean Ubuntu 24.04 machine and plays through the real launcher. A second
-run does the same on Arch Linux, the family that SteamOS belongs to (bash 5.3, systemd 263, bubblewrap 0.13):
+run repeats the first start, the panels and the updates on Arch Linux, the family that SteamOS belongs to (bash 5.3, systemd 263,
+bubblewrap 0.13):
 
 | What | How it is checked |
 |---|---|
