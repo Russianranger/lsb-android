@@ -86,8 +86,8 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 | | Before | Now |
 |---|---|---|
 | The official library's step once a second, with 21 network interfaces | 14.5 to 21.2 ms | below 0.5 ms from the fifth second on |
-| Locks, input and window size, a model of one frame | 0.90 ms | 0.01 ms |
-| The same without the filter | 4.69 ms | 0.01 ms |
+| Locks, input and window size, a model of one frame | 0.90 ms | 0.02 ms |
+| The same without the filter | 4.51 ms | 0.05 ms |
 
 The library is the one from Square Enix's public installer, driven by a small test program. It is not part of this repository. In 80 rounds, two threads that wanted the same lock never held it at the same time. Three deliberately broken versions fail that test.
 

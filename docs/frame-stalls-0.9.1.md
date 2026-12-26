@@ -10,12 +10,12 @@ One session with 0.9.1, 221 seconds and 4,328 frames, on a Thor with a broken fa
 |---|---|
 | Average | 19.9 FPS, and 27.7 without the long frames. The processor was held back by heat |
 | The stall | Every 1.01 to 1.07 s, from the first to the last second: two waits of 30 to 52 ms and 42 to 51 ms, with one small memory block taken in between and given back after |
-| The main thread meanwhile | Running for 36% of the time. Mostly it waited for an answer from Wine's server process |
+| The main thread in the long frames | Running for 36% of the time. During the step itself it waited for Wine's server |
 | Regular calls of every frame | 2.4 ms for the library's own locks, 1.9 ms for two repeated looks at keyboard and mouse, 1.5 ms for the size of one window part. Together 5.8 of 36 ms |
 
 **The call is `GetIfTable`.** The official library from Square Enix's public installer, run in the app's own runtime with Wine's call trace on, calls it twice every 1005 ms: first for the size of the table, then for its content. `GetIpStatistics`, `GetTcpStatistics` and `GetUdpStatistics` follow.
 
-**Why it is so slow here.** For each network interface, Wine opens two system files and reads the whole traffic table again. Inside PRoot every opened file stops the process several times. In the same runtime on a fast ARM server, one call takes 0.4 ms without PRoot, 1.2 ms inside PRoot, and 6.8 ms there with 21 interfaces. Android devices usually have many of them, most of them virtual, and a handheld's processor needs longer for each stop. How many the Thor has is not known.
+**Why it is so slow here.** For each network interface, Wine tries to open two system files. Inside PRoot, every attempt stops the process several times, even if Android then refuses it. In the same runtime on a fast ARM server, one call takes 0.4 ms without PRoot, 1.2 ms inside PRoot, and 6.8 ms there with 21 interfaces. Android devices usually have many of them, most of them virtual, and a handheld's processor needs longer for each stop. How many the Thor has is not known.
 
 **Why the profile did not name it.** The library had looked the function up by name before the profile was ready, so its time looked like the library's own code. Since 0.10.0 the profile finds such functions, and it says whether a stretch without calls was work or a wait.
 
