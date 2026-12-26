@@ -28,6 +28,10 @@ def when(stamp):
     return time.strftime('%A, ' if days < 6 else '%d %B %Y, ', then) + clock
 
 
+def many(count, thing):
+    return f'{count} {thing}' + ('' if count == 1 else 's')
+
+
 def places():
     found = [('Downloads', HOME / 'Downloads'), ('Home folder', HOME)]
     for base in (Path('/run/media'), Path('/run/media/deck'), Path('/mnt'), Path('/media')):
@@ -117,8 +121,11 @@ class Play(Screen):
         app = self.app
         has_world, has_files, has_windows, has_account = bool(world.active()), game.installed(), game.prepared(), bool(app.settings['account'])
         waiting = (store.STATE / 'import.sql').is_file()   # a move from LSB Android that was stopped halfway
-        ui.text('LSB needs three things before the first start. A complete backup from LSB Android brings them all.', 'body', 'muted')
-        if not has_world and not has_files and not waiting:
+        nothing = not has_world and not has_files and not waiting
+        ui.text('LSB needs three things before the first start.' + (' A complete backup from LSB Android brings them all.' if nothing else ''), 'body', 'muted')
+        if self.focus in [key for key, done in (('world', has_world), ('files', has_files), ('account', has_account), ('windows', has_windows)) if done]:
+            self.focus = None   # what is done hands over to what comes next
+        if nothing:
             ui.button('android', 'Bring everything from LSB Android', app.import_android, 'Your characters, world and game files, from “Export complete session backup” in the app.', icon='download', style='primary', height=96)
             ui.heading('Or step by step')
         elif waiting:
@@ -257,7 +264,7 @@ class World(Screen):
         rules = world.Rules()
         changed = rules.changed()
         ui.button('rules', 'Solo rules', lambda: self.app.push(Rules()), 'World defaults' if not changed else f'{changed} changed', icon='settings')
-        ui.button('accounts', 'Accounts', lambda: self.app.push(Accounts()), f"{record.get('accounts', 0)} accounts, {record.get('characters', 0)} characters", icon='person')
+        ui.button('accounts', 'Accounts', lambda: self.app.push(Accounts()), f"{many(record.get('accounts', 0), 'account')}, {many(record.get('characters', 0), 'character')}", icon='person')
         ui.toggle('keep', 'Keep the world awake in the launcher', self.app.settings['keep_world'], lambda value: self.set('keep_world', value),
                   'The next start of the game takes seconds. It uses about 2.7 GB of memory until you leave LSB.')
         build = record.get('build', {})
@@ -387,7 +394,7 @@ class Backups(Screen):
         points = world.checkpoints()
         for point in points:
             ui.button('point:' + point['checkpoint_id'], when(point['created_at']), lambda point=point: self.open(point), icon='backups',
-                      detail=f"{point.get('characters', 0)} characters in {point.get('accounts', 0)} accounts" + ('' if point['fits'] else ' · from an earlier version of the world'), value=size(point.get('bytes', 0)))
+                      detail=f"{many(point.get('characters', 0), 'character')} in {many(point.get('accounts', 0), 'account')}" + ('' if point['fits'] else ' · from an earlier version of the world'), value=size(point.get('bytes', 0)))
         if not points:
             ui.text('None yet.', 'body', 'muted')
         ui.heading('Move')
@@ -462,7 +469,7 @@ class Space(Screen):
             return ui.progress(None, 'Counting…')
         self.busy = False
         for name, count in self.sizes:
-            if count:   # map files that a world shares are counted there
+            if count > 1000000:   # map files that a world shares are counted there
                 ui.row(Text(name, 'strong', weight=2), Text(size(count), 'body', 'accent', 'right'))
         previous = store.read(store.STATE / 'active.json').get('previous')
         if previous and (store.STATE / 'generations' / previous).is_dir():

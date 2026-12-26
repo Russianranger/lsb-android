@@ -196,6 +196,9 @@ class Driver:
         say('the game sees', json.dumps(seen))
         self.expect('the picture has the size of the screen', (seen['width'], seen['height']) == (1280, 800))
         self.expect('LSB’s settings are in the registry', seen['padmode'].startswith('1,1,0,0,0,1') and seen['background'] == 2560)
+        if Path('/run/pulse.sock').exists():
+            self.until('sound from the game', lambda: self.stand_in().get('heard', 0) > 3, 10)
+            say('ok: the game plays sound')
         if self.pad:
             self.pad.tap('y', .5)
             self.until('the game to feel the controller', lambda: self.stand_in().get('buttons', 0) & 0x8000, 5)
@@ -254,8 +257,10 @@ def main():
             traceback.print_exc()
             print('labels', driver.labels(), flush=True)
             app.later(lambda: app.quit(0))
-    threading.Thread(target=work, daemon=True).start()
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
     app.run()
+    thread.join(10)
     (Path(__file__).resolve().parent / 'result').write_text(str(code[0]))
 
 

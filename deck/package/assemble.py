@@ -117,6 +117,7 @@ def main():
     parts.append(f'app {version} {digest(archive)} {archive.stat().st_size} {size + 5} {archive.name}\n')
     (out / 'components.txt').write_text('lsb-deck 1\n' + ''.join(parts))
     shutil.copy2(ROOT / 'deck/install.sh', out)
+    shutil.copy2(ROOT / 'deck/package/Install LSB.desktop', out)
     for path in sorted(out.iterdir()):
         print(f'{path.stat().st_size / 1e6:9.1f} MB  {path.name}')
 

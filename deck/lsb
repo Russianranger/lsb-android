@@ -25,7 +25,7 @@ mkdir -p "$world"/{state/source-build/server,run,logs,tmp} "$game"/{prefix,sessi
 
 # --- Sandboxes: the same constant folders that the app's PRoot mounts on Android ---------------------------------
 common=(--unshare-user --uid 0 --gid 0 --unshare-pid --unshare-uts --hostname lsb-deck --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run
-        --clearenv --setenv HOME /tmp --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1 --setenv PYTHONDONTWRITEBYTECODE 1
+        --clearenv --setenv HOME /tmp --setenv XDG_CACHE_HOME /tmp/cache --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1 --setenv PYTHONDONTWRITEBYTECODE 1
         --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
 for file in /etc/resolv.conf /etc/localtime; do
     real=$(readlink -f "$file") && [ -r "$real" ] && common+=(--ro-bind "$real" "$file")

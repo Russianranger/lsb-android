@@ -6,12 +6,17 @@
 # Nothing is written outside the chosen folder, except one entry in the desktop's menu.
 # The folder's data/ (world, game, backups, settings) is never changed here. A new version is unpacked beside the
 # old one and takes its place only when it is complete. The old one stays for one version.
-set -euo pipefail
+set -Eeuo pipefail
 release=${LSB_RELEASE:-https://github.com/Russianranger/lsb-android/releases/download/steam-deck}
 folder='' from='' status=''
 
 say() { printf '%s\n' "$*"; [ -z "$status" ] || printf 'say %s\n' "$*" >> "$status"; }
-fail() { printf 'LSB: %s\n' "$*" >&2; [ -z "$status" ] || printf 'error %s\n' "$*" >> "$status"; exit 1; }
+fail() {
+    printf 'LSB: %s\n' "$*" >&2; [ -z "$status" ] || printf 'error %s\n' "$*" >> "$status"
+    [ -z "${LSB_PAUSE:-}" ] || read -r -p 'Press Enter to close this window. ' _ || true   # started from an icon: the text must stay
+    exit 1
+}
+trap 'fail "The installation stopped in line $LINENO. The version in use stays as it was."' ERR
 percent() { [ -z "$status" ] || printf 'percent %s\n' "$1" >> "$status"; }
 megabytes() { echo $(( ($1 + 1048575) / 1048576 )); }
 free_megabytes() { df -Pm "$1" | awk 'NR==2{print $4}'; }
@@ -141,7 +146,7 @@ main() {
     say "LSB $version is ready in $folder"
     [ -n "$status" ] && return
     echo; echo "Start it with the LSB entry in the menu (Games), or with: $folder/lsb"
-    if [ -n "${DISPLAY:-}" ] && [ -z "${LSB_NO_START:-}" ]; then exec 5>&-; exec "$folder/lsb"; fi
+    if [ -n "${DISPLAY:-}" ] && [ -z "${LSB_NO_START:-}" ]; then exec 5>&-; setsid -f "$folder/lsb" > /dev/null 2>&1 < /dev/null; fi
 }
 
 main "$@"; exit   # one line, so that the whole script is read before it runs

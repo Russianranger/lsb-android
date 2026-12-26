@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install LSB
+Comment=Puts LSB into a folder of your choice. Nothing in SteamOS is changed.
+Exec=bash -c "cd \\"\\$(dirname \\"\\$1\\")\\" && LSB_PAUSE=1 exec bash ./install.sh" install %k
+Icon=folder-download
+Terminal=true
+StartupNotify=false

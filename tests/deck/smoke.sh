@@ -13,13 +13,15 @@ folder="$work/Tony's card/LSB"; data=$folder/data
 mkdir -p "$HOME/Downloads"
 
 section() { printf '\n######## %s (%s)\n' "$*" "$(date +%T)"; }
+running() { pgrep -u "$(id -u)" -fa 'wineserver|mariadbd|xi_map|xi_connect|manager.py|supervisor.py' | cut -c1-200 | sort || true; }
 quiet() {   # nothing may be left behind after leaving
     ! systemctl --user is-active -q lsb-world || { echo 'The world is still running'; exit 1; }
-    local left; left=$(pgrep -u "$(id -u)" -fa 'wineserver|mariadbd|xi_map|xi_connect|manager.py|supervisor.py' | grep -v pgrep || true)
+    local left; left=$(comm -13 <(echo "$1") <(running))
     [ -z "$left" ] || { echo "Still running:"; echo "$left"; exit 1; }
+    echo 'ok: nothing was left running'
 }
 play() {   # play <name> <steps of drive.py>
-    local name=$1 code; shift; section "$name: $*"
+    local name=$1 code before; shift; section "$name: $*"; before=$(running)
     mkdir -p "$data/tests"; cp "$here"/*.py "$data/tests/"; rm -f "$data/tests/result"
     code=0; LSB_TEST_DRIVER="/data/tests/drive.py $*" LSB_TEST_NAME=$name timeout 3000 "$folder/lsb" || code=$?
     cat "$data/launcher/logs/launcher.log"
@@ -29,7 +31,7 @@ play() {   # play <name> <steps of drive.py>
         for log in "$data"/launcher/logs/*.log "$data"/world/logs/{supervisor,operation}.log "$data"/game/logs/*.log; do [ -f "$log" ] && { echo "---- $log"; tail -n 25 "$log" | cut -c1-300; }; done
         exit 1
     fi
-    quiet
+    quiet "$before"
 }
 
 for step in "$@"; do
@@ -38,7 +40,7 @@ for step in "$@"; do
         section 'Install'
         bash "$package/install.sh" --folder "$folder" < /dev/null
         "$folder/lsb" version; du -sm "$folder"
-        section 'The launcher’s own tests, in its sandbox'
+        section "The launcher's own tests, in its sandbox"
         mkdir -p "$data/tests"; cp "$here"/*.py "$data/tests/"
         "$folder/lsb" shell launcher python3 -m unittest discover -s /data/tests
         python3 "$here/stand_in.py" client "$HOME/Downloads/stand-in"

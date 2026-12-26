@@ -28,7 +28,7 @@ def loader():
     if not target.exists() or target.stat().st_mtime < source.stat().st_mtime:
         compiler = shutil.which('i686-w64-mingw32-gcc') or shutil.which('i686-w64-mingw32-gcc-posix')
         subprocess.run([compiler, '-std=c11', '-Os', '-Wall', '-static', '-municode', '-mconsole', '-s', str(source), '-o', str(target),
-                        '-ld3d8', '-lws2_32', '-ladvapi32', '-luser32'], check=True)
+                        '-ld3d8', '-lws2_32', '-ladvapi32', '-luser32', '-lm'], check=True)
     return target
 
 
