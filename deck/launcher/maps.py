@@ -12,7 +12,7 @@ import time
 
 import cairo
 
-from . import store
+from . import store, world
 from .draw import rgb
 from .panels import Panel
 from .ui import Drawing
@@ -261,7 +261,7 @@ class Map(Panel):
         if identity != self.identity:
             self.clear('')
             self.identity, self.loading = identity, True
-            self.reset(zone.replace('_', ' '))
+            self.reset(world.zone(zone))
             self.load(zone)
         if self.place == (x, y, level, rotation):
             return

@@ -8,7 +8,7 @@ QUIT, WINDOW, KEY_DOWN, TEXT = 0x100, 0x200, 0x300, 0x303
 MOUSE_MOVE, MOUSE_DOWN, MOUSE_UP, MOUSE_WHEEL = 0x400, 0x401, 0x402, 0x403
 PAD_AXIS, PAD_DOWN, PAD_UP, PAD_ADDED, PAD_REMOVED = 0x650, 0x651, 0x652, 0x653, 0x654
 INIT_VIDEO, INIT_PADS = 0x20, 0x2000
-WINDOW_FULLSCREEN_DESKTOP, WINDOW_HIDDEN, WINDOW_BORDERLESS, WINDOW_RESIZABLE = 0x1001, 0x8, 0x10, 0x20
+WINDOW_FULLSCREEN_DESKTOP, WINDOW_HIDDEN, WINDOW_RESIZABLE, WINDOW_MAXIMIZED = 0x1001, 0x8, 0x20, 0x80
 CENTERED = 0x2FFF0000
 PAD_BUTTONS = ['a', 'b', 'x', 'y', 'view', 'guide', 'menu', 'l3', 'r3', 'lb', 'rb', 'up', 'down', 'left', 'right',
                'misc', 'r4', 'l4', 'r5', 'l5', 'touchpad']
@@ -29,6 +29,7 @@ class SDL:
                 ('SDL_GetWindowSize', None, [c_void_p, ctypes.POINTER(c_int), ctypes.POINTER(c_int)]),
                 ('SDL_ShowWindow', None, [c_void_p]), ('SDL_HideWindow', None, [c_void_p]), ('SDL_RaiseWindow', None, [c_void_p]),
                 ('SDL_DestroyWindow', None, [c_void_p]), ('SDL_SetWindowTitle', None, [c_void_p, c_char_p]),
+                ('SDL_GetDisplayUsableBounds', c_int, [c_int, ctypes.POINTER(c_int * 4)]), ('SDL_SetWindowMinimumSize', None, [c_void_p, c_int, c_int]),
                 ('SDL_WaitEventTimeout', c_int, [c_void_p, c_int]), ('SDL_PollEvent', c_int, [c_void_p]),
                 ('SDL_GameControllerOpen', c_void_p, [c_int]), ('SDL_GameControllerClose', None, [c_void_p]),
                 ('SDL_GameControllerFromInstanceID', c_void_p, [c_int]), ('SDL_StartTextInput', None, []),
@@ -48,9 +49,15 @@ class SDL:
 
     def window(self, title, width, height, fullscreen=False, hidden=False):
         flags = (WINDOW_FULLSCREEN_DESKTOP if fullscreen else WINDOW_RESIZABLE) | (WINDOW_HIDDEN if hidden else 0)
+        room = (c_int * 4)()
+        if not fullscreen and self.lib.SDL_GetDisplayUsableBounds(0, ctypes.byref(room)) == 0 and (room[2] < width + 20 or room[3] < height + 40):
+            flags |= WINDOW_MAXIMIZED   # the Deck's own screen, with a panel and a title bar
+            width, height = max(640, room[2] - 20), max(400, room[3] - 60)
         handle = self.lib.SDL_CreateWindow(title.encode(), CENTERED, CENTERED, width, height, flags)
         if not handle:
             raise RuntimeError('No window: ' + self.lib.SDL_GetError().decode())
+        if not fullscreen:
+            self.lib.SDL_SetWindowMinimumSize(handle, 640, 400)
         self.lib.SDL_StartTextInput()
         return Window(self, handle)
 

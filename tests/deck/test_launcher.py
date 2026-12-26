@@ -638,6 +638,7 @@ class Dates(unittest.TestCase):
         self.assertEqual([panels.span(seconds) for seconds in (0, 1, 60, 3599, 3600, 5400)], ['0 min', '1 min', '1 min', '1 h', '1 h', '1 h 30 min'])
         self.assertEqual([ui.size(count) for count in (0, 999, 1500, 2270857, 198824633, 17e9)], ['0 bytes', '999 bytes', '2 KB', '2.3 MB', '199 MB', '17.0 GB'])
         self.assertEqual(world.describe(dict(job=5, level=75, zone='Windurst Woods')), 'Level 75 RDM · Windurst Woods')
+        self.assertEqual([world.zone(name) for name in ('Southern_San_dOria', 'RuLude_Gardens', 'Port_Jeuno')], ['Southern San d’Oria', 'Ru’Lude Gardens', 'Port Jeuno'])
         self.assertEqual(support.chord_buttons('view+menu'), {'view', 'menu'})
 
 

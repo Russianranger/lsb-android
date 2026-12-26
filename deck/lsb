@@ -24,9 +24,10 @@ bwrap=$(command -v bwrap || true); [ -n "$bwrap" ] || bwrap=$app/deck/bwrap-from
 mkdir -p "$world"/{state/source-build/server,run,logs,tmp} "$game"/{prefix,session,logs,tmp,client} "$run" "$logs" "$data"/{launcher/tmp,backups}
 
 # --- Sandboxes: the same constant folders that the app's PRoot mounts on Android ---------------------------------
-common=(--unshare-user --uid 0 --gid 0 --unshare-pid --unshare-uts --hostname lsb-deck --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run
+common=(--unshare-user --uid 0 --gid 0 --unshare-pid --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run
         --clearenv --setenv HOME /tmp --setenv XDG_CACHE_HOME /tmp/cache --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1 --setenv PYTHONDONTWRITEBYTECODE 1
         --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+named=(--unshare-uts --hostname lsb-deck)   # a name that the runtime's hosts file knows; the launcher's window keeps the Deck's own
 for file in /etc/resolv.conf /etc/localtime; do
     real=$(readlink -f "$file") && [ -r "$real" ] && common+=(--ro-bind "$real" "$file")
 done
@@ -34,7 +35,7 @@ if [ -r "${SSL_CERT_FILE:-}" ]; then common+=(--ro-bind "$SSL_CERT_FILE" /run/ce
 for name in HTTPS_PROXY https_proxy NO_PROXY no_proxy; do [ -n "${!name:-}" ] && common+=(--setenv "$name" "${!name}"); done
 
 world_sandbox() {
-    "$bwrap" --ro-bind "$runtime" / "${common[@]}" --unshare-ipc --setenv LSB_SHARE_MAPS 1 --bind "$world/tmp" /tmp \
+    "$bwrap" --ro-bind "$runtime" / "${common[@]}" "${named[@]}" --unshare-ipc --setenv LSB_SHARE_MAPS 1 --bind "$world/tmp" /tmp \
         --bind "$world/state" /state --ro-bind "$build" /state/source-build/server --bind "$world/run" /server-run --bind "$world/logs" /server-logs \
         --ro-bind "$app/server" /opt/lsb-server --chdir /state "$@"
 }
@@ -58,7 +59,7 @@ desktop_access() {
 }
 
 game_sandbox() {
-    "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" --bind "$game/tmp" /tmp "${desktop[@]}" \
+    "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" "${named[@]}" --bind "$game/tmp" /tmp "${desktop[@]}" \
         --bind "$game/prefix" /prefix --bind "$game/session" /session --bind "$game/logs" /logs --bind "$game/client" /client \
         --ro-bind "$app/runtime" /opt/lsb --ro-bind "$app/probe" /probe --ro-bind "$wine" /opt/wine --chdir /probe "$@"
 }

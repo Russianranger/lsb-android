@@ -1,13 +1,13 @@
 #!/bin/bash
 # Install the finished package and play through it from the first start to leaving, with a stand-in for the game:
 #
-#   smoke.sh <folder with the package> <empty folder> [fresh] [android] [again] [loader] [update]
+#   smoke.sh <folder with the package> <empty folder> [fresh] [again] [sleep] [android] [loader] [update]
 #
 # Needs a display, the user's own systemd, and `python3 scripts/build-launcher.py --tests`. Nothing of a real
 # installation is touched: the home folder is inside the empty folder.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); package=$(cd "$1" && pwd); work=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
-[ $# -gt 0 ] || set -- fresh again android loader update
+[ $# -gt 0 ] || set -- fresh again sleep android loader update
 export HOME=$work/home LSB_TEST_ALLOW_SOFTWARE=1 LSB_NO_START=1
 folder="$work/Tony's card/LSB"; data=$folder/data
 mkdir -p "$HOME/Downloads"
@@ -56,6 +56,9 @@ for step in "$@"; do
         rm -rf "${work:?}/data-first"; mv -T "$data" "$work/data-first"
         play android android leave
         [ ! -d "$data/world/state/mesh-cache" ] || du -sm "$data/world/state";;
+    sleep)
+        section 'The Deck sleeps nine hours, twelve times'
+        before=$(running); "$here/sleep.sh" "$folder" "$work"; quiet "$before";;
     loader)
         section 'The real loader, without a game behind it'
         rm -rf "${HOME:?}/Downloads/without-loader"; cp -r "$HOME/Downloads/stand-in" "$HOME/Downloads/without-loader"; find "$HOME/Downloads/without-loader" -name xiloader.exe -delete

@@ -223,9 +223,14 @@ class Rules:
         return sum(self.value(rule) != rule['default'] for rule in self.rules)
 
 
+def zone(name):
+    """The server's Southern_San_dOria and RuLude_Gardens as people write them."""
+    return re.sub(r'(?<=[a-z])(?=[A-Z])', '’', name.replace('_', ' '))
+
+
 def describe(character):
     job = JOBS[character['job']] if 0 < character.get('job', 0) < len(JOBS) else ''
-    return ' · '.join(filter(None, (f"Level {character['level']} {job}".strip() if job else '', character.get('zone', ''))))
+    return ' · '.join(filter(None, (f"Level {character['level']} {job}".strip() if job else '', zone(character.get('zone', '')))))
 
 
 def summary(status):

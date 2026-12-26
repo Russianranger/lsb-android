@@ -50,16 +50,17 @@ class Cipher:
         return b''.join(struct.pack('<2I', *self.pair(words[index], words[index + 1])) for index in range(0, len(words), 2))
 
 
-def database(data):
-    """Questions to the running world's database, with the client program that is there anyway."""
+def database(data, through=()):
+    """Questions to the running world's database, with the client program from the runtime. Outside of the sandboxes,
+    `through` is the command that leads into one: [<folder>/lsb, 'shell', 'launcher']."""
     data = Path(data)
     generation = data / 'world/state/generations' / json.loads((data / 'world/state/active.json').read_text())['current']
     secret = json.loads((generation / 'database-credentials.json').read_text())['game']
     name = json.loads((generation / 'deployment.json').read_text())['database']
 
     def ask(statement):
-        answer = subprocess.run(['mariadb', '--no-defaults', '-ulsb', '--socket=' + str(data / 'world/run/mysql.sock'), name, '-N', '-B', '-e', statement],
-                                capture_output=True, text=True, env=dict(os.environ, MYSQL_PWD=secret))
+        answer = subprocess.run([*through, 'env', 'MYSQL_PWD=' + secret, 'mariadb', '--no-defaults', '-ulsb', '--socket=/data/world/run/mysql.sock', name, '-N', '-B', '-e', statement],
+                                capture_output=True, text=True)
         if answer.returncode:
             raise RuntimeError(answer.stderr)
         return [line.split('\t') for line in answer.stdout.splitlines()]
