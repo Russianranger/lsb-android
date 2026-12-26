@@ -197,7 +197,6 @@ static INTEGER void close_window(uint64_t now,uint32_t mode,BOOL world){
     w->target=(uint8_t)(report.target==AT_60?60:30);w->hold=(uint8_t)report.hold;
     w->steps=current.steps>255?255:(uint8_t)current.steps;w->loading=(uint8_t)(current.loading!=0);
     decide(mode,shared->heat,fps10,work,world&&!current.loading);
-    chores_second();
     memset(&current,0,sizeof(current));current.start=now;
 }
 
@@ -347,7 +346,7 @@ static void game_ready(HMODULE main,HMODULE core,HMODULE entry){
     else{
         if((report.unavailable=attach(main))==OK)report.state|=STATE_ATTACHED;
         /* These do not depend on the version of the client. */
-        if(core&&under_wine())chores_ready(main,core,GetModuleHandleW(L"dinput8.dll"),GetModuleHandleW(L"nsi.dll"));
+        if(core&&under_wine())chores_ready(main,core,GetModuleHandleW(L"dinput8.dll"),net_module());
     }
     publish(second?clock_now():0);
 }
@@ -360,7 +359,7 @@ __declspec(dllexport) void WINAPI LsbFrameRateChores(HMODULE main,HMODULE core,H
     if(fresh_ms)net_fresh_ms=fresh_ms;
     chores_ready(main,core,input,net);
 }
-__declspec(dllexport) void WINAPI LsbFrameRatePublish(void){if(shared&&second){chores_second();publish(clock_now());}}
+__declspec(dllexport) void WINAPI LsbFrameRatePublish(void){if(shared&&second)publish(clock_now());}
 BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID reserved){
     (void)reserved;
     if(reason==DLL_PROCESS_ATTACH){

@@ -1,6 +1,6 @@
 # The frame rate control (0.10.0)
 
-**Steady 30, 60, or automatic, with the game world at its real speed.** Off by default: a launch with the game's own timing loads nothing and changes nothing. Tested with a model of the client's timing on Windows and on ARM with both translators. **Not yet tested with the real client on the Thor.**
+**Steady 30, 60, or automatic, with the game world at its real speed and without the stall once a second.** Off by default: a launch with the game's own timing loads nothing and changes nothing. The timing is tested with a model of the client's timing on Windows and on ARM with both translators, the stall with PlayOnline's official library on ARM. **Not yet tested with the real client on the Thor.**
 
 ## How the client keeps time
 
@@ -36,6 +36,21 @@ So the world runs at its real speed at any frame rate, and one long frame no lon
 
 **A few things run twice as fast at 60**, because the client counts frames for them: the blinking chat cursor, menu cursors, the network icon. This is the same with any 60 FPS add-on.
 
+## Fewer trips to Wine's server
+
+Wine answers many Windows calls in a second process, and the game's main thread waits for the trip there and back. [The recording from the Thor](frame-stalls-0.9.1.md#the-recording-25-december-2026) shows four kinds of calls that come again and again, although their answer is already known. `windows/game-chores.h` answers them inside the game.
+
+| Calls | Cost on the Thor | Now |
+|---|---|---|
+| **Network.** PlayOnline's library asks for the table of network interfaces, twice in a row, and for three sets of traffic counters | 80 to 100 ms, once a second | Answered from memory once the same question has come back four times. A helper thread at the lowest priority asks again every ten seconds |
+| **Locks.** The library guards its data with about ten pairs of lock and unlock | 2.4 ms per frame | The main thread takes them without asking Wine, until another thread wants one or there is a second handle to it. Then that lock is Wine's again, for good |
+| **Input.** Every look at keyboard or mouse makes Wine collect new input first | 1.9 ms per frame | Left out if input was collected less than four milliseconds ago, as the game's own message check has just done |
+| **Window.** The client asks for the size of a window part, and Wine loads three fonts to answer | 1.5 ms per frame | Kept for ten seconds |
+
+**This only redirects pointers in the import tables of the running modules.** Every part stands alone and stays off if its pointer is not there. None depends on the version of the client, so a client with unknown timing gets them as well.
+
+**What the library sees** can be up to ten seconds old. Android 10 and later keep apps from reading the traffic counters anyway, so little is lost. A refusal comes back with the same error as before.
+
 ## In step with the display
 
 The game's clock and the display's clock drift apart. Whenever frames arrive close to the moment at which Android picks up the next picture, some refreshes repeat a frame and others skip one, for seconds at a time.
@@ -66,6 +81,16 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 
 **From a late frame on**, a picture waited 5 ms for the old 60 per second capture. It waits 1.5 ms now (`scripts/test-capture-events.py`).
 
+**Without the trips to Wine's server** (`tests/windows/game-chores-check.c`, `check_chores` in `tests/runtime/paced_frames.py`), on ARM with FEX, inside PRoot with its syscall filter:
+
+| | Before | Now |
+|---|---|---|
+| The official library's step once a second, with 21 network interfaces | 14.5 to 21.2 ms | below 0.5 ms from the fifth second on |
+| Locks, input and window size, a model of one frame | 0.90 ms | 0.01 ms |
+| The same without the filter | 4.69 ms | 0.01 ms |
+
+The library is the one from Square Enix's public installer, driven by a small test program. It is not part of this repository. In 80 rounds, two threads that wanted the same lock never held it at the same time. Three deliberately broken versions fail that test.
+
 **On ARM** (Neoverse N2, FEX, DXVK 2.7.1), with a synthetic scene of a busy town's 12,200 Direct3D calls:
 
 | Question | Result | Consequence |
@@ -88,6 +113,7 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 | `frames_corrected_percent` | Frames that the client alone would have moved by the wrong amount |
 | `changes` | When automatic mode changed the rate, and why: `too_slow`, `heat`, `fits_again` |
 | `timeline` | The session in at most sixty steps: seconds, target, FPS, work, longest frame, late frames, loading |
+| `chores` | The calls that no longer go to Wine's server. Each part has `active`, how often it was asked and how often it was not. `network.slowest_ms` is the longest real answer |
 
 `runtime/heat.json` holds Android's throttling status every ten seconds, for every session. The native display report has three new values: `refresh_ms`, `post_before_deadline_ms` and `frames_in_step_percent`.
 
@@ -95,7 +121,8 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 
 ## What only the device can tell
 
-1. Whether the client is recognised while it runs. It should be: by its fingerprint, the owner's client is the build of 3 September 2026, and XI on Anything finds the timing code in that build exactly once. `state` confirms it in the first session.
-2. The work per frame in a crowded town. That decides whether 60 can be held there.
-3. The heat at 60 with a working fan.
-4. Whether `frames_in_step_percent` is close to 100 on the Thor's panel.
+1. Whether the stall is gone. A recording with **Find frame stalls** and 30 FPS steady shows it, and `chores.network.from_memory` must keep growing through the session.
+2. Whether the client is recognised while it runs. It should be: by its fingerprint, the owner's client is the build of 3 September 2026, and XI on Anything finds the timing code in that build exactly once. `state` confirms it in the first session.
+3. The work per frame in a crowded town. That decides whether 60 can be held there.
+4. The heat at 60 with a working fan.
+5. Whether `frames_in_step_percent` is close to 100 on the Thor's panel.

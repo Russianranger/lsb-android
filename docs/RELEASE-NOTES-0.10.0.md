@@ -14,7 +14,15 @@ Android version code 95. Launcher update only. No server rebuild, no new import,
 
 With all three, the game world keeps its real speed when frames are slow. A plain 60 FPS switch slows the world down whenever 60 is not reached.
 
-The new timing changes one instruction in the running game's memory, never a file. If it does not recognise the client version, the game keeps its own 30 FPS and the support ZIP says why. The title and character screens always stay at 30. As with any 60 FPS add-on, a few small things blink or move twice as fast at 60, such as the chat cursor.
+The new timing changes one instruction and a few pointers in the running game's memory, never a file. If it does not recognise the client version, the game keeps its own 30 FPS and the support ZIP says why. The title and character screens always stay at 30. As with any 60 FPS add-on, a few small things blink or move twice as fast at 60, such as the chat cursor.
+
+## The short stop once a second
+
+The recording from the Thor shows what it was. Once a second, PlayOnline's library asks Windows for the list of network interfaces, and the game stood still for 80 to 100 ms until the answer came.
+
+With any of the three new choices, that answer comes from memory. So do a few others that the game asks for in every frame. In tests with PlayOnline's official library, the stop is gone after the first four seconds.
+
+**With the game's own timing, the stop remains.** Choose **30 FPS steady** to be rid of it.
 
 ## Smoother on the screen
 
@@ -24,7 +32,7 @@ The new timing changes one instruction in the running game's memory, never a fil
 
 ## From 0.9.1
 
-- **Find frame stalls**, under **Settings → Diagnostics & capture**, records what holds up slow frames in one session. The result is part of the support ZIP.
+- **Find frame stalls**, under **Settings → Diagnostics & capture**, records what holds up slow frames in one session. The result is part of the support ZIP. It sees more than in 0.9.1: calls that the game had looked up by name, and whether it worked or waited.
 - **Give the game priority.** The server runs at lower priority once it is ready and leaves the three fastest cores to the game.
 - **The full 720 lines.** The bottom 26 lines of the game window are no longer cut off.
 

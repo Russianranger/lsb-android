@@ -20,7 +20,7 @@
  * Locks: PlayOnline's library guards its data with about ten pairs of lock and
  * unlock per frame. They are kernel objects with names, so that several programs
  * could share them, but here only the game's main thread uses them. It takes them
- * without asking, until another thread wants one or another program opens it.
+ * without asking, until another thread wants one or there is a second handle.
  *
  * Only import slots change, in memory. If a part does not find its slot, it stays
  * off. Included by frame-rate.c; what leaves the process are counts and times. */
@@ -177,12 +177,18 @@ static DWORD WINAPI quick_events(DWORD count,const HANDLE *handles,DWORD ms,DWOR
  * The main thread counts what it holds in `held` and then looks at `state`; another
  * thread sets `state` and then looks at `held`. Both do so with interlocked
  * operations, so at least one of them sees the other. From then on, that lock is
- * the kernel's for everybody. */
+ * the kernel's for everybody.
+ *
+ * The library's locks have names, but a name alone lets nobody in: that takes a
+ * second handle. The library's own are seen when it creates them, those of other
+ * programs within a second. */
 #define LOCKS 32u
 #define LOCK_ALONE 300u       /* uses by the main thread alone before the kernel is left out */
+#define LOCK_CHECK_MS 1000u   /* how often to ask for the number of handles */
 enum {LOCK_OTHER,LOCK_WATCHED,LOCK_QUICK,LOCK_SHARED};
-typedef struct {volatile HANDLE handle;volatile LONG state,held;LONG real;uint32_t alone;} Lock;
+typedef struct {volatile HANDLE handle;volatile LONG state,held;LONG real;uint32_t alone;DWORD checked;} Lock;
 static Lock lock_table[LOCKS];
+static HANDLE (WINAPI *ask_mutex)(SECURITY_ATTRIBUTES*,BOOL,const char*);
 static DWORD (WINAPI *ask_wait)(HANDLE,DWORD);
 static BOOL (WINAPI *ask_release)(HANDLE);
 static BOOL (WINAPI *ask_close)(HANDLE);
@@ -191,8 +197,9 @@ static Lock *lock_of(HANDLE handle){
     for(unsigned n=0;handle&&n<LOCKS;n++)if(lock_table[n].handle==handle)return &lock_table[n];
     return NULL;
 }
-/* The library's locks have names, but a name alone lets nobody in: whoever wants to
- * use the lock needs a handle, and the kernel knows how many exist. */
+static void lock_share(Lock *l){
+    if(InterlockedExchange(&l->state,LOCK_SHARED)!=LOCK_SHARED)InterlockedIncrement((LONG volatile*)&report.chores.lock_shared);
+}
 static BOOL one_handle(HANDLE handle){
     struct {ULONG attributes,access,handles,pointers,reserved[10];} info;ULONG size=0;
     return NtQueryObject(handle,(OBJECT_INFORMATION_CLASS)0,&info,sizeof(info),&size)>=0&&info.handles==1;
@@ -204,7 +211,7 @@ static BOOL own_mutex(HANDLE handle){
 }
 static Lock *lock_add(HANDLE handle){
     for(unsigned n=0;handle&&n<LOCKS;n++)if(!lock_table[n].handle){
-        Lock *l=&lock_table[n];l->held=l->real=0;l->alone=0;l->state=own_mutex(handle)?LOCK_WATCHED:LOCK_OTHER;
+        Lock *l=&lock_table[n];l->held=l->real=0;l->alone=l->checked=0;l->state=own_mutex(handle)?LOCK_WATCHED:LOCK_OTHER;
         if(l->state==LOCK_WATCHED)report.chores.locks++;
         InterlockedExchangePointer((PVOID volatile*)&l->handle,handle);return l;
     }
@@ -215,6 +222,8 @@ static DWORD WINAPI quick_wait(HANDLE handle,DWORD ms){
     if(GetCurrentThreadId()==chore_thread){
         if((!l&&!(l=lock_add(handle)))||l->state==LOCK_OTHER)return ask_wait(handle,ms);
         if(l->state==LOCK_QUICK){
+            DWORD now=GetTickCount();
+            if(!l->held&&now-l->checked>=LOCK_CHECK_MS){l->checked=now;if(!own_mutex(handle))lock_share(l);}
             InterlockedIncrement(&l->held);
             if(l->state==LOCK_QUICK){report.chores.lock_quick++;return WAIT_OBJECT_0;}
             InterlockedDecrement(&l->held);
@@ -224,10 +233,13 @@ static DWORD WINAPI quick_wait(HANDLE handle,DWORD ms){
         return result;
     }
     if(l&&l->state!=LOCK_OTHER){
-        if(InterlockedExchange(&l->state,LOCK_SHARED)!=LOCK_SHARED)InterlockedIncrement((LONG volatile*)&report.chores.lock_shared);
+        lock_share(l);
         for(DWORD waited=0;l->held;waited++){if(ms!=INFINITE&&waited>=ms)return WAIT_TIMEOUT;Sleep(1);}
     }
-    return ask_wait(handle,ms);
+    DWORD result=ask_wait(handle,ms);
+    /* The main thread may have met this lock for the first time in the meantime. */
+    if(!l&&result!=WAIT_TIMEOUT&&(l=lock_of(handle))&&l->state!=LOCK_OTHER){lock_share(l);while(l->held)Sleep(1);}
+    return result;
 }
 static BOOL WINAPI quick_release(HANDLE handle){
     Lock *l=GetCurrentThreadId()==chore_thread?lock_of(handle):NULL;
@@ -243,47 +255,42 @@ static BOOL WINAPI quick_close(HANDLE handle){
     if(l)InterlockedExchangePointer((PVOID volatile*)&l->handle,NULL); /* the number may come back as something else */
     return ask_close(handle);
 }
+/* The same name again is the same lock, with one more handle. */
+static HANDLE WINAPI new_mutex(SECURITY_ATTRIBUTES *security,BOOL owned,const char *name){
+    HANDLE handle=ask_mutex(security,owned,name);DWORD error=GetLastError();
+    for(unsigned n=0;handle&&name&&error==ERROR_ALREADY_EXISTS&&n<LOCKS;n++){
+        Lock *l=&lock_table[n];
+        if(!l->handle||(l->state!=LOCK_QUICK&&l->state!=LOCK_WATCHED)||one_handle(l->handle))continue;
+        lock_share(l);
+        /* What the main thread holds by its own count, it must hold in the kernel before anybody uses the new handle. */
+        if(GetCurrentThreadId()==chore_thread)while(l->held){ask_wait(l->handle,INFINITE);l->real++;InterlockedDecrement(&l->held);}
+        else for(unsigned waited=0;l->held&&waited<200;waited++)Sleep(1);
+    }
+    SetLastError(error);return handle;
+}
 static BOOL quick_locks(HMODULE core){
-    /* Any other way to wait for a mutex or to pass it on would miss the main thread's own count. */
+    /* Any other way to wait for a mutex, to open one or to pass it on would miss the main thread's own count. */
     static const char *const unusual[]={"WaitForSingleObjectEx","WaitForMultipleObjects","WaitForMultipleObjectsEx","MsgWaitForMultipleObjects",
-        "MsgWaitForMultipleObjectsEx","SignalObjectAndWait","RegisterWaitForSingleObject","DuplicateHandle"};
+        "MsgWaitForMultipleObjectsEx","SignalObjectAndWait","RegisterWaitForSingleObject","DuplicateHandle",
+        "CreateMutexW","CreateMutexExA","CreateMutexExW","OpenMutexA","OpenMutexW"};
     for(unsigned n=0;n<sizeof(unusual)/sizeof(*unusual);n++)if(import_slot(core,unusual[n]))return FALSE;
-    if(!import_slot(core,"WaitForSingleObject")||!import_slot(core,"ReleaseMutex")||!import_slot(core,"CloseHandle"))return FALSE;
-    return take_import(core,"CloseHandle",(void*)quick_close,(void**)&ask_close)&&
+    if(!import_slot(core,"WaitForSingleObject")||!import_slot(core,"ReleaseMutex")||!import_slot(core,"CloseHandle")||!import_slot(core,"CreateMutexA"))return FALSE;
+    return take_import(core,"CreateMutexA",(void*)new_mutex,(void**)&ask_mutex)&&take_import(core,"CloseHandle",(void*)quick_close,(void**)&ask_close)&&
         take_import(core,"ReleaseMutex",(void*)quick_release,(void**)&ask_release)&&
         take_import(core,"WaitForSingleObject",(void*)quick_wait,(void**)&ask_wait);
 }
 
-/* One lock per call, once a second, between two frames: has another program opened it? */
-static void check_lock(void){
-    static unsigned turn;
-    for(unsigned n=0;n<LOCKS;n++){
-        Lock *l=&lock_table[turn++%LOCKS];
-        if(!l->handle||l->state!=LOCK_QUICK||l->held)continue;
-        if(!one_handle(l->handle)){InterlockedExchange(&l->state,LOCK_SHARED);report.chores.lock_shared++;}
-        return;
-    }
-}
-
 /* Called on the game's main thread, before its first frame. */
 static void chores_ready(HMODULE main,HMODULE core,HMODULE input,HMODULE net){
-    if(!chore_thread){chore_thread=GetCurrentThreadId();InitializeCriticalSection(&net_lock);}
+    chore_thread=GetCurrentThreadId();InitializeCriticalSection(&net_lock);
     if(net&&take_import(net,"DeviceIoControl",(void*)quick_control,(void**)&ask_control))report.chores.state|=CHORE_NETWORK;
     if(main&&take_import(main,"GetSystemMetrics",(void*)quick_metric,(void**)&ask_metric))report.chores.state|=CHORE_WINDOW;
     if(main&&input&&import_slot(input,"MsgWaitForMultipleObjectsEx")&&take_import(main,"PeekMessageA",(void*)seen_message,(void**)&ask_message)&&
         take_import(input,"MsgWaitForMultipleObjectsEx",(void*)quick_events,(void**)&ask_events))report.chores.state|=CHORE_INPUT;
     if(core&&quick_locks(core))report.chores.state|=CHORE_LOCKS;
 }
-/* Called on the game's main thread once a second, between two frames. */
-static void chores_second(void){
-    static unsigned tries;
-    if(!chore_thread)return;
-    /* The library may look at the network for the first time only after the game has started. */
-    if(!(report.chores.state&CHORE_NETWORK)&&tries<600){
-        HMODULE net=GetModuleHandleW(L"nsi.dll");tries++;if(net)chores_ready(NULL,NULL,NULL,net);
-    }
-    if(report.chores.state&CHORE_LOCKS)check_lock();
-}
+/* Comes with iphlpapi.dll, which the library may not have loaded yet. Loading it here also keeps it. */
+static HMODULE net_module(void){return LoadLibraryW(L"iphlpapi.dll")?GetModuleHandleW(L"nsi.dll"):NULL;}
 /* Wine's own parts of Windows are the ones that this is made for. */
 static BOOL under_wine(void){return GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=NULL;}
 #endif

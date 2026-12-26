@@ -113,69 +113,76 @@ static int input(void){
 
 #endif
 /* ---- Locks ---- */
-static HANDLE lock;static volatile LONG inside,overlaps,wrong,rival_done,go;static unsigned total;
-static void guarded(unsigned spin){
-    if(WaitForSingleObject(lock,INFINITE)!=WAIT_OBJECT_0)InterlockedIncrement(&wrong);
+static HANDLE lock;static const char *second_handle;static volatile LONG inside,overlaps,wrong,rival_done,go;static unsigned total;
+static void guarded(HANDLE handle,unsigned spin){
+    if(WaitForSingleObject(handle,INFINITE)!=WAIT_OBJECT_0)InterlockedIncrement(&wrong);
     if(InterlockedIncrement(&inside)!=1)InterlockedIncrement(&overlaps);
     total++;for(volatile unsigned n=0;n<spin;n++){}
     InterlockedDecrement(&inside);
-    if(!ReleaseMutex(lock))InterlockedIncrement(&wrong);
+    if(!ReleaseMutex(handle))InterlockedIncrement(&wrong);
 }
 static DWORD WINAPI rival(void *start){
     while(!go){}
     for(volatile unsigned n=0;n<(unsigned)(uintptr_t)start;n++){}
-    for(unsigned n=0;n<40;n++)guarded(200);
+    HANDLE mine=second_handle?CreateMutexA(NULL,FALSE,second_handle):lock;
+    for(unsigned n=0;n<40;n++)guarded(mine,200);
+    if(second_handle)CloseHandle(mine);
     InterlockedExchange(&rival_done,1);return 0;
 }
 /* Asks the kernel itself, past the import slots, from another thread. */
 static DWORD (WINAPI *kernel_wait)(HANDLE,DWORD);static BOOL (WINAPI *kernel_release)(HANDLE);
+static HANDLE (WINAPI *kernel_open)(DWORD,BOOL,const char*);
 static DWORD WINAPI outsider(void *handle){DWORD r=kernel_wait(handle,60);if(r==WAIT_OBJECT_0)kernel_release(handle);return r;}
 static DWORD from_outside(HANDLE handle){
     DWORD answer=WAIT_FAILED;HANDLE thread=CreateThread(NULL,0,outsider,handle,0,NULL);
     WaitForSingleObject(thread,INFINITE);GetExitCodeThread(thread,&answer);CloseHandle(thread);return answer;
 }
+static void use(HANDLE handle,unsigned times){for(unsigned n=0;n<times;n++){if(WaitForSingleObject(handle,100))wrong++;if(!ReleaseMutex(handle))wrong++;}}
+static DWORD while_held(HANDLE handle){WaitForSingleObject(handle,100);DWORD seen=from_outside(handle);ReleaseMutex(handle);return seen;}
 static int locks(void){
-    HMODULE k=GetModuleHandleW(L"kernel32.dll");kernel_wait=(void*)GetProcAddress(k,"WaitForSingleObject");kernel_release=(void*)GetProcAddress(k,"ReleaseMutex");
+    HMODULE k=GetModuleHandleW(L"kernel32.dll");kernel_wait=(void*)GetProcAddress(k,"WaitForSingleObject");
+    kernel_release=(void*)GetProcAddress(k,"ReleaseMutex");kernel_open=(void*)GetProcAddress(k,"OpenMutexA");
     help(NULL,GetModuleHandleW(NULL),NULL,NULL,0);
     unsigned rounds=80;double alone=0,kernel=0;DWORD quick=0,shared=0;
     for(unsigned r=0;r<rounds;r++){
-        lock=CreateMutexW(NULL,FALSE,NULL);inside=rival_done=go=0;total=0;
-        double t=now_ms();for(unsigned n=0;n<400;n++)guarded(0);
+        /* The library's locks have names. In every second round the other thread opens the lock by its name. */
+        second_handle=r&1?"LsbChoresLock":NULL;
+        lock=CreateMutexA(NULL,FALSE,second_handle);inside=rival_done=go=0;total=0;
+        double t=now_ms();for(unsigned n=0;n<400;n++)guarded(lock,0);
         if(!r)kernel=now_ms()-t;
         /* By now the kernel is left out. Nested use, as the library does it. */
         t=now_ms();
         for(unsigned n=0;n<1000;n++){if(WaitForSingleObject(lock,INFINITE)||WaitForSingleObject(lock,0))wrong++;total++;if(!ReleaseMutex(lock)||!ReleaseMutex(lock))wrong++;}
         alone+=now_ms()-t;
-        if(!r){WaitForSingleObject(lock,INFINITE);quick=from_outside(lock);ReleaseMutex(lock);}
-        /* A second thread wants the lock while this one keeps using it. */
+        if(!r)quick=while_held(lock);
+        /* A second thread wants the lock while this one keeps using it, for longer at first than a trip to the kernel takes. */
         HANDLE thread=CreateThread(NULL,0,rival,(void*)(uintptr_t)(r*37),0,NULL);
-        go=1;unsigned n=0;while(!rival_done||n<200){guarded(n%7*50);n++;}
+        go=1;unsigned n=0;while(!rival_done||n<200){guarded(lock,n<10?300000:n%7*50);n++;}
         WaitForSingleObject(thread,INFINITE);CloseHandle(thread);
         if(total!=400+1000+n+40)InterlockedIncrement(&overlaps); /* a count was lost */
-        if(!r){WaitForSingleObject(lock,INFINITE);shared=from_outside(lock);ReleaseMutex(lock);}
+        if(!r)shared=while_held(lock);
         CloseHandle(lock);
     }
     /* A closed lock's number may come back as something that is not a lock. */
     HANDLE event=CreateEventW(NULL,TRUE,FALSE,NULL);DWORD empty=WaitForSingleObject(event,5);SetEvent(event);DWORD set=WaitForSingleObject(event,5);
     if(empty!=WAIT_TIMEOUT||set!=WAIT_OBJECT_0||ReleaseMutex(event))wrong++;
     CloseHandle(event);
-    /* The library's locks have names. While there is one handle, nobody else can use them. */
-    DWORD named=0,opened=0,open=0;
-    for(unsigned two=0;two<2;two++){
-        HANDLE own=CreateMutexW(NULL,FALSE,two?L"LsbChoresOpen":L"LsbChoresNamed"),other=two?OpenMutexW(SYNCHRONIZE,FALSE,L"LsbChoresOpen"):NULL;
-        for(unsigned n=0;n<700;n++){if(WaitForSingleObject(own,100))wrong++;if(!ReleaseMutex(own))wrong++;}
-        WaitForSingleObject(own,100);DWORD seen=from_outside(own);ReleaseMutex(own);
-        if(two)open=seen;
-        else{ /* somebody opens it later: from the next second on, the kernel has it again */
-            named=seen;other=OpenMutexW(SYNCHRONIZE,FALSE,L"LsbChoresNamed");publish();
-            WaitForSingleObject(own,100);opened=from_outside(own);ReleaseMutex(own);
-        }
-        if(ReleaseMutex(own)||GetLastError()!=ERROR_NOT_OWNER||!other)wrong++;
-        CloseHandle(other);CloseHandle(own);
-    }
-    printf("LSB_CHORES locks rounds=%u overlaps=%ld wrong=%ld left_out=%lu shared=%lu named=%lu opened=%lu open=%lu kernel_us=%.3f alone_us=%.3f\n",rounds,(long)overlaps,(long)wrong,
-        (unsigned long)quick,(unsigned long)shared,(unsigned long)named,(unsigned long)opened,(unsigned long)open,kernel*1000/400,alone*1000/(rounds*2000.0));
-    return overlaps||wrong||quick!=WAIT_OBJECT_0||shared!=WAIT_TIMEOUT||named!=WAIT_OBJECT_0||opened!=WAIT_TIMEOUT||open!=WAIT_TIMEOUT;
+    /* Another program opens one: a second later at most, the kernel has it again. */
+    HANDLE one=CreateMutexA(NULL,FALSE,"LsbChoresNamed");use(one,700);DWORD named=while_held(one);
+    HANDLE other=kernel_open(SYNCHRONIZE,FALSE,"LsbChoresNamed");Sleep(1100);DWORD opened=while_held(one);
+    if(ReleaseMutex(one)||GetLastError()!=ERROR_NOT_OWNER||!other)wrong++;
+    CloseHandle(other);CloseHandle(one);
+    /* Another program has had it from the start: always the kernel's. */
+    one=CreateMutexA(NULL,FALSE,"LsbChoresOpen");other=kernel_open(SYNCHRONIZE,FALSE,"LsbChoresOpen");use(one,700);DWORD open=while_held(one);
+    CloseHandle(other);CloseHandle(one);
+    /* This thread opens its own lock once more while it holds it: held in the kernel at once, and until it lets go. */
+    one=CreateMutexA(NULL,FALSE,"LsbChoresTwice");use(one,700);WaitForSingleObject(one,100);WaitForSingleObject(one,100);
+    other=CreateMutexA(NULL,FALSE,"LsbChoresTwice");DWORD twice=from_outside(other);
+    if(!ReleaseMutex(one)||from_outside(other)!=WAIT_TIMEOUT||!ReleaseMutex(one)||ReleaseMutex(one)||from_outside(other)!=WAIT_OBJECT_0)wrong++;
+    CloseHandle(other);CloseHandle(one);
+    printf("LSB_CHORES locks rounds=%u overlaps=%ld wrong=%ld left_out=%lu shared=%lu named=%lu opened=%lu open=%lu twice=%lu kernel_us=%.3f alone_us=%.3f\n",rounds,(long)overlaps,(long)wrong,
+        (unsigned long)quick,(unsigned long)shared,(unsigned long)named,(unsigned long)opened,(unsigned long)open,(unsigned long)twice,kernel*1000/400,alone*1000/(rounds*2000.0));
+    return overlaps||wrong||quick!=WAIT_OBJECT_0||shared!=WAIT_TIMEOUT||named!=WAIT_OBJECT_0||opened!=WAIT_TIMEOUT||open!=WAIT_TIMEOUT||twice!=WAIT_TIMEOUT;
 }
 
 /* ---- Client ---- */
@@ -223,7 +230,7 @@ static int client(void){
         IDirectInputDevice8_SetDataFormat(keyboard,&c_dfDIKeyboard);IDirectInputDevice8_SetCooperativeLevel(keyboard,w,DISCL_BACKGROUND|DISCL_NONEXCLUSIVE);
         IDirectInputDevice8_SetProperty(keyboard,DIPROP_BUFFERSIZE,&room.diph);IDirectInputDevice8_Acquire(keyboard);
     }
-    for(unsigned n=0;n<4;n++)own[n]=CreateMutexW(NULL,FALSE,NULL);
+    for(unsigned n=0;n<4;n++)own[n]=CreateMutexA(NULL,FALSE,NULL);
     look_at_network();show("alone",play(5,1));
     help(GetModuleHandleW(NULL),GetModuleHandleW(NULL),di,GetModuleHandleW(L"nsi.dll"),3000);
     show("helped",play(16,8));

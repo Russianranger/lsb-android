@@ -74,5 +74,5 @@ A synthetic game (`tests/windows/frame-loop.h`) paces its frames like the client
 ## Next
 
 1. Done in 0.10.0: the step is known and answered from memory, with [steady 30, 60 or automatic](frame-rate-0.10.0.md). **Proven on the Thor means 29.9 FPS or better over ten minutes in town, without the once-a-second stall, and with a working fan.**
-2. The next recording, with 0.10.0, shows what is left of the main thread's time. It waited in a futex for about a quarter of it, inside calls that 0.9.1 did not measure.
+2. The next recording, with 0.10.0, shows what is left. In normal frames too, the main thread spent about a quarter of its time waiting in a futex.
 3. Holding 60 in towns, starting from `work_ms`.

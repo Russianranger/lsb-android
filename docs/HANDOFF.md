@@ -4,11 +4,11 @@ Continue on `feature/60-fps`. Its PR into `main` contains everything from PR #14
 
 [How it works, what was measured, how to read it](frame-rate-0.10.0.md) · [Release notes](RELEASE-NOTES-0.10.0.md) · [Test route](TESTING-0.10.0.md)
 
-**State.** Steady 30, 60 and automatic are done and tested with a model of the client's timing: on Windows, and on ARM with FEX and Box64. The real client and the Thor are not tested. The owner's Thor has a broken fan, so nobody should ask for a long run at 60 until it is repaired. The game's own 30 FPS stays the default until then.
+**State.** Steady 30, 60 and automatic are done and tested with a model of the client's timing: on Windows, and on ARM with FEX and Box64. The stall once a second is named and removed: PlayOnline's library asks for the network interfaces, and `windows/game-chores.h` answers from memory. That is tested with the official library inside PRoot. The real client and the Thor are not tested. The owner's Thor has a broken fan, so nobody should ask for a long run at 60 until it is repaired. The game's own 30 FPS stays the default until then.
 
-**The first session on the device decides what comes next.** `frame-rate.json` says whether the client was recognised. `at_60.work_ms` says whether a town fits into 16.7 ms. `frame-profile.json` still has to name the once-a-second stall; the control only hides its cost.
+**The first session on the device decides what comes next.** `frame-rate.json` says whether the client was recognised. `at_60.work_ms` says whether a town fits into 16.7 ms. `chores` in the same file counts the calls that no longer go to Wine's server, and `frame-profile.json`, recorded with 30 FPS steady, must not show the stall any more.
 
-**Rules, with one exception to the old ones.** Game files are never changed. In memory, the opt-in parts redirect pointers, and `windows/frame-rate.c` replaces one six-byte instruction, only when a frame rate is chosen and only after every check in `attach()` and `recognised()` has passed. Do not add a second place without the same care, and keep byte shapes out of the documentation. A launch with the game's own timing must stay free of all of it. FEX keeps its strict memory ordering. Code that runs inside the game must not save the floating point state with `FXSAVE`: FEX 2510 gives the stack back in another order. Leave the x87 stack alone instead, and let `frame-rate-check.exe state` prove it on both translators.
+**Rules, with one exception to the old ones.** Game files are never changed. In memory, the opt-in parts redirect import pointers and interface methods, and `windows/frame-rate.c` replaces one six-byte instruction, only when a frame rate is chosen and only after every check in `attach()` and `recognised()` has passed. Do not add a second place without the same care, and keep byte shapes out of the documentation. A launch with the game's own timing must stay free of all of it. FEX keeps its strict memory ordering. Code that runs inside the game must not save the floating point state with `FXSAVE`: FEX 2510 gives the stack back in another order. Leave the x87 stack alone instead, and let `frame-rate-check.exe state` prove it on both translators.
 
 **Keep in step:** `windows/frame-rate.c`, `runtime/frame_rate.py` and `FrameRateControl.java` share one file layout; `test_frame_rate.py` compares the first two. `windows/game-modules.h` is shared by the control and the stall profile.
 
@@ -24,7 +24,7 @@ Part of 0.10.0. It was built and signed, but never released by itself.
 
 [What the logs show, how the profile works, how to read it](frame-stalls-0.9.1.md) · [Release notes](RELEASE-NOTES-0.9.1.md) · [Test route](TESTING-0.9.1.md)
 
-**State.** The profile, the server's lower priority and the 720-line window are done. The fix for the once-a-second stall waits for one `frame-profile.json` from the Thor: `finding` names the step. Do not guess at a fix before that.
+**State.** The profile, the server's lower priority and the 720-line window are done. The recording of 25 December 2026 led to the cause of the once-a-second stall, and 0.10.0 removes it.
 
 **Rules that still hold.** Game files are never changed, only a temporary loader copy and pointers in the running process. Diagnostics hold fixed labels and numbers. Never read the game's command line, because it holds the login: find the process by its kernel name. Keep `windows/frame-profile.c` and `runtime/frame_profile.py` in step; `test_frame_profile.py` compares both layouts.
 
