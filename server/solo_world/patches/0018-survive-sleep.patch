@@ -1,0 +1,126 @@
+diff --git a/src/map/map_session.cpp b/src/map/map_session.cpp
+index 4e0e23b..40b5db3 100644
+--- a/src/map/map_session.cpp
++++ b/src/map/map_session.cpp
+@@ -61,6 +61,6 @@ void MapSession::tapLastUpdate()
+ {
+     if (!forceLinkDead)
+     {
+-        last_update = earth_time::now();
++        last_update = timer::now();
+     }
+ }
+diff --git a/src/map/map_session.h b/src/map/map_session.h
+index 7d6eb60..44eb583 100644
+--- a/src/map/map_session.h
++++ b/src/map/map_session.h
+@@ -50,7 +50,7 @@ struct MapSession
+     uint16                       server_packet_id   = 0;  // id of the last packet sent by the server
+     NetworkBuffer                server_packet_data = {}; // data of the packet, which was previously sent to the client
+     size_t                       server_packet_size = 0;  // the size of the packet that was previously sent to the client
+-    earth_time::time_point       last_update        = {}; // time of last packet recv
++    timer::time_point            last_update        = {}; // time of last packet recv. Monotonic: it stands still while the device sleeps
+     blowfish_t                   blowfish           = {}; // unique decypher keys, these are the currently expected keys
+     std::unique_ptr<CCharEntity> PChar;                   // game char
+     uint8                        shuttingDown       = 0;  // prevents double session closing
+diff --git a/src/map/map_session_container.cpp b/src/map/map_session_container.cpp
+index 1691ace..f0ec61f 100644
+--- a/src/map/map_session_container.cpp
++++ b/src/map/map_session_container.cpp
+@@ -205,7 +205,7 @@ void MapSessionContainer::cleanupSessions(IPP mapIPP)
+         auto& map_session_data = it->second;
+ 
+         auto* PChar = map_session_data->PChar.get();
+-        auto  now   = earth_time::now();
++        auto  now   = timer::now();
+ 
+         if (now > map_session_data->last_update + 5s)
+         {
+@@ -310,7 +310,7 @@ void MapSessionContainer::cleanupSessions(IPP mapIPP)
+         {
+             auto& map_session_data = pair.second;
+ 
+-            auto now = earth_time::now();
++            auto now = timer::now();
+ 
+             if (now > map_session_data->last_update + std::chrono::seconds(timeoutSetting))
+             {
+diff --git a/src/map/time_server.cpp b/src/map/time_server.cpp
+index 5b8b5bc..a31489c 100644
+--- a/src/map/time_server.cpp
++++ b/src/map/time_server.cpp
+@@ -49,9 +49,8 @@ auto time_server(Scheduler& scheduler, MapConfig config) -> Task<void>
+     // Uses the JST equivalent of the current timer tick. (steady_clock -> system_clock)
+ 
+     // Earth time points
+-    const auto jstTime    = earth_time::time_point(timer::to_utc(tick));
+-    const auto jstHour    = earth_time::jst::get_hour(jstTime);
+-    const auto jstWeekday = earth_time::jst::get_weekday(jstTime);
++    const auto jstTime = earth_time::time_point(timer::to_utc(tick));
++    const auto jstHour = earth_time::jst::get_hour(jstTime);
+ 
+     // Static variable for the next tick
+     static auto nextHourlyTick = std::chrono::ceil<std::chrono::hours>(jstTime);
+@@ -59,11 +58,20 @@ auto time_server(Scheduler& scheduler, MapConfig config) -> Task<void>
+     // Hourly ticks
+     if (jstTime >= nextHourlyTick)
+     {
+-        if (jstHour == 0)
++        // A handheld can sleep through midnight. Look at every midnight since the last hourly tick, not only at the current hour.
++        bool newDay  = false;
++        bool newWeek = false;
++        for (auto midnight = earth_time::jst::get_next_midnight(nextHourlyTick); midnight <= jstTime; midnight += std::chrono::hours(24))
++        {
++            newDay = true;
++            newWeek |= earth_time::jst::get_weekday(midnight) == 1;
++        }
++
++        if (newDay)
+         {
+             // Daily tick (midnight JST)
+             ShowDebugFmt("Daily tick... (current tick: {})", tickNum);
+-            if (jstWeekday == 1)
++            if (newWeek)
+             {
+                 // Weekly tick (Monday JST)
+                 ShowDebugFmt("Weekly tick... (current tick: {})", tickNum);
+diff --git a/src/world/time_server.cpp b/src/world/time_server.cpp
+index 78c270a..ecc6020 100644
+--- a/src/world/time_server.cpp
++++ b/src/world/time_server.cpp
+@@ -42,9 +42,8 @@ auto time_server(const WorldEngine* worldServer) -> Task<void>
+     // Uses the JST equivalent of the current timer tick. (steady_clock -> system_clock)
+ 
+     // Earth time points
+-    const auto jstTime    = earth_time::time_point(timer::to_utc(tick));
+-    const auto jstHour    = earth_time::jst::get_hour(jstTime);
+-    const auto jstWeekday = earth_time::jst::get_weekday(jstTime);
++    const auto jstTime = earth_time::time_point(timer::to_utc(tick));
++    const auto jstHour = earth_time::jst::get_hour(jstTime);
+ 
+     // Static variable for the next tick
+     static auto nextHourlyTick = std::chrono::ceil<std::chrono::hours>(jstTime);
+@@ -52,12 +51,21 @@ auto time_server(const WorldEngine* worldServer) -> Task<void>
+     // Hourly ticks
+     if (jstTime >= nextHourlyTick)
+     {
++        // A handheld can sleep through midnight. Look at every midnight since the last hourly tick, not only at the current hour.
++        bool newDay  = false;
++        bool newWeek = false;
++        for (auto midnight = earth_time::jst::get_next_midnight(nextHourlyTick); midnight <= jstTime; midnight += std::chrono::hours(24))
++        {
++            newDay = true;
++            newWeek |= earth_time::jst::get_weekday(midnight) == 1;
++        }
++
+         ShowDebugFmt("1-hour tick... (current tick: {})", tickNum);
+-        if (jstHour == 0)
++        if (newDay)
+         {
+             // Daily tick (midnight JST)
+             ShowDebugFmt("Daily tick... (current tick: {})", tickNum);
+-            if (jstWeekday == 1)
++            if (newWeek)
+             {
+                 // Weekly tick (Monday JST)
+                 ShowDebugFmt("Weekly tick... (current tick: {})", tickNum);

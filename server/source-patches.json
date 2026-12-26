@@ -75,5 +75,33 @@
     "path": "src/profile/profile_engine.cpp",
     "before": "        auto [ec, socket] = co_await acceptor.async_accept(asio::as_tuple(asio::use_awaitable));",
     "after": "        // Keep the accepted tuple named across the coroutine suspension.\n        auto acceptResult = co_await acceptor.async_accept(asio::as_tuple(asio::use_awaitable));\n        auto& ec = std::get<0>(acceptResult);\n        auto& socket = std::get<1>(acceptResult);"
+  },
+  {
+    "id": "loopback-only-login",
+    "group": "loopback-only-listeners",
+    "path": "src/login/handler.h",
+    "before": "acceptor_(scheduler_.mainContext(), asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port))",
+    "after": "acceptor_(scheduler_.mainContext(), asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), port))"
+  },
+  {
+    "id": "loopback-only-search",
+    "group": "loopback-only-listeners",
+    "path": "src/search/search_listener.h",
+    "before": "acceptor_(scheduler_.mainContext(), asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port))",
+    "after": "acceptor_(scheduler_.mainContext(), asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), port))"
+  },
+  {
+    "id": "loopback-only-profile",
+    "group": "loopback-only-listeners",
+    "path": "src/profile/profile_engine.cpp",
+    "before": "asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port)",
+    "after": "asio::ip::tcp::endpoint(asio::ip::address_v4::loopback(), port)"
+  },
+  {
+    "id": "loopback-only-map",
+    "group": "loopback-only-listeners",
+    "path": "src/map/map_socket.cpp",
+    "before": "asio::ip::udp::endpoint listenEndpoint(asio::ip::udp::v4(), port_);",
+    "after": "asio::ip::udp::endpoint listenEndpoint(asio::ip::address_v4::loopback(), port_);"
   }
 ]

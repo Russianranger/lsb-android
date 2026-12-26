@@ -20,7 +20,7 @@ PATCHES = ("0001-personal-squad.patch", "0002-auction-demand.patch",
            "0011-guild-opening-stock.patch", "0012-selective-quest-waits.patch",
            "0013-mate-weapon-effects.patch", "0014-mate-tactics.patch",
            "0015-monarch-linn-rewards.patch", "0016-mate-encounters.patch",
-           "0017-clean-shutdown.patch")
+           "0017-clean-shutdown.patch", "0018-survive-sleep.patch")
 MODULES = ("handheld_solo", "handheld_squad", "handheld_pit")
 ASSETS = Path(__file__).resolve().parent
 # An exported source can already contain the managed files of an earlier release.
