@@ -53,6 +53,10 @@ def check_rate(case,request,report):
     else:assert play['fps']>50 and rate['at_60']['fps']>50 and rate['at_30']['seconds']>=1,(seen,rate)
     # One late frame a second is the stall itself.
     if os.environ.get('LSB_TEST_PACING')!='loose':assert rate.get('at_60',rate['at_30'])['late_percent']<5,rate
+    # What the client asks for again and again is answered inside the game, also with both recorders around it.
+    regular=rate['chores'];assert all(part['active'] for part in regular.values()),regular
+    assert regular['network']['from_memory']>=15 and regular['network']['refreshed']>=1 and regular['window']['from_memory']>=100,regular
+    assert regular['input']['left_out']>=100 and regular['locks']['found']==3 and regular['locks']['without_kernel']>=1000 and not regular['locks']['shared'],regular
     assert report['frame_rate']['policy']=='temporary_import_copy',report
     assert not (SESSION/'frame-rate.bin').exists(),'shared settings were not removed'
     if RATE[case][1]:

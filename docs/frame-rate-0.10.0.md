@@ -89,7 +89,7 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 | Locks, input and window size, a model of one frame | 0.90 ms | 0.02 ms |
 | The same without the filter | 4.51 ms | 0.05 ms |
 
-The library is the one from Square Enix's public installer, driven by a small test program. It is not part of this repository. In 80 rounds, two threads that wanted the same lock never held it at the same time. Three deliberately broken versions fail that test.
+The library is the one from Square Enix's public installer, driven by a small test program. It is not part of this repository. In 80 rounds, two threads that wanted the same lock never held it at the same time. Three deliberately broken versions fail that test. The launch tests go through the whole start with a stand-in client that asks all four kinds of questions, also with both recorders on.
 
 **On ARM** (Neoverse N2, FEX, DXVK 2.7.1), with a synthetic scene of a busy town's 12,200 Direct3D calls:
 

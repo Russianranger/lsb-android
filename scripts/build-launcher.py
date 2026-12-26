@@ -34,7 +34,7 @@ build('windows/ddraw-check.c', probes/'ddraw-check.exe', ['-lddraw','-ldxguid','
 if args.tests:
     tests = root/'out/windows-tests'; tests.mkdir(parents=True, exist_ok=True)
     build('windows/launcher.c', tests/'LSB-FFXI-test.exe', ['-DLSB_TEST_MODE', '-Wno-unused-function'])
-    build('tests/windows/client-com-stub.c', tests/'client-com-stub.dll', ['-shared', '-Wl,--kill-at'])
+    build('tests/windows/client-com-stub.c', tests/'client-com-stub.dll', ['-shared', '-Wl,--kill-at', '-ldinput8', '-ldxguid'])
     build('windows/frame-profile.c', tests/'frame-profile.dll', ['-shared', '-Wl,--kill-at', '-O2'])
     build('tests/windows/frame-profile-game.c', tests/'frame-profile-game.dll', ['-shared', '-Wl,--kill-at', '-ldinput8', '-ldxguid'])
     build('tests/windows/frame-profile-check.c', tests/'frame-profile-check.exe', ['-mconsole'])

@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include "frame-loop.h"
 #include "frame-pacer.h"
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
 
 /* Synthetic client-interface fixture for isolated Wine CI prefixes only. */
 static HMODULE module;
@@ -36,6 +38,33 @@ static ULONG STDMETHODCALLTYPE release(IUnknown *self){
     if(((Private)(*(void***)self)[7])()!=0x1234)TerminateProcess(GetCurrentProcess(),98);
     return 1;
 }
+/* What the client asks for again and again. PlayOnline's library is polled once per
+ * frame: ten uses of its locks, which have names, and once a second the table of
+ * network interfaces, through functions that it had looked up by name. */
+__declspec(dllexport) void WINAPI core_poll(void){
+    static HANDLE guard[3];static DWORD (WINAPI *interfaces)(void*,ULONG*,BOOL);static double looked;static BYTE table[65536];
+    if(!guard[0]){
+        for(char n=0;n<3;n++){char name[]="LsbCoreLock0";name[11]+=n;guard[(int)n]=CreateMutexA(NULL,FALSE,name);}
+        HMODULE ip=LoadLibraryA("iphlpapi.dll");interfaces=ip?(void*)GetProcAddress(ip,"GetIfTable"):NULL;
+    }
+    for(unsigned n=0;n<10;n++){WaitForSingleObject(guard[n%3],INFINITE);ReleaseMutex(guard[n%3]);}
+    ULONG size=0;if(interfaces&&now_ms()-looked>=1000){looked=now_ms();interfaces(NULL,&size,FALSE);if(size<=sizeof(table))interfaces(table,&size,FALSE);}
+}
+/* The main module looks at the keyboard twice, and asks for the height of a caption. */
+static void look(HWND window){
+    static IDirectInputDevice8A *keyboard;static BOOL opened;IDirectInput8A *input=NULL;BYTE keys[256];DIDEVICEOBJECTDATA data[8];DWORD items=8;
+    if(!opened){
+        opened=TRUE;DIPROPDWORD room={{sizeof(room),sizeof(room.diph),0,DIPH_DEVICE},32};
+        if(FAILED(DirectInput8Create(GetModuleHandleA(NULL),DIRECTINPUT_VERSION,&IID_IDirectInput8A,(void**)&input,NULL))||
+            FAILED(IDirectInput8_CreateDevice(input,&GUID_SysKeyboard,&keyboard,NULL)))keyboard=NULL;
+        else{
+            IDirectInputDevice8_SetDataFormat(keyboard,&c_dfDIKeyboard);IDirectInputDevice8_SetCooperativeLevel(keyboard,window,DISCL_BACKGROUND|DISCL_NONEXCLUSIVE);
+            IDirectInputDevice8_SetProperty(keyboard,DIPROP_BUFFERSIZE,&room.diph);IDirectInputDevice8_Acquire(keyboard);
+        }
+    }
+    if(keyboard){IDirectInputDevice8_GetDeviceState(keyboard,sizeof(keys),keys);IDirectInputDevice8_GetDeviceData(keyboard,sizeof(*data),data,&items,0);}
+    GetSystemMetrics(SM_CYCAPTION);
+}
 /* Frames with the client's own pacer: a second in the lobby, then ten in the
  * world, with one slow Windows call about once a second. The world's speed and
  * the frame rate are measured here, by the program that is being paced. It opens
@@ -48,12 +77,13 @@ static HRESULT paced_frames(void){
     IDirect3D8 *(WINAPI *create)(UINT)=(void*)GetProcAddress(module,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
     IDirect3DDevice8 *device=NULL;D3DPRESENT_PARAMETERS mode={0};HANDLE never=CreateEventA(NULL,TRUE,FALSE,NULL);
     if(!d3d||!never||FAILED(d3d->lpVtbl->CreateDevice(d3d,0,D3DDEVTYPE_HAL,NULL,0,&mode,&device)))return E_UNEXPECTED;
+    HMODULE core=GetModuleHandleW(L"polcore.dll");void (WINAPI *poll)(void)=core?(void*)GetProcAddress(core,"core_poll"):NULL;if(!poll)return E_UNEXPECTED;
     double fps[2],world[2],start=now_ms();
     for(unsigned part=0;part<2;part++){
         character=part;double moved=0,begun=0,second=now_ms(),last=0,length=part?11000:2000;unsigned frames=0,seen=0;
         for(double entered=now_ms();now_ms()-entered<length;){
-            MSG message;while(PeekMessageW(&message,NULL,0,0,PM_REMOVE))DispatchMessageW(&message);
-            burn(4);
+            MSG message;while(PeekMessageA(&message,NULL,0,0,PM_REMOVE))DispatchMessageA(&message);
+            poll();look(window);burn(4);
             if(part&&now_ms()-second>=1000){second=now_ms();WaitForSingleObject(never,60);}
             device->lpVtbl->Present(device,NULL,NULL,NULL,NULL);
             pace(object_pointer);last=now_ms();
@@ -100,6 +130,8 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
             if(!SetCurrentDirectoryA(cwd))return E_UNEXPECTED;
             SetLastError(1234);return (HRESULT)0x88770000;
         }
+        /* The loader has PlayOnline's library open long before the game starts. */
+        if(kind=='r'&&!LoadLibraryW(L"D:\\PlayOnlineViewer\\viewer\\com\\polcore.dll"))return E_UNEXPECTED;
         HRESULT hr=CoCreateInstance(&cls,NULL,CLSCTX_INPROC_SERVER,&iid,(void**)&inner);
         if(FAILED(hr))return hr;
         typedef HRESULT (WINAPI *Start)(void*,IUnknown*,void*);
