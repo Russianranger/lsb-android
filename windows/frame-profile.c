@@ -37,6 +37,7 @@
 #define FP_GAPS 3u
 #define FP_HISTOGRAM 128u
 #define FP_STALL_MS 48u
+#define FP_STALL_60_MS 28u /* while the frame rate control aims at 60 */
 #define FP_LONG_MS 250u /* Longer frames are loading, not stalls in play. */
 #define FP_SLOW_MS 5u
 #define FP_THUNK 32u
@@ -96,7 +97,8 @@ static struct {uint32_t sp,address,slot,argument[8];uint64_t start;} stack[FP_DE
 static unsigned depth;
 static DWORD game_thread;
 static uint32_t inverse_10us; /* 2^32 / ticks per 10 us, for integer-only scaling */
-static uint64_t slow_ticks,stall_ticks,long_ticks,last_present,last_return;
+static uint64_t slow_ticks,stall_ticks,stall_60_ticks,long_ticks,last_present,last_return;
+static const volatile uint32_t *at_60; /* set by the frame rate control, if there is one */
 static uint32_t last_slot,last_address;
 static struct {uint32_t calls;uint64_t call,sleep,wait,present;Gap gap[FP_GAPS];} frame;
 /* The current frame only: `frame` is the frame number plus one. Zero is before
@@ -179,7 +181,8 @@ static TIMED void next_frame(uint64_t now){
         uint64_t whole=now-last_present,idle=frame.sleep+frame.present;
         uint64_t work=whole>idle?whole-idle:0;
         uint32_t a=tens(whole),b=tens(work),n=report.frames;
-        unsigned class=whole>long_ticks?FRAME_LONG:whole>stall_ticks?FRAME_STALL:FRAME_NORMAL;
+        uint64_t limit=at_60&&*at_60?stall_60_ticks:stall_ticks;
+        unsigned class=whole>long_ticks?FRAME_LONG:whole>limit?FRAME_STALL:FRAME_NORMAL;
         report.frame_times[n%FP_FRAMES][0]=(uint16_t)(a>65535?65535:a);
         report.frame_times[n%FP_FRAMES][1]=(uint16_t)(b>65535?65535:b);
         report.frame_ms[a>=FP_HISTOGRAM*100?FP_HISTOGRAM-1:a/100]++;
@@ -586,7 +589,7 @@ static BOOL calibrate(void){
     report.ticks_per_second=spent*report.qpc_frequency/elapsed;
     if(report.ticks_per_second<1000000u||report.ticks_per_second>100000000000ull)return FALSE;
     slow_ticks=report.ticks_per_second*FP_SLOW_MS/1000;stall_ticks=report.ticks_per_second*FP_STALL_MS/1000;
-    long_ticks=report.ticks_per_second*FP_LONG_MS/1000;
+    long_ticks=report.ticks_per_second*FP_LONG_MS/1000;stall_60_ticks=report.ticks_per_second*FP_STALL_60_MS/1000;
     inverse_10us=(uint32_t)((100000ull<<32)/report.ticks_per_second);
     return inverse_10us!=0;
 }
@@ -600,6 +603,8 @@ static void measure_frame_rate(void){
     HMODULE rate=GetModuleHandleW(L"frame-rate.dll");
     void **wait=rate?(void**)(void*)GetProcAddress(rate,"LsbFrameRateWait"):NULL;
     if(!wait||!executable(*wait))return;
+    at_60=(const volatile uint32_t*)(void*)GetProcAddress(rate,"LsbFrameRateFast");
+    if(at_60)report.stall_ms|=FP_STALL_60_MS<<16;
     int slot=new_slot(MODULE_OTHER,"frame-rate.dll","Sleep",0,*wait);
     if(slot>=0)redirect_later(wait,thunk((uint32_t)slot));
 }

@@ -60,6 +60,8 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 
 **From the program to the screen** (`tests/runtime/paced_display.py`), on ARM with FEX, DXVK 2.7.1 and the capture helper: 60.0 FPS, and all 540 frames of nine seconds arrive in the pixels that Android reads. 95% of them within 17.8 ms of the one before.
 
+**Through PRoot, as on the Thor** (`tests/runtime/paced_frames.py`), with its syscall filter and without: 60.0 FPS, with every frame between 16.5 and 16.9 ms.
+
 **In step with the display** (`tests/DisplayLockTest.java`), simulated at 60 and 120 Hz with clocks that differ by up to 0.09%: without the lock up to 4.5% of all frames are shown too long or not at all, up to 399 in one stretch. With it, none.
 
 **From a late frame on**, a picture waited 5 ms for the old 60 per second capture. It waits 1.5 ms now (`scripts/test-capture-events.py`).
@@ -89,7 +91,7 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 
 `runtime/heat.json` holds Android's throttling status every ten seconds, for every session. The native display report has three new values: `refresh_ms`, `post_before_deadline_ms` and `frames_in_step_percent`.
 
-**Find frame stalls** works together with the control. Its wait counts as sleeping, under the name `frame-rate.dll!Sleep`.
+**Find frame stalls** works together with the control. Its wait counts as sleeping, under the name `frame-rate.dll!Sleep`, and a stall is a frame over 28 ms while the target is 60.
 
 ## What only the device can tell
 

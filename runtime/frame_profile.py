@@ -251,17 +251,20 @@ def analyse(data, sampler=None):
     """The report body. Ranks what the stalls added to a normal frame, not what is merely big."""
     d = Decoder(data)
     head = d.head
+    limit, limit_at_60 = head['stall_ms'] & 0xffff, head['stall_ms'] >> 16
     result = dict(state=[name for i, name in enumerate(STATES) if head['state'] >> i & 1], frames=head['frames'],
-                  stalled_frames=head['stall_frames'], loading_frames=head['long_frames'], stall_ms=[head['stall_ms'], head['long_ms']],
+                  stalled_frames=head['stall_frames'], loading_frames=head['long_frames'], stall_ms=[limit, head['long_ms']],
                   measured_calls=head['calls'], functions=len(d.names), muted=[n['call'] for n in d.names if n['muted']][:32],
                   errors=head['errors'], lost=dict(sites=head['lost_sites'], depth=head['lost_depth']))
+    if limit_at_60:  # with the frame rate control, a stall at 60 is a shorter one
+        result['stall_ms_at_60'] = limit_at_60
     played = head['normal_frames'] + head['stall_frames']
     if not played or not d.rate:
         return dict(result, finding=dict(cause='no_frames', note='No game frame was presented while the profile was on.'))
     normal, stall = average(d, 'normal'), average(d, 'stall')
     times = [(a / 100, b / 100) for a, b in struct.iter_unpack('<HH', d.frame_times())]
     whole = sorted(t[0] for t in times)
-    work = sorted(t[1] for t in times if t[0] <= head['stall_ms'])
+    work = sorted(t[1] for t in times if t[0] <= limit)
     result['fps'] = dict(average=played / ((head['normal_whole'] + head['stall_whole']) / d.rate),
                          without_stalls=1000 / normal['whole'] if normal['whole'] else None, loading_excluded=True)
     result['frame_ms'] = dict(median=whole[len(whole) // 2], p95=whole[int(len(whole) * .95)], p99=whole[int(len(whole) * .99)])
@@ -300,7 +303,7 @@ def analyse(data, sampler=None):
             result['finding']['worker_call'] = result['other_threads'][0]['call']
         result['recent_stalls'] = [dict({k: v for k, v in s.items() if k != 'start'}, at_s=d.clock(s['start'])) for s in short[-40:]]
     else:
-        result['finding'] = dict(cause='no_stalls', note='No frame in play took longer than %d ms.' % head['stall_ms'])
+        result['finding'] = dict(cause='no_stalls', note='No frame in play took longer than %d ms%s.' % (limit, ', or %d ms at 60 FPS' % limit_at_60 if limit_at_60 else ''))
     if sampler is not None:
         window = lambda s: (d.clock(s['start']), d.clock(s['start']) + s['ms'] / 1000)
         result['kernel'] = sampler.explain([window(s) for s in short], [window(s) for s in stalls if s['ms'] > head['long_ms']])

@@ -2,8 +2,8 @@
 of the client's pacer runs at an even 60 with its world at real speed, and waits for a
 worker thread are short. A step of a live session, or a session of its own.
 
-PRoot without its syscall filter stops every system call, and wakes some sleepers 10 to
-30 ms late. LSB_TEST_PACING=loose asks for the same behavior there, not the same numbers."""
+PRoot without its syscall filter handles every system call itself. LSB_TEST_PACING=loose
+asks for the same behavior there and leaves more room in the numbers."""
 import json,os,re,sys,uuid
 from pathlib import Path
 sys.path.insert(0,'/opt/lsb')

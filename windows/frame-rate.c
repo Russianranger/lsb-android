@@ -85,6 +85,8 @@ static struct {BOOL fast;uint32_t slow,good,wait,pause,settle,hold;} judge={TRUE
 NTSYSAPI NTSTATUS NTAPI NtDelayExecution(BOOLEAN,const LARGE_INTEGER*);
 /* A pointer, so that the frame profile can book this wait as waiting. */
 __declspec(dllexport) NTSTATUS (NTAPI *LsbFrameRateWait)(BOOLEAN,const LARGE_INTEGER*)=NtDelayExecution;
+/* 1 while the target is 60. A shorter frame is a stall for the profile then. */
+__declspec(dllexport) volatile uint32_t LsbFrameRateFast;
 static INTEGER uint64_t clock_now(void){LARGE_INTEGER value;QueryPerformanceCounter(&value);return (uint64_t)value.QuadPart;}
 static INTEGER uint64_t from_us(uint32_t us){return second*us/1000000u;}
 static INTEGER uint32_t to_ns(uint64_t ticks){uint64_t ns=ticks*1000000000ull/second;return ns>0xffffffffu?0xffffffffu:(uint32_t)ns;}
@@ -211,7 +213,7 @@ static INTEGER void fr_frame(uint8_t *object){
         report.first_divisor=*(uint32_t*)(object+AT_DIVISOR);started=current.start=arrived;
     }else if(object!=*frame_object){ /* never seen; give the client its own pace back */
         if(*(uint32_t*)(object+AT_DIVISOR)==0)*(uint32_t*)(object+AT_DIVISOR)=2;
-        report.unavailable=NO_OBJECT;publish(arrived);return;
+        LsbFrameRateFast=0;report.unavailable=NO_OBJECT;publish(arrived);return;
     }
     uint32_t mode=shared->mode;if(mode>=MODES)mode=MODE_30;
     BOOL world=!character||*character!=0;
@@ -219,6 +221,7 @@ static INTEGER void fr_frame(uint8_t *object){
     if(!world){target=AT_30;hold=HOLD_LOBBY;} /* the lobby counts frames that were made for 30 */
     else if(mode==MODE_30){target=AT_30;hold=HOLD_CHOSEN;}
     else if(mode==MODE_AUTO&&!judge.fast){target=AT_30;hold=judge.hold;}
+    LsbFrameRateFast=target==AT_60;
 
     uint64_t unit=frame_q8(),now=pace(arrived,target==AT_60?unit:unit*2);
     uint64_t work=arrived-started,elapsed=now-started;started=now;

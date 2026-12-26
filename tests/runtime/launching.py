@@ -51,15 +51,15 @@ def check_rate(case,request,report):
     assert seen['divisor']==0 and .99<play['world']<1.01 and 99<rate['world_speed_percent']<101,(seen,rate)
     if case=='rate-30':assert 27.5<play['fps']<30.5 and 'at_60' not in rate,(seen,rate)
     else:assert play['fps']>50 and rate['at_60']['fps']>50 and rate['at_30']['seconds']>=1,(seen,rate)
-    # One late frame a second is the stall itself. PRoot without its filter adds a few.
+    # One late frame a second is the stall itself.
     if os.environ.get('LSB_TEST_PACING')!='loose':assert rate.get('at_60',rate['at_30'])['late_percent']<5,rate
     assert report['frame_rate']['policy']=='temporary_import_copy',report
     assert not (SESSION/'frame-rate.bin').exists(),'shared settings were not removed'
     if RATE[case][1]:
         # Its wait has to count as waiting, and the slow call must still be found. It need not
-        # come first: without the syscall filter, PRoot wakes some sleepers late as well.
+        # come first: a busy machine can wake a sleeper late as well.
         frames=json.loads((LOGS/'frame-profile.json').read_text())
-        assert frames['session_id']==request['session_id'] and not frames['errors'],frames
+        assert frames['session_id']==request['session_id'] and not frames['errors'] and frames['stall_ms_at_60']==28,frames
         slow=[c for c in frames['suspects'] if c['call'].endswith('!WaitForSingleObject')]
         assert slow and 950<=slow[0]['slow_every_ms']<=1500 and slow[0]['max_ms']>=50,frames['suspects']
         assert any(c['call']=='frame-rate.dll!Sleep' and c['waits'] for c in frames['busiest_calls']),frames['busiest_calls']

@@ -144,6 +144,8 @@ class Findings(unittest.TestCase):
         self.assertEqual(fp.analyse(Report(0,0,0).bytes())['finding']['cause'],'no_frames')
         r=Report(stall=0,long=0);r.average('normal',whole=33.4,call=30,sleep=20);r.times=[(3340,1340)]*1000
         self.assertEqual(fp.analyse(r.bytes())['finding']['cause'],'no_stalls')
+        self.assertNotIn('stall_ms_at_60',fp.analyse(r.bytes()));r.head['stall_ms']|=28<<16;fast=fp.analyse(r.bytes())
+        self.assertEqual((fast['stall_ms'],fast['stall_ms_at_60'],fast['work_ms']['median']),([48,250],28,13.4));self.assertIn('28 ms at 60 FPS',fast['finding']['note'])
         r=Report(long=0);r.average('normal',whole=33.4,call=30);r.average('stall',whole=73.4,call=54);r.times=[(3340,1340)]*1030
         for n in range(6):r.site(r.slot(b'KERNEL32.dll',b'Call%d'%n),MAIN|n,usual=0,stalled=4,stalls=5)
         for n in range(30):r.stall(n,1000*n,73.4)
