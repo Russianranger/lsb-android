@@ -1,6 +1,6 @@
 /* Real window geometry and a partial-failure rollback, no game assets. */
 #include <windows.h>
-static BOOL fail_position;
+static BOOL fail_position,clamp,refuse_growth;
 static BOOL WINAPI position_fixture(HWND w,HWND after,int x,int y,int cx,int cy,UINT flags){
     if(fail_position){fail_position=FALSE;SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
     return SetWindowPos(w,after,x,y,cx,cy,flags);
@@ -15,13 +15,15 @@ static LRESULT CALLBACK fixture_window(HWND w,UINT message,WPARAM wp,LPARAM lp){
     LRESULT result=DefWindowProcW(w,message,wp,lp);
     /* Hosted Windows desktops may be narrower than 1280. Permit the fixture's
      * requested client size instead of letting creation clamp to that desktop. */
-    if(message==WM_GETMINMAXINFO){MINMAXINFO *limits=(MINMAXINFO*)lp;limits->ptMaxTrackSize.x=limits->ptMaxTrackSize.y=8192;}
+    if(message==WM_GETMINMAXINFO&&!clamp){MINMAXINFO *limits=(MINMAXINFO*)lp;limits->ptMaxTrackSize.x=limits->ptMaxTrackSize.y=8192;}
+    if(message==WM_WINDOWPOSCHANGING&&refuse_growth){WINDOWPOS *p=(WINDOWPOS*)lp;if(p->cy>694&&p->cy<732)p->cy=694;}
     return result;
 }
 static void reset(void){
     window_adjusted=game_window_seen=FALSE;borderless_requested=TRUE;
     borderless_state="not_observed";borderless_error=borderless_rollback_error=0;
     memset(&geometry_before,0,sizeof(geometry_before));memset(&geometry_after,0,sizeof(geometry_after));
+    memset(setting_present,0,sizeof(setting_present));memset(setting_values,0,sizeof(setting_values));clamp=refuse_growth=FALSE;
     setting_present[4]=TRUE;setting_values[4]=1;child_pid=GetCurrentProcessId();
 }
 static HWND make(const WCHAR *cls,int width,int height){
@@ -53,6 +55,26 @@ int wmain(void){
         GameGeometry changed,after;assert(game_geometry(w,&changed));window_observation(w,0);assert(game_geometry(w,&after));same(changed,after);
         DestroyWindow(w);
     }
+    /* The frame took lines from the configured size, a window that was never
+     * near it, one that already matches, and a game that refuses the change. */
+    static const struct {int width,height,configured,expected;BOOL refuse;} sizes[]={
+        {1280,694,720,720,FALSE},{640,480,720,480,FALSE},{1280,720,720,720,FALSE},{1280,694,720,694,TRUE}};
+    for(unsigned n=0;n<sizeof(sizes)/sizeof(sizes[0]);n++){
+        reset();setting_present[0]=setting_present[1]=TRUE;setting_values[0]=1280;setting_values[1]=sizes[n].configured;
+        HWND w=make(cls.lpszClassName,sizes[n].width,sizes[n].height);refuse_growth=sizes[n].refuse;window_observation(w,0);
+        assert(!strcmp(borderless_state,"applied")&&!borderless_error&&!borderless_rollback_error);
+        assert(geometry_before.client.bottom==sizes[n].height&&geometry_after.client.right==sizes[n].width&&geometry_after.client.bottom==sizes[n].expected);
+        assert(!geometry_after.origin.x&&!geometry_after.origin.y&&!(geometry_after.style&WS_CAPTION));
+        refuse_growth=FALSE;DestroyWindow(w);
+    }
+    /* The device case, where the screen itself clamps a full-screen client area. */
+    reset();clamp=TRUE;int screen_width=GetSystemMetrics(SM_CXSCREEN),screen_height=GetSystemMetrics(SM_CYSCREEN);
+    setting_present[0]=setting_present[1]=TRUE;setting_values[0]=screen_width;setting_values[1]=screen_height;
+    HWND full=make(cls.lpszClassName,screen_width,screen_height);window_observation(full,0);
+    printf("Screen %dx%d clamped=%ldx%ld after=%ldx%ld\n",screen_width,screen_height,geometry_before.client.right,geometry_before.client.bottom,
+        geometry_after.client.right,geometry_after.client.bottom);fflush(stdout);
+    assert(geometry_before.client.bottom<screen_height&&!strcmp(borderless_state,"applied"));
+    assert(geometry_after.client.right==screen_width&&geometry_after.client.bottom==screen_height);DestroyWindow(full);
     for(int mode=0;mode<5;mode++){
         reset();HWND w=make(mode==3?L"STATIC":cls.lpszClassName,640,480);GameGeometry before,after;
         assert(game_geometry(w,&before));
@@ -67,6 +89,6 @@ int wmain(void){
     }
     reset();HWND w=CreateWindowW(cls.lpszClassName,L"Already borderless",WS_POPUP|WS_VISIBLE,0,0,960,540,NULL,NULL,cls.hInstance,NULL);
     assert(w);window_observation(w,0);assert(!strcmp(borderless_state,"applied"));same(geometry_before,geometry_after);DestroyWindow(w);
-    puts("PASS: borderless 720p/540p retains full client size, origin zero, one-time only, owned game window only, opt-out/fullscreen preserved, partial failure restored");
+    puts("PASS: borderless 720p/540p gets its full configured size back, origin zero, one-time only, owned game window only, opt-out/fullscreen preserved, partial failure restored");
     return 0;
 }

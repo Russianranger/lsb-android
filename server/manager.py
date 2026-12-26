@@ -1298,7 +1298,15 @@ def solo_session(generation,meta,creds):
     store=rules.RuleStore(query,STATE,generation.name,meta.get('staged_from_generation') or meta.get('restored_from_generation'),notify_map_rules)
     return WorldSession(query,deployed,store)
 
-def serve():
+def yield_to_game(requested):
+    """The server keeps running as it is if this cannot be applied."""
+    if not requested:return dict(requested=False)
+    try:
+        import play_priority
+        return play_priority.apply([p.pid for p in children if p.poll() is None])
+    except (OSError,ValueError) as error:return dict(requested=True,error=type(error).__name__)
+
+def serve(game_first=True):
     import startup_timing
     timing=startup_timing.StartupTiming()
     generation=current();recover_profile_repair(generation);root=generation/'server'
@@ -1379,6 +1387,7 @@ def serve():
                 ready=not report['pending_processes'] and port_ready and profile_ready
                 if ready:
                     timing.step('Load scripts and zones');timing.note(read_ahead=warm.stop(),peak_memory_kib={name:startup_timing.peak_memory(p.pid) for name,p in workers})
+                    timing.note(game_first=yield_to_game(game_first))
                     outcome='ready';save_timing(startup_timing,timing.summary(outcome))
                     status('running','Server ready — all scripts loaded. You can connect now.',deployment=meta,startup=report)
                 elif elapsed>STARTUP_TIMEOUT_SECONDS:
@@ -1442,7 +1451,7 @@ def main():
             # fails. The caller must not mistake this error for an SQL rollback.
             raise RuntimeError(str(error)+' Check whether the account exists before retrying.') from None
         status('ready','Account created. Use it to sign in to the managed server.',**result)
-    elif action=='start':serve()
+    elif action=='start':serve(req.get('game_first') is not False)
     elif action=='backup':
         dump_database(current(),STATE/'export.sql')
         status('ready','Full database backup is ready to export')

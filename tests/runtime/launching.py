@@ -25,6 +25,72 @@ POST_LOGIN={'post-login-pol':('p','polcore_initialization_failed'),
 STARTUP={'trace-ok':('s',0),'trace-fail':('f',0x80004005),'trace-sfalse':('n',1),
          'trace-inner':('m',0x8007000e),'trace-data':('d',0),'trace-exception':('x',None),'trace-stop':('h',None),
          'trace-off':('f',0x80004005)}
+# Eight seconds of frames from the synthetic game, with one slow call about once
+# a second. The value turns the startup trace on in the same launch.
+PROFILE={'profile':False,'profile-with-trace':True}
+
+# The synthetic game's own pacer with the frame rate control: the chosen rate,
+# and whether both recorders run in the same launch. Without the control, the
+# last case shows what that pacer does by itself.
+RATE={'rate-60':('60',True),'rate-auto':('auto',False),'rate-30':('30',True),'rate-client':('client',False)}
+
+
+def check_rate(case,request,report):
+    """The game is the judge: its own clock, frame count and world step."""
+    seen=json.loads((SESSION/'rate-fixture.json').read_text());lobby,play=seen['lobby'],seen['play'];print(case,seen,flush=True)
+    assert 27<lobby['fps']<31 and .97<lobby['world']<1.03,seen
+    path=LOGS/'frame-rate.json'
+    if case=='rate-client':
+        assert seen['divisor']==2 and 25<play['fps']<31 and 'frame_rate' not in report,(seen,report)
+        assert not path.exists() or json.loads(path.read_text())['session_id']!=request['session_id'],'the control was loaded without a request'
+        return
+    rate=json.loads(path.read_text());print(case,json.dumps({k:v for k,v in rate.items() if k!='timeline'}),flush=True)
+    assert rate['session_id']==request['session_id'] and rate['policy']=='fixed_metadata_only' and rate['requested']==RATE[case][0],rate
+    assert rate['state']=='pacing' and rate['first_divisor']==2 and rate['lobby_known'] and not rate['failures'],rate
+    # Real time decides how far the world moves, also with a 60 ms stall each second.
+    assert seen['divisor']==0 and .99<play['world']<1.01 and 99<rate['world_speed_percent']<101,(seen,rate)
+    if case=='rate-30':assert 27.5<play['fps']<30.5 and 'at_60' not in rate,(seen,rate)
+    else:assert play['fps']>50 and rate['at_60']['fps']>50 and rate['at_30']['seconds']>=1,(seen,rate)
+    # One late frame a second is the stall itself.
+    if os.environ.get('LSB_TEST_PACING')!='loose':assert rate.get('at_60',rate['at_30'])['late_percent']<5,rate
+    # What the client asks for again and again is answered inside the game, also with both recorders around it.
+    regular=rate['chores'];assert all(part['active'] for part in regular.values()),regular
+    assert regular['network']['from_memory']>=15 and regular['network']['refreshed']>=1 and regular['window']['from_memory']>=100,regular
+    assert regular['input']['left_out']>=100 and regular['locks']['found']==3 and regular['locks']['without_kernel']>=1000 and not regular['locks']['shared'],regular
+    assert report['frame_rate']['policy']=='temporary_import_copy',report
+    assert not (SESSION/'frame-rate.bin').exists(),'shared settings were not removed'
+    if RATE[case][1]:
+        # Its wait has to count as waiting, and the slow call must still be found. It need not
+        # come first: a busy machine can wake a sleeper late as well.
+        frames=json.loads((LOGS/'frame-profile.json').read_text())
+        assert frames['session_id']==request['session_id'] and not frames['errors'] and frames['stall_ms_at_60']==28,frames
+        slow=[c for c in frames['suspects'] if c['call'].endswith('!WaitForSingleObject')]
+        assert slow and 950<=slow[0]['slow_every_ms']<=1500 and slow[0]['max_ms']>=50,frames['suspects']
+        assert any(c['call']=='frame-rate.dll!Sleep' and c['waits'] for c in frames['busiest_calls']),frames['busiest_calls']
+        assert report['startup_trace']['policy']=='temporary_import_copy',report
+        assert frames['normal_frame_ms']['sleep']>5 and frames['normal_frame_ms']['own_code']<8,frames['normal_frame_ms']
+    (LOGS/('launch-'+case+'-rate.json')).write_text(json.dumps(dict(rate,fixture=seen),indent=2))
+
+
+def check_profile(case,request,report):
+    """The report has to name the slow call, with everything else kept intact."""
+    frames=json.loads((LOGS/'frame-profile.json').read_text())
+    assert frames['session_id']==request['session_id'] and frames['policy']=='fixed_metadata_only',frames
+    assert {'loaded','main_imports','device'}<=set(frames['state']) and not frames['errors'],frames
+    assert frames['frames']>=100 and frames['stalled_frames']>=3 and frames['loading_frames']>=1,frames
+    finding=frames['finding']
+    assert finding['cause']=='call' and finding['call'].endswith('!WaitForSingleObject'),finding
+    assert finding['caller'].startswith('FFXiMain+0x') and finding['explains_percent']>=70,finding
+    named=next(r for r in frames['suspects'] if r['call']==finding['call'])
+    assert 950<=named['slow_every_ms']<=1500 and named['ms_per_stall']>=50,named
+    kernel=frames['kernel'];assert kernel['available'] and kernel['during_stalls']['blocked_percent']>=50,kernel
+    assert report['frame_profile']['policy']=='temporary_import_copy',report
+    assert ('startup_trace' in report)==PROFILE[case],report
+    # The wrapped module still returned its own result and error code.
+    fixture=json.loads((SESSION/'startup-fixture.json').read_text())
+    assert fixture=={'hresult':0,'last_error':1234},fixture
+    assert not (SESSION/'frame-profile.bin').exists(),'shared report was not removed'
+    (LOGS/('launch-'+case+'-frames.json')).write_text(json.dumps(frames,indent=2))
 
 
 def main():
@@ -38,7 +104,7 @@ def main():
     manifest['key_files'].pop(manifest['loader'])
     manifest['loader']='FINAL FANTASY XI/boot loader/xiloader.exe'
     loader=CLIENT/manifest['loader'];loader.parent.mkdir(exist_ok=True)
-    for case in ['launch','relaunch','windowed-existing','restore-display','window-idle','window-stop','window-crash','version-repair','version-preserved','startup-diagnostics','startup-exception','exit-failure','stop','missing-dependency','check-only',*REJECTIONS,*POST_LOGIN,*STARTUP]:
+    for case in ['launch','relaunch','windowed-existing','restore-display','window-idle','window-stop','window-crash','version-repair','version-preserved','startup-diagnostics','startup-exception','exit-failure','stop','missing-dependency','check-only',*REJECTIONS,*POST_LOGIN,*STARTUP,*PROFILE,*RATE]:
         for path in [SESSION/'stop',SESSION/'status.json',SESSION/'loader-process.json',SESSION/'loader-check.json',SESSION/'login-fixture.json',CLIENT/'launch-fail',CLIENT/'launch-hang',CLIENT/'login-reject',CLIENT/'post-login']:
             path.unlink(missing_ok=True)
         for path in [CLIENT/'startup-result',SESSION/'startup-fixture.json']:path.unlink(missing_ok=True)
@@ -47,7 +113,7 @@ def main():
         manifest['key_files'][manifest['loader']]=hashlib.sha256(loader.read_bytes()).hexdigest()
         (SESSION/'client-manifest.json').write_text(json.dumps(manifest))
         request={'format':1,'engine':os.environ.get('LSB_TEST_ENGINE','box64'),'session_id':str(uuid.uuid4()),'renderer':'software','audio':False,'action':'check-launcher' if case=='check-only' else 'launch'}
-        if request['engine']=='fex':request['fex_x87']=case=='relaunch'
+        if request['engine']=='fex':request['fex_x87']=case=='relaunch' or case in RATE
         if case in ('launch','windowed-existing'):request['display_profile']='windowed720'
         if case=='relaunch':request['borderless']=False
         if case=='window-idle':request['display_profile']='windowed540'
@@ -56,6 +122,13 @@ def main():
             request['startup_trace']=case!='trace-off'
             (CLIENT/'startup-result').write_text(STARTUP[case][0])
             if case=='trace-data':(CLIENT/'FINAL FANTASY XI'/'patch.ver').write_bytes(b'hello')
+        if case in PROFILE:
+            request['frame_profile']=True
+            if PROFILE[case]:request['startup_trace']=True
+            (CLIENT/'startup-result').write_text('p')
+        if case in RATE:
+            request.update(frame_rate=RATE[case][0],frame_profile=RATE[case][1],startup_trace=RATE[case][1])
+            (CLIENT/'startup-result').write_text('r')
         if case=='version-repair':shutil.copyfile(SESSION/'version-fixture.bin',CLIENT/'FINAL FANTASY XI'/'patch.ver')
         (SESSION/'request.json').write_text(json.dumps(request))
         if case=='exit-failure':(CLIENT/'launch-fail').touch()
@@ -211,6 +284,12 @@ def main():
                 assert report['client_data']['patch.ver']=={'state':'readable','bytes':5},report
                 assert report['client_data']['FTABLE.DAT']['state']=='missing',report
             if case=='trace-inner':assert any(r['event']=='game_main_return' and r['code']==0x8007000e for r in rows),report
+        elif case in PROFILE:
+            check_profile(case,request,report)
+            assert report['process']['child_exit']==0 and report['failure_reason']==('game_start_returned_without_window' if PROFILE[case] else 'closed_before_game_window'),report
+        elif case in RATE:
+            check_rate(case,request,report)
+            assert p.returncode==0 and state['phase']=='completed' and report['process']['observation']['ffxi_window_seen'],report
         elif case=='missing-dependency':
             assert p.returncode!=0 and state['phase']=='error' and report['status']=='failed',report
             missing=[d for d in report['dependencies']['dependencies'] if not d['ok']]
@@ -233,6 +312,8 @@ def main():
             assert p.returncode==0 and report['status']=='ready' and not (SESSION/'login-fixture.json').exists(),report
         if case in ('launch','relaunch','exit-failure'):
             assert json.loads((SESSION/'login-fixture.json').read_text())['arguments_and_cwd_match']
+        assert case in PROFILE or RATE.get(case,(0,False))[1] or 'frame_profile' not in report,report
+        assert case in RATE or 'frame_rate' not in report,report
         assert not (SESSION/'display.sock').exists()
         assert hashlib.sha256(loader.read_bytes()).hexdigest()==manifest['key_files'][manifest['loader']]
         assert not list(loader.parent.glob('lsb-startup-*.exe')),'temporary diagnostic copy was not removed'

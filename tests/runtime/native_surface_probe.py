@@ -19,10 +19,10 @@ def verify_native_surface(folder,display,x,d,window,gc):
     x.XSetForeground.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_ulong]
     x.XFillRectangle.argtypes=[ctypes.c_void_p,ctypes.c_ulong,ctypes.c_void_p,ctypes.c_int,ctypes.c_int,ctypes.c_uint,ctypes.c_uint]
     # XGetImage fallback is tested separately from the required MIT-SHM path.
-    for fps,no_shm,poll,event_wait in ((30,False,False,False),(30,True,False,False),(60,False,False,False),(60,True,False,False),(60,False,True,False),(30,False,False,True),(60,False,False,True),(60,True,False,True),(60,False,True,True)):
+    for fps,no_shm,poll,event_wait in ((30,False,False,False),(30,True,False,False),(60,False,False,False),(60,True,False,False),(60,False,True,False),(30,False,False,True),(60,False,False,True),(60,True,False,True),(60,False,True,True),(120,False,False,True)):
         sock=folder/'native.sock';pixels=folder/'framebuffer.bin'
         sock.unlink(missing_ok=True)
-        log=folder/(('native-xgetimage' if no_shm else 'native-shm')+('-60' if fps==60 else '')+('-poll' if poll else '')+('-events' if event_wait else '')+'.log')
+        log=folder/(('native-xgetimage' if no_shm else 'native-shm')+('-'+str(fps) if fps!=30 else '')+('-poll' if poll else '')+('-events' if event_wait else '')+'.log')
         requests=0
         with log.open('w') as output:
             process=subprocess.Popen([str(helper),str(sock),str(pixels),str(fps)]+(['--no-shm'] if no_shm else [])+(['--poll-metadata'] if poll else []),env=dict(os.environ,DISPLAY=display),stdout=output,stderr=subprocess.STDOUT)

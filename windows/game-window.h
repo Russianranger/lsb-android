@@ -12,6 +12,25 @@ static BOOL game_geometry(HWND window,GameGeometry *g){
 static BOOL game_style(HWND window,int index,LONG value){
     SetLastError(0);return SetWindowLongW(window,index,value)!=0||GetLastError()==0;
 }
+/* A framed window with a 1280x720 client area does not fit a 1280x720 screen:
+ * Wine makes it 732 lines high in all, so the game is left with 694 of the 720
+ * that it is set to. Without the frame the configured size fits, so use that
+ * when it lies between the client area and the framed size.
+ * Any other difference is the game's own choice, and is left alone. */
+static BOOL configured_size(const GameGeometry *g,LONG *width,LONG *height){
+    if(!setting_present[0]||!setting_present[1]||setting_values[0]>8192||setting_values[1]>8192)return FALSE;
+    *width=(LONG)setting_values[0];*height=(LONG)setting_values[1];
+    return (*width!=g->client.right||*height!=g->client.bottom)&&*width>=g->client.right&&*height>=g->client.bottom&&
+        *width<=g->outer.right-g->outer.left&&*height<=g->outer.bottom-g->outer.top;
+}
+static BOOL place_game_window(HWND window,LONG width,LONG height,LONG style,LONG exstyle){
+    borderless_error=0;
+    if(!game_style(window,GWL_STYLE,style)||!game_style(window,GWL_EXSTYLE,exstyle)||
+       !SetWindowPos(window,NULL,0,0,width,height,SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER)||
+       !game_geometry(window,&geometry_after)){borderless_error=GetLastError();return FALSE;}
+    return geometry_after.origin.x==0&&geometry_after.origin.y==0&&geometry_after.client.right==width&&
+        geometry_after.client.bottom==height&&geometry_after.style==style&&geometry_after.exstyle==exstyle;
+}
 static void fit_game_window(HWND window){
     if(window_adjusted)return;
     window_adjusted=TRUE;
@@ -26,14 +45,10 @@ static void fit_game_window(HWND window){
     }
     LONG style=(geometry_before.style&~(WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX))|WS_POPUP;
     LONG exstyle=geometry_before.exstyle&~(WS_EX_DLGMODALFRAME|WS_EX_WINDOWEDGE|WS_EX_CLIENTEDGE|WS_EX_STATICEDGE);
-    BOOL ok=game_style(window,GWL_STYLE,style)&&game_style(window,GWL_EXSTYLE,exstyle)&&
-        SetWindowPos(window,NULL,0,0,geometry_before.client.right,geometry_before.client.bottom,
-                     SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
-    if(!ok)borderless_error=GetLastError();
-    if(ok)ok=game_geometry(window,&geometry_after)&&geometry_after.origin.x==0&&geometry_after.origin.y==0&&
-        geometry_after.client.right==geometry_before.client.right&&geometry_after.client.bottom==geometry_before.client.bottom&&
-        geometry_after.style==style&&geometry_after.exstyle==exstyle;
-    if(ok){borderless_state="applied";return;}
+    LONG width,height;
+    /* A game that refuses the configured size still gets the borderless window. */
+    if((configured_size(&geometry_before,&width,&height)&&place_game_window(window,width,height,style,exstyle))||
+       place_game_window(window,geometry_before.client.right,geometry_before.client.bottom,style,exstyle)){borderless_state="applied";return;}
     if(!borderless_error)borderless_error=ERROR_INVALID_DATA;
     borderless_state="failed";
     /* Restore both style and original outer geometry on any partial failure. */

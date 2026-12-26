@@ -1,5 +1,9 @@
 # LSB Android
 
+**0.10.0 (code 95)** lets you choose the frame rate: a steady 30, 60, or automatic, with the game world at its real speed. The game's own 30 FPS stays the default. Not yet tested on a device. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.0.md) · [Test route](docs/TESTING-0.10.0.md) · [How it works](docs/frame-rate-0.10.0.md)
+
+**0.9.1 (code 94)** was not released by itself and is part of 0.10.0: a profile that names what holds up slow frames, a server that leaves the fastest cores to the game, and the full 720 lines. [Release notes](docs/RELEASE-NOTES-0.9.1.md)
+
 **0.9.0 (code 93)** is one launcher update and one server rebuild for the handheld solo world: saved parties, squad rules and outfits, guilds and storage on the second screen, squadmates in party battles, and local Pankration. [Release notes](docs/RELEASE-NOTES-0.9.0.md) · [Guide and upgrade steps](docs/handheld-solo-world.md#new-in-090) · [Test route](docs/TESTING-0.9.0.md) · [Development status](docs/release-0.9.0-status.md). An APK for an existing installation must carry the original signature, as the [0.9.0 release](https://github.com/Russianranger/lsb-android/releases/tag/v0.9.0) does.
 
 The 0.8.4 launcher puts preferences under **Settings**. Search by name or expand a category. Links from Play, Client, Server and Build open the relevant control, and **Back** returns to the task. **Tools** contains guided setup, backups, repairs and diagnostics. In game, **Controller mapping** opens the same controller editor. Updating from 0.8.3 requires only the signed launcher APK.

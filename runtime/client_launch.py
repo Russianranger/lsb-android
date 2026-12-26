@@ -8,6 +8,7 @@ import time
 
 from client_setup import client_path, validate_manifest, windows_path
 
+PROBE=Path('/probe')
 FAILURES={
     'login_invalid_credentials':'The launcher reports an invalid account or password. Return to Client and re-enter your server login.',
     'login_already_active':'The launcher reports this account is already logged in. Close the other session or wait for the server to release it, then retry.',
@@ -199,19 +200,50 @@ def check(s):
     return manifest,report,flags
 
 
+def observe(s,report,manifest,loader):
+    """Pick the loader image for this launch. The import itself is never edited:
+    observers load through a temporary copy that is removed after the run."""
+    from startup_image import OBSERVERS, PROFILE, RATE, TRACE, prepare
+    trace,optional=s.req.get('startup_trace',False),{}
+    if s.req.get('frame_rate','client')!='client':
+        from frame_rate import FrameRate
+        optional[RATE]=FrameRate(s.req['session_id'],s.req['frame_rate'])
+    if s.req.get('frame_profile',False):
+        from frame_profile import FrameProfile
+        optional[PROFILE]=FrameProfile(s.req['session_id'])
+    # Read every component before the copy exists, so a failure leaves none behind.
+    names,digests={TRACE:'startup_trace',RATE:'frame_rate',PROFILE:'frame_profile'},{}
+    def leave_out(observer,error):
+        optional[observer].unavailable('This loader could not be prepared for it ('+type(error).__name__+').')
+    for observer in OBSERVERS:
+        if observer not in optional and not (trace and observer==TRACE):continue
+        try:digests[observer]=hashlib.sha256((PROBE/observer[0]).read_bytes()).hexdigest()
+        except OSError as error:
+            if observer==TRACE:raise
+            leave_out(observer,error)
+    def build(observers):
+        copy,receipt=prepare(client_path(loader),manifest['key_files'][loader],observers)
+        for observer in observers:report[names[observer]]=dict(receipt,observer_sha256=digests[observer])
+        return copy
+    helpers=tuple(optional.values())
+    if any(observer in digests for observer in optional):
+        # The frame rate and the profile must never cost the user a game session.
+        try:return build(tuple(digests)),helpers
+        except (OSError,ValueError) as error:
+            for observer in optional:
+                if observer in digests:leave_out(observer,error)
+    return (build((TRACE,)) if trace else None),helpers
+
+
 def run(s, display):
-    payload=None;writer=None;traced_loader=None
+    payload=None;writer=None;traced_loader=None;helpers=()
     try:
         # Android closes the writer immediately; bounded input cannot enter session files.
         payload,host=credentials(sys.stdin.buffer)
         manifest,report,flags=check(s)
         loader=manifest['loader']
-        if s.req.get('startup_trace',False):
-            from startup_image import prepare
-            traced_loader,trace=prepare(client_path(loader),manifest['key_files'][loader])
-            loader=traced_loader.relative_to('/client').as_posix()
-            trace['observer_sha256']=hashlib.sha256(Path('/probe/startup-trace.dll').read_bytes()).hexdigest()
-            report['startup_trace']=trace
+        traced_loader,helpers=observe(s,report,manifest,loader)
+        if traced_loader is not None:loader=traced_loader.relative_to('/client').as_posix()
         profile=s.req.get('display_profile','preserve')
         report.update(server=host,status='starting',display_profile=profile);record(s,report)
         s.stopped();s.private_output=True
@@ -225,6 +257,7 @@ def run(s, display):
             env={k:v for k,v in env.items() if not k.startswith('BOX64_')}
             from fex_runtime import check as check_fex
             check_fex(s,env=env,launch=True)
+        for helper in helpers:env.update(helper.prepare())
         # No credentials in argv/environment. Native helper supplies the Windows CLI.
         p=s.spawn(s.wine_command(r'P:\client-launch.exe','launch',windows_path(loader),*flags[:3],str({'JP':0,'US':1,'EU':2}[manifest['region']]),profile,windows_path(manifest['game']),'1' if s.req.get('borderless',True) else '0'),
                   'loader-events.log',env=env,pipe_input=True)
@@ -232,6 +265,7 @@ def run(s, display):
         try:p.stdin.write(payload);p.stdin.close()
         except BrokenPipeError:raise RuntimeError('Loader bridge closed before accepting login; export Diagnostics') from None
         payload=None;s.status('starting_loader');started=time.monotonic();deadline=started+90;last=None;last_progress=None
+        for helper in helpers:helper.started(Path(loader).name,s.req.get('proot_acceleration',False))
         def update_progress():
             nonlocal last_progress
             events=writer.events.snapshot();state=progress(events,time.monotonic()-started,report.get('process'))
@@ -252,6 +286,7 @@ def run(s, display):
                     record(s,report);last=current
             elif time.monotonic()>deadline: raise RuntimeError('Windows loader did not start within 90 seconds; export Diagnostics')
             if last is not None:update_progress()
+            for helper in helpers:helper.poll()
             time.sleep(.3)
         # Drain final output before accepting an exit, including rejection+exit 0.
         if result.is_file():report['process']=json.loads(result.read_text())
@@ -269,6 +304,7 @@ def run(s, display):
     finally:
         payload=None
         if traced_loader is not None:traced_loader.unlink(missing_ok=True)
+        for helper in helpers:helper.finish()
         # Stop can arrive before the first process receipt/progress poll. Keep a
         # bounded snapshot on every path after spawning, including cancellation
         # and a broken input pipe, without retaining raw stream data.

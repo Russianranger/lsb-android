@@ -159,6 +159,9 @@ public class PlaySetupTest {
         RuntimePresets.updater(context,"box64");RuntimePresets.gameplay(context,"thor");
         SharedPreferences p=context.getSharedPreferences("runtime",0);assertTrue(p.getBoolean("fex",false));assertEquals("box64",p.getString("updater_engine",""));
         assertTrue(RuntimePresets.gameplayLabel(context).startsWith("Thor tested"));assertEquals("fex",SetupGuide.next(context).id);
+        // The new frame rates have not been tested on a device, so the preset goes back to the game's own timing.
+        p.edit().putString("frame_rate","60").commit();assertTrue(RuntimePresets.gameplayLabel(context).startsWith("FEX gameplay"));
+        RuntimePresets.gameplay(context,"thor");assertEquals("client",FrameRateControl.chosen(p));assertTrue(RuntimePresets.gameplayLabel(context).startsWith("Thor tested"));
         RuntimePresets.updater(context,"fex");RuntimePresets.gameplay(context,"box64");assertEquals("fex",p.getString("updater_engine",""));assertFalse(p.getBoolean("fex",true));assertTrue(p.getBoolean("dxvk_271",false));
         assertEquals("updated client",FilesEx.read(sentinel,128));
     }

@@ -25,6 +25,19 @@ final class NativePresentation extends SurfaceView implements SurfaceHolder.Call
     private volatile boolean overlap=true,eventDriven=true;
     private volatile DisplayInfo displayInfo=new DisplayInfo(0,0);
     private DisplayManager displayManager;
+    private final DisplayLock lock=new DisplayLock();
+    private volatile FrameRateControl pacing;
+    /** Twice a second: tell the game's pacing how long a refresh is and when its frames should arrive. */
+    private final Runnable align=new Runnable(){@Override public void run(){
+        FrameRateControl rate=pacing;
+        if(rate==null||closed||android.os.Build.VERSION.SDK_INT<33)return;
+        Choreographer.getInstance().postVsyncCallback(frame->{
+            if(closed)return;
+            lock.refresh(frame.getPreferredFrameTimeline().getDeadlineNanos(),displayInfo.hz);
+            int[] answer=lock.correct();rate.display(answer[0],answer[1]);
+        });
+        postDelayed(this,500);
+    }};
     private final DisplayManager.DisplayListener displayListener=new DisplayManager.DisplayListener(){
         public void onDisplayAdded(int id){updateDisplay();}
         public void onDisplayRemoved(int id){updateDisplay();}
@@ -39,6 +52,8 @@ final class NativePresentation extends SurfaceView implements SurfaceHolder.Call
         getHolder().addCallback(this);
     }
     private static native int frame(Surface surface,int fd,ByteBuffer pixels,long[] measures,boolean overlap,boolean eventDriven);
+    /** The running game's frame rate control, or null for a game with its own pacing. Call before the view is shown. */
+    void follow(FrameRateControl rate){pacing=rate;}
     void overlap(boolean enabled){overlap=enabled;}
     void eventDriven(boolean enabled){eventDriven=enabled;}
     private void updateDisplay(){
@@ -48,9 +63,10 @@ final class NativePresentation extends SurfaceView implements SurfaceHolder.Call
     @Override protected void onAttachedToWindow(){
         super.onAttachedToWindow();displayManager=(DisplayManager)getContext().getSystemService(Context.DISPLAY_SERVICE);
         if(displayManager!=null)displayManager.registerDisplayListener(displayListener,new android.os.Handler(android.os.Looper.getMainLooper()));
-        updateDisplay();
+        updateDisplay();post(align);
     }
     @Override protected void onDetachedFromWindow(){
+        removeCallbacks(align);
         if(displayManager!=null){displayManager.unregisterDisplayListener(displayListener);displayManager=null;}
         super.onDetachedFromWindow();
     }
@@ -102,6 +118,7 @@ final class NativePresentation extends SurfaceView implements SurfaceHolder.Call
                             DisplayInfo display=displayInfo;stats.display(display.mode,display.hz,frameRateHint,overlapRequests);stats.captureEvents(eventCapture);
                             int result=frame(surface,fd.getFd(),pixels,times,overlapRequests,eventCapture);
                             long end=System.nanoTime();stats.frame(begin,end,result,times);
+                            if(result==0&&pacing!=null)lock.posted(end);
                             if(result==1){if(end-lastReport>5_000_000_000L){report(null,false);lastReport=System.nanoTime();}continue;}
                             if(result!=0)throw new IOException("Native frame delivery failed ("+result+")");
                             if(System.nanoTime()-lastReport>5_000_000_000L){report(null,false);lastReport=System.nanoTime();}
@@ -114,10 +131,12 @@ final class NativePresentation extends SurfaceView implements SurfaceHolder.Call
     }
     // Only a bounded numeric snapshot crosses threads; the writer owns JSON and I/O.
     private void report(String failure,boolean terminal){
-        long begin=System.nanoTime();reports.record(stats.sample(begin,failure,terminal));
+        long begin=System.nanoTime();NativeFrameStats.Sample sample=stats.sample(begin,failure,terminal);
+        if(pacing!=null)sample.step=lock.report();
+        reports.record(sample);
         stats.enqueued(System.nanoTime()-begin);
     }
     private int reportedWidth,reportedHeight;
     private synchronized void stopWorker(){worker=null;LocalSocket local=socket;socket=null;if(local!=null)try{local.shutdownInput();local.shutdownOutput();local.close();}catch(IOException ignored){}}
-    void close(){closed=true;stopWorker();}
+    void close(){closed=true;removeCallbacks(align);FrameRateControl rate=pacing;if(rate!=null)rate.display(0,0);stopWorker();}
 }

@@ -7,7 +7,7 @@ from pathlib import Path
 import argparse,ctypes,json,mmap,os,select,socket,struct,subprocess,sys,tempfile,time
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'tests/runtime'))
-from native_event_probe import verify_event_wait
+from native_event_probe import verify_even_frames,verify_event_wait
 from native_metadata_probe import verify_metadata
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--helper',type=Path);args=p.parse_args()
 out=root/'out/tests/capture-events';out.mkdir(parents=True,exist_ok=True)
@@ -28,12 +28,13 @@ with tempfile.TemporaryDirectory(prefix='lsb-capture-') as name:
             f=getattr(x,n);f.restype=result;f.argtypes=params;return f
         fn('XOpenDisplay',P,[ctypes.c_char_p]);fn('XDefaultRootWindow',L,[P]);fn('XCreateSimpleWindow',L,[P,L,I,I,U,U,U,L,L])
         fn('XMapWindow',I,[P,L]);fn('XCreateGC',P,[P,L,L,P]);fn('XSetForeground',I,[P,P,L]);fn('XFillRectangle',I,[P,L,P,I,I,U,U])
-        fn('XSync',I,[P,I]);fn('XCloseDisplay',I,[P]);fn('XWarpPointer',I,[P,L,L,I,I,U,U,I,I])
+        fn('XSync',I,[P,I]);fn('XCloseDisplay',I,[P]);fn('XFreeGC',I,[P,P]);fn('XWarpPointer',I,[P,L,L,I,I,U,U,I,I])
         d=x.XOpenDisplay(display.encode());assert d
         window=x.XCreateSimpleWindow(d,x.XDefaultRootWindow(d),0,0,1280,720,0,0,0);x.XMapWindow(d,window)
         gc=x.XCreateGC(d,window,0,None);x.XWarpPointer(d,0,window,0,0,0,0,400,300);x.XSync(d,0)
         try:
-            for fps,no_shm,byte in ((30,False,1),(60,False,1),(30,False,2),(60,False,2),(60,True,2)):
+            waits={}
+            for fps,no_shm,byte in ((30,False,1),(60,False,1),(30,False,2),(60,False,2),(60,True,2),(120,False,2)):
                 path=folder/'bridge.sock';pixels=folder/'pixels';path.unlink(missing_ok=True)
                 log=out/f'producer-{fps}-{no_shm}-{byte}.log'
                 with log.open('w') as output:
@@ -68,6 +69,7 @@ with tempfile.TemporaryDirectory(prefix='lsb-capture-') as name:
                                 assert struct.unpack_from('<I',mapped,0)[0]&0xffffff==colour+1
                                 verify_metadata(x,d,window,gc,frame,mapped,colour+1,resize=False)
                                 if byte==2:verify_event_wait(x,d,window,gc,client,frame,mapped,fps,colour+1)
+                                if byte==2 and fps>30 and not no_shm:waits.setdefault(fps,[]).append(verify_even_frames(x,display,window,frame,mapped,colour+1))
                     until=time.monotonic()+3
                     while 'capture_request_policy' not in log.read_text() and time.monotonic()<until:time.sleep(.01)
                     records=[json.loads(line) for line in log.read_text().splitlines() if line.startswith('{')]
@@ -80,6 +82,7 @@ with tempfile.TemporaryDirectory(prefix='lsb-capture-') as name:
                     print(f'PASS: real X11 request{byte}, {fps}Hz, '+('XGetImage' if no_shm else 'MIT-SHM')+', cursor, ownership and reconnect',flush=True)
                 finally:
                     process.terminate();process.wait(timeout=5)
+            assert min(waits[60])>max(waits[120])+1,'A cap above the frame rate must not hold frames back: %s'%waits
         finally:x.XCloseDisplay(d)
     finally:
         os.close(readfd);server.terminate();server.wait(timeout=5)

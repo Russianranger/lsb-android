@@ -1,9 +1,11 @@
 """Actual Wine/Box64 DirectInput enumeration and shared input transport."""
-import ctypes, mmap, os
+import ctypes, json, mmap, os, re
 from pathlib import Path
 import struct, subprocess, sys, threading, time, uuid
 sys.path.insert(0,'/opt/lsb')
 from supervisor import Supervisor
+from frame_profile import FrameProfile
+from paced_frames import check as paced_frames
 library=Path('/opt/lsb/liblsb-gamepad.so')
 header=library.read_bytes()[:20]
 assert header[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',header,18)[0]==183, 'Gamepad bridge must be ELF64 AArch64'
@@ -48,6 +50,27 @@ try:
     s.start()
     # Geometry needs the live X display; registry-only setup has no windows.
     s.wait(s.spawn(s.wine_command(r'Z:\fixtures\game-window.exe'),'game-window.log'),90,'Synthetic borderless game window checks')
+    # The stall profiler's wrappers on every awkward call shape and on the real
+    # Direct3D 8 and DirectInput objects, then stalls in the module's own code.
+    for kind in ('g','w','s'):
+        frames=FrameProfile(s.req['session_id']);shared=frames.prepare()['LSB_FRAME_PROFILE']
+        p=s.spawn(s.wine_command(r'Z:\fixtures\frame-profile-check.exe',shared,kind,'8'),'frame-profile-check.log')
+        frames.started('frame-profile-check.exe');s.wait(p,150,'Frame profile checks');frames.finish();s.logs[-1].thread.join(3)
+        result=re.search(r'^checks 0 0 0 devices ([0-9a-f]+) \1 frames \d+\s*$',Path('/logs/frame-profile-check.log').read_text(errors='replace'),re.M)
+        assert result and int(result[1],16)&3==3,'Direct3D 8 or DirectInput behaved differently under the profiler'
+        report=json.loads(Path('/logs/frame-profile.json').read_text());report.get('frame_times',{}).pop('data',None)
+        print(json.dumps({k:report.get(k) for k in ('state','frames','stalled_frames','fps','finding','stalls','other_threads','kernel','errors','lost')}),flush=True)
+        finding,kernel=report['finding'],report['kernel']
+        assert not report['errors'] and {'device','input'}<=set(report['state']),report
+        if kind=='g':
+            assert finding['cause']=='game_code' and kernel['during_stalls']['running_percent']>=50>kernel['other_frames']['running_percent'],(finding,kernel)
+        else:
+            # The client's own pattern: short sleeps until a worker is done.
+            assert finding['call'].endswith('!Sleep') and finding['waits'],finding
+            if kind=='w':assert any(n.startswith('game thread') for n in finding.get('busy_meanwhile',())),(finding,kernel)
+            else:assert finding['worker_call'].endswith('!ReadFile') and report['other_threads'][0]['caller'].startswith('FFXiMain+0x'),report['other_threads']
+    print('PASS: profiled calls keep results, registers, stack and errors on both threads; own code, a busy worker and a stuck one are named',flush=True)
+    paced_frames(s)
     # Both native host preloads must coexist with the actual DirectInput path.
     s.req['shm_upload']=True;s.configure_upload()
     assert s.state['shm_upload_active'],s.state

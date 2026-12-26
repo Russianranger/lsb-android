@@ -4,6 +4,8 @@ from pathlib import Path
 from playonline import test_playonline
 from playonline_classes import test_playonline_classes
 from repair_io import test_repair_io
+from frame_profile_check import test_frame_profile
+from frame_rate_check import test_frame_rate, test_game_chores
 source = Path(__file__).resolve().parents[2]/'out/windows-tests'
 subprocess.run([str(source/'game-window.exe')],check=True,timeout=30)
 subprocess.run([str(source/'version-registry.exe')],check=True,timeout=30)
@@ -46,6 +48,9 @@ try:
     test_playonline(source, check)
     test_playonline_classes(source, check)
     test_repair_io(source, check)
+    test_frame_profile(source, check)
+    test_frame_rate(source, check)
+    test_game_chores(source, check)
     with tempfile.TemporaryDirectory(prefix='lsb-native-') as temp:
         root = Path(temp)
         for region in ['US','EU','JP']:

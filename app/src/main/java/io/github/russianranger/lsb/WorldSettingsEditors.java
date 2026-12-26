@@ -211,6 +211,7 @@ final class WorldSettingsEditors {
             (prefs.getBoolean("proot_acceleration", true) ? "Acceleration on" : "Compatibility mode")
             + " · " + prefs.getInt("checkpoint_keep", 5) + " checkpoints",
             Arrays.asList(entry("proot_acceleration", "Server runtime acceleration", "syscall filtering compatibility boot startup"),
+                entry("game_first", "Give the game priority", "FPS stutter processor cores priority performance"),
                 entry("checkpoint_keep", "Checkpoint retention", "keep limit database recovery backups generations")),
             body -> {
                 ServerRuntime runtime = ServerRuntime.get(a);
@@ -220,6 +221,12 @@ final class WorldSettingsEditors {
                         : "Stop the server and finish the active operation to change acceleration.",
                     prefs.getBoolean("proot_acceleration", true), editable, on -> {
                         if (!runtime.alive() && !WorkService.busy) prefs.edit().putBoolean("proot_acceleration", on).apply();
+                    });
+                toggle(body, "game_first", "Give the game priority",
+                    editable ? "Once the server is ready, it runs at lower priority and leaves the three fastest cores to the game."
+                        : "Stop the server and finish the active operation to change this.",
+                    prefs.getBoolean("game_first", true), editable, on -> {
+                        if (!runtime.alive() && !WorkService.busy) prefs.edit().putBoolean("game_first", on).apply();
                     });
                 File receipt = new File(runtime.logs, "proot-acceleration.json");
                 if (receipt.isFile()) {

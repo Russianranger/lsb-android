@@ -83,6 +83,7 @@ public final class RuntimeActivity extends Activity {
     private void showMenu(){
         ArrayList<String> actions=new ArrayList<>(Arrays.asList("Back to launcher","Keyboard","Send Esc","Controller mapping",Fullscreen.enabled(this)?"Exit fullscreen":"Enter fullscreen","Client status","Stop client"));
         if(updatingClient())actions.add("Refresh display");
+        else actions.add(actions.size()-1,"Frame rate");
         DisplaySession display = displaySession;
         if(display != null && ClientRuntime.get(this).gameWindowReady(display.id))
             actions.add(5, CompanionDisplay.enabled(this) ? "Turn off second screen" : "Turn on second screen");
@@ -114,8 +115,32 @@ public final class RuntimeActivity extends Activity {
                     + (CompanionDisplay.enabled(this) ? "\nSecond screen · " + companion.status() : "")).setPositiveButton("Close",null).show(); break;
                 case "Stop client": startForegroundService(new android.content.Intent(this,RuntimeService.class).setAction("stop"));finish(); break;
                 case "Refresh display": refreshDisplay(); break;
+                case "Frame rate": frameRate(); break;
             }
         }).show();
+    }
+    /** The same setting as in the launcher. It applies at once if this session has the new timing. */
+    private void frameRate(){
+        android.content.SharedPreferences prefs=getSharedPreferences("runtime",0);
+        FrameRateControl running=ClientRuntime.get(this).frameRate();
+        float density=getResources().getDisplayMetrics().density;int pad=Math.round(20*density);
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(pad,pad/2,pad,0);
+        TextView now=new TextView(this);now.setTag("frame-rate-now");now.setTextSize(14);
+        now.setText(running==null?"This session uses the game's own timing. Another choice applies at the next launch.":running.describe());
+        content.addView(now);
+        RadioGroup choices=new RadioGroup(this);choices.setTag("frame-rate-choices");
+        for(int i=0;i<FrameRateControl.LABELS.length;i++){
+            RadioButton choice=new RadioButton(this);choice.setId(i+1);choice.setText(FrameRateControl.LABELS[i]);choice.setMinHeight(Math.round(48*density));choices.addView(choice);
+        }
+        choices.check(1+FrameRateControl.CHOICES.indexOf(running!=null&&running.live()?running.current():FrameRateControl.chosen(prefs)));
+        choices.setOnCheckedChangeListener((group,id)->{
+            String value=FrameRateControl.CHOICES.get(id-1);prefs.edit().putString(FrameRateControl.KEY,value).apply();
+            boolean applied=running!=null&&running.choose(value);
+            now.setText(applied?"Changed to "+FrameRateControl.shortLabel(value)+".":"Applies at the next launch.");
+        });
+        content.addView(choices);
+        ScrollView page=new ScrollView(this);page.addView(content);
+        new AlertDialog.Builder(this).setTitle("Frame rate").setView(page).setPositiveButton("Close",null).show();
     }
     private boolean updatingClient(){
         try{return "update-client".equals(new org.json.JSONObject(ClientRuntime.read(new File(ClientRuntime.get(this).run,"request.json"),16384)).optString("action"));}
@@ -218,6 +243,7 @@ public final class RuntimeActivity extends Activity {
             public void failed(String reason){fallbackNative(c,generation,reason);}
         });
         nativeDisplay.frameRate(cap);
+        nativeDisplay.follow(rt.frameRate());
         nativeDisplay.overlap(getSharedPreferences("runtime",0).getBoolean("native_capture_overlap",true));
         nativeDisplay.eventDriven(getSharedPreferences("runtime",0).getBoolean("native_capture_events",true));
         layout.addView(nativeDisplay,0,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));

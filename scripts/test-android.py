@@ -8,6 +8,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
 import zipfile
@@ -29,11 +30,30 @@ classes.mkdir()
 def run(*cmd):
     subprocess.run([str(x) for x in cmd], cwd=root, check=True)
 
-maven = [args.maven, '-B', '-q']
-if args.maven_settings: maven += ['--settings', str(args.maven_settings)]
-run(*maven, '-f', root/'tests/android/pom.xml',
-    'org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies',
-    '-DincludeScope=test', '-DoutputDirectory='+str(deps))
+mirrors = ('https://repo.maven.apache.org/maven2', 'https://maven-central.storage-download.googleapis.com/maven2')
+
+def resolve(settings):
+    # Maven waits half an hour for a server that does not answer, unless told otherwise.
+    command = [args.maven, '-B', '-q', '-U', '-Daether.connector.connectTimeout=15000', '-Daether.connector.requestTimeout=30000',
+               *(['--settings', str(settings)] if settings else []), '-f', str(root/'tests/android/pom.xml'),
+               'org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies',
+               '-DincludeScope=test', '-DoutputDirectory='+str(deps)]
+    process = subprocess.Popen(command, cwd=root, start_new_session=True)
+    try:
+        return process.wait(timeout=150) == 0
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)  # the launcher script and its Java process
+        process.wait()
+        return False
+
+# Not named google: that is the repository for androidx in the project file, and one name stands for one server.
+google = work/'central-mirror.xml'
+google.write_text('<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>central</mirrorOf><url>'+mirrors[1]+'</url></mirror></mirrors></settings>\n')
+for attempt in range(4):
+    if resolve(args.maven_settings or (google if attempt % 2 else None)): break
+    print(f'Downloading the test dependencies failed (attempt {attempt+1} of 4).', flush=True)
+else:
+    raise SystemExit('Could not download the test dependencies from Maven Central or its Google mirror.')
 for aar in deps.glob('*.aar'):
     with zipfile.ZipFile(aar) as z:
         aar.with_suffix('.jar').write_bytes(z.read('classes.jar'))
@@ -42,7 +62,6 @@ for aar in deps.glob('*.aar'):
 # a failed Maven Central download for every test in the suite.
 sandbox = work/'sandbox'
 sandbox.mkdir(exist_ok=True)
-mirrors = ('https://repo.maven.apache.org/maven2', 'https://maven-central.storage-download.googleapis.com/maven2')
 sdk_jars = {
     '13-robolectric-9030017-i7': '1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04',
     '15-robolectric-12650502-i7': '33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f',
