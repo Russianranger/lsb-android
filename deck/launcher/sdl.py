@@ -37,7 +37,7 @@ class SDL:
             function.restype, function.argtypes = result, arguments
         os.environ.setdefault('SDL_VIDEODRIVER', 'x11')
         for hint, value in (('SDL_VIDEO_X11_WMCLASS', 'lsb'), ('SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS', '1'),
-                            ('SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR', '0'), ('SDL_VIDEO_ALLOW_SCREENSAVER', '1')):
+                            ('SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR', '0'), ('SDL_VIDEO_ALLOW_SCREENSAVER', '1'), ('SDL_ENABLE_SCREEN_KEYBOARD', '0')):
             lib.SDL_SetHint(hint.encode(), value.encode())
         if lib.SDL_Init(INIT_VIDEO):
             raise RuntimeError('No display: ' + lib.SDL_GetError().decode())

@@ -52,7 +52,7 @@ fetch() {   # fetch <file> <target> <expected bytes>
 
 unpack() {   # unpack <kind> <id> <sha256> <bytes> <file> <target>
     local archive=$folder/download/$5 part=$6.part
-    [ -e "$6/.complete" ] && return
+    [ -d "$6" ] && return   # it only gets this name when it is complete
     if [ -n "$from" ] && [ -f "$from/$5" ]; then archive=$from/$5   # no second copy of what is already here
     elif [ ! -f "$archive" ] || [ "$(stat -c %s "$archive")" != "$4" ]; then
         # Go on where the last try stopped, unless that file cannot be the beginning of this one.
@@ -67,7 +67,7 @@ unpack() {   # unpack <kind> <id> <sha256> <bytes> <file> <target>
     say "Unpacking $1"
     rm -rf "${part:?}"; mkdir -p "$part"
     tar -xf "$archive" -C "$part" --strip-components=1 --no-same-owner
-    : > "$part/.complete"; rm -rf "${6:?}"; mv "$part" "$6"
+    sync -f "$part"; mv -T "$part" "$6"
     rm -f "${folder:?}/download/$5"
 }
 
@@ -92,6 +92,7 @@ main() {
     local here; here=$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd) || here=''
     if [ -z "$from" ] && [ -n "$here" ] && [ -f "$here/components.txt" ] && [ -n "$(find "$here" -maxdepth 1 -name 'runtime-*.tar.*' -print -quit)" ]; then from=$here; fi
     [ -n "$folder" ] || choose_folder
+    case $folder in *[\"\$\`\\%]*|*$'\n'*) fail 'Please choose a folder without quotes, dollar, percent and backslash signs in its name';; esac
     mkdir -p "$folder/download" "$folder/app" "$folder/lib"; folder=$(cd "$folder" && pwd)
     exec 5> "$folder/.install.lock"; flock -n 5 || fail 'Another installation is running in this folder'
 
@@ -108,7 +109,7 @@ main() {
     while read -r kind id sum bytes unpacked file; do
         case $kind in app|runtime|wine|world) ;; *) continue;; esac
         [[ $id =~ ^[A-Za-z0-9._-]+$ && $sum =~ ^[0-9a-f]{64}$ && $bytes =~ ^[0-9]+$ && $unpacked =~ ^[0-9]+$ && $file =~ ^[A-Za-z0-9._-]+$ ]] || fail 'The list of files is damaged'
-        [ -e "$folder/lib/$id/.complete" ] || [ -e "$folder/app/$id/.complete" ] || need=$((need + $(megabytes "$bytes") + unpacked))
+        [ -d "$folder/lib/$id" ] || [ -d "$folder/app/$id" ] || need=$((need + $(megabytes "$bytes") + unpacked))
         if [ "$kind" = app ]; then version=$id; fi
     done < "$folder/download/components.txt"
     [ -n "$version" ] || fail 'The list of files is incomplete'

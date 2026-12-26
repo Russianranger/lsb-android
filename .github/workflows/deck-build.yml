@@ -8,6 +8,7 @@ on:
       - 'server/**'
       - 'runtime/**'
       - 'windows/**'
+      - 'tests/deck/**'
       - 'scripts/build-launcher.py'
       - '.github/workflows/deck-build.yml'
   workflow_dispatch:
@@ -110,3 +111,51 @@ jobs:
           path: out/deck
           compression-level: 0
           retention-days: 30
+
+  # Install that package on a clean system and play through it: first start, a move from LSB Android, an update.
+  # A small program stands in for the game, so no game files are needed. Graphics run in software.
+  check:
+    needs: [package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LSB-Deck
+          path: out/deck
+      - name: Prepare a desktop, a user session and a virtual controller
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb openbox bubblewrap imagemagick gcc-mingw-w64-i686-posix zstd xz-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo loginctl enable-linger "$USER"
+          sudo modprobe uinput || true
+          if [ -e /dev/uinput ]; then
+            sudo chmod 666 /dev/uinput
+            echo 'KERNEL=="event*", ATTRS{id/vendor}=="28de", MODE="0666"' | sudo tee /etc/udev/rules.d/60-pad.rules
+            sudo udevadm control --reload
+          fi
+          ls -l /dev/uinput /dev/input || true
+          python3 scripts/build-launcher.py --tests
+      - name: Play through it
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) DISPLAY=:99
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          for try in $(seq 20); do systemctl --user is-system-running && break; sleep 1; done
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > /tmp/xvfb.log 2>&1 & sleep 2
+          openbox > /tmp/openbox.log 2>&1 & sleep 1
+          bash tests/deck/smoke.sh out/deck "$RUNNER_TEMP/smoke"
+      - name: Pictures
+        if: always()
+        run: |
+          mkdir -p out/shots; cp "$RUNNER_TEMP"/smoke/shots/*.png out/shots/ || true
+          ls out/shots
+          # Small enough for the log, where they can be seen without downloading anything.
+          montage out/shots/*.png -tile 4x -geometry 480x300+4+4 -background '#222' /tmp/sheet.jpg && convert /tmp/sheet.jpg -quality 45 /tmp/sheet-small.jpg && echo "sheet $(base64 -w0 /tmp/sheet-small.jpg)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deck-check-pictures
+          path: out/shots
+          retention-days: 14

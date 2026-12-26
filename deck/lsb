@@ -42,11 +42,15 @@ world_sandbox() {
 desktop=()   # screen, sound and controller, and what Steam and Game Mode tell a game
 desktop_access() {
     local path name
-    desktop=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix --setenv DISPLAY "${DISPLAY:-:0}" --ro-bind-try /run/udev /run/udev)
+    desktop=(--ro-bind-try /tmp/.X11-unix /tmp/.X11-unix --setenv DISPLAY "${DISPLAY:-:0}" --ro-bind-try /run/udev /run/udev)
     for path in /dev/dri /dev/input /dev/uinput /dev/ntsync /dev/shm; do desktop+=(--dev-bind-try "$path" "$path"); done
     for path in /dev/hidraw*; do [ -e "$path" ] && desktop+=(--dev-bind-try "$path" "$path"); done
     if [ -S "${XDG_RUNTIME_DIR:-}/pulse/native" ]; then desktop+=(--bind "$XDG_RUNTIME_DIR/pulse/native" /run/pulse.sock --setenv PULSE_SERVER unix:/run/pulse.sock); fi
     if [ -r "${XAUTHORITY:-}" ]; then desktop+=(--ro-bind "$XAUTHORITY" /run/xauthority --setenv XAUTHORITY /run/xauthority); fi
+    # As in Steam's own containers, SDL finds controllers in /dev/input by itself. Outside of Steam, its desktop layout
+    # turns the Deck's buttons into keys, so SDL must not read the same buttons a second time.
+    desktop+=(--setenv SDL_JOYSTICK_DISABLE_UDEV 1)
+    [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || desktop+=(--setenv SDL_JOYSTICK_HIDAPI_STEAM 0 --setenv SDL_JOYSTICK_HIDAPI_STEAMDECK 0)
     for name in $(compgen -e | grep -E '^(SDL_|SteamVirtualGamepad|Steam(App|Game)Id$|SteamDeck$|SteamGamepadUI$|STEAM_|GAMESCOPE_|ENABLE_GAMESCOPE_WSI$|XDG_CURRENT_DESKTOP$|LSB_TEST_|LP_NUM_THREADS$)'); do
         desktop+=(--setenv "$name" "${!name}")
     done
@@ -73,10 +77,11 @@ world_start() {
     systemctl --user reset-failed "$unit" 2>/dev/null
     printf '{"action":"start"}\n' > "$world/run/request.json"; rm -f "${world:?}/run/stop" "${world:?}/run/status.json"
     # Stop through the file that manager.py watches, then wait. A signal would end the sandbox before the world is saved.
-    systemd-run --user --quiet --collect --unit="$unit" --description='LSB world' \
-        --property=KillMode=mixed --property=TimeoutStopSec=900 --property=StandardOutput="truncate:$world/logs/supervisor.log" --property=StandardError=inherit \
-        --property=ExecStop="/bin/bash -c 'touch \"$world/run/stop\"; while kill -0 \$MAINPID 2>/dev/null; do sleep .2; done'" \
-        "$app/deck/lsb" _world
+    # The paths go through the environment, so that no part of systemd has to read spaces or quotes in them.
+    systemd-run --user --quiet --collect --unit="$unit" --description='LSB world' --setenv=LSB_APP="$app" --setenv=LSB_WORLD="$world" \
+        --property=KillMode=mixed --property=TimeoutStopSec=900 \
+        --property=ExecStop="/bin/bash -c 'touch \"\$LSB_WORLD/run/stop\"; while kill -0 \$MAINPID 2>/dev/null; do sleep .2; done'" \
+        /bin/bash -c 'exec "$LSB_APP/deck/lsb" _world > "$LSB_WORLD/logs/supervisor.log" 2>&1'
 }
 
 # --- Work for the launcher: one long job at a time, with its exit code in run/job-<id>.exit -----------------------
@@ -110,7 +115,7 @@ obey() {   # one line from the launcher
 }
 
 previous_version() {
-    local before; before=$(cat "$home/app/previous" 2>/dev/null) && [ -n "$before" ] && [ "$before" != "$(basename "$app")" ] && [ -e "$home/app/$before/.complete" ] && echo "$before"
+    local before; before=$(cat "$home/app/previous" 2>/dev/null) && [ -n "$before" ] && [ "$before" != "$(basename "$app")" ] && [ -d "$home/app/$before" ] && echo "$before"
 }
 
 use_previous() {
@@ -139,6 +144,13 @@ shortcuts() {   # one entry in the desktop's menu; its file beside this one is a
     chmod +x "$home/LSB.desktop"; mkdir -p "$menu" && cp -f "$home/LSB.desktop" "$menu/lsb-deck.desktop"
 }
 
+complain() {   # the launcher cannot start, so another program has to say it
+    local text; text="LSB could not open its window. The reason is at the end of $1:"$'\n\n'"$(tail -n 6 "$1" | cut -c1-300)"
+    printf '%s\n' "$text" >&2
+    if command -v kdialog > /dev/null; then timeout 120 kdialog --title LSB --error "$text"
+    elif command -v zenity > /dev/null; then timeout 120 zenity --error --no-markup --title=LSB --text="$text"; fi 2> /dev/null
+}
+
 system_facts() {   # for reports: which system this is. Names of accounts and other people's programs stay out.
     local name tool
     date -Is; uname -srm; grep -E '^(NAME|VERSION|VERSION_ID|BUILD_ID|VARIANT_ID)=' /etc/os-release
@@ -162,7 +174,7 @@ launcher() {
     local line code crashes=0 started
     while :; do
         started=$SECONDS
-        launcher_sandbox /usr/bin/python3 -m launcher "$@" > "$logs/launcher.log" 2>&1 < /dev/null 8>&- 9>&- & ui=$!
+        launcher_sandbox /usr/bin/python3 ${LSB_TEST_DRIVER:--m launcher} "$@" > "$logs/launcher.log" 2>&1 < /dev/null 8>&- 9>&- & ui=$!
         while kill -0 "$ui" 2>/dev/null; do
             if IFS= read -r -t 0.5 -u 8 line; then
                 set -f; obey $line; set +f   # the launcher sends plain words
@@ -175,7 +187,7 @@ launcher() {
         esac
         cp -f "$logs/launcher.log" "$logs/launcher-crash.log"
         [ $((SECONDS - started)) -gt 60 ] && crashes=0
-        crashes=$((crashes + 1)); [ $crashes -lt 4 ] || { tail -n 20 "$logs/launcher-crash.log" >&2; finish 1; }
+        crashes=$((crashes + 1)); [ $crashes -lt 3 ] || { complain "$logs/launcher-crash.log"; finish 1; }
     done
 }
 
