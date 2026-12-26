@@ -1,0 +1,59 @@
+#!/bin/bash
+# LSB on SteamOS. Everything lives beside this file, so the folder can move. No root, no pacman.
+# Steam starts this script. The server gets its own systemd user unit, because Steam ends a
+# game by killing its whole process tree. The game client stays inside that tree, because
+# that is how Game Mode decides which window belongs to the running game.
+set -u
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+unit=lsb-server
+unset LD_PRELOAD LD_LIBRARY_PATH   # Steam's overlay and old runtime libraries
+bwrap=$here/bin/bwrap; [ -x "$bwrap" ] || bwrap=$(command -v bwrap) || { echo 'bubblewrap is missing' >&2; exit 1; }
+mkdir -p "$here"/{state,run,logs,tmp} "$here"/client/{prefix,session,logs,tmp}
+
+common=(--unshare-user --uid 0 --gid 0 --unshare-pid --unshare-uts --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run
+        --clearenv --setenv HOME /tmp --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1
+        --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+[ "${LSB_OFFLINE_TEST:-0}" = 1 ] && [ -z "${LSB_NETNS:-}" ] && common+=(--unshare-net)
+
+server_sandbox() {
+    exec "$bwrap" --ro-bind "$here/rootfs" / "${common[@]}" --unshare-ipc \
+        --ro-bind "$here/backend/hosts" /etc/hosts --ro-bind-try /etc/resolv.conf /etc/resolv.conf \
+        --bind "$here/state" /state --bind "$here/run" /server-run --bind "$here/logs" /server-logs --bind "$here/tmp" /tmp \
+        --ro-bind "$here/source" /input --ro-bind "$here/backend" /opt/lsb-server --chdir /state "$@"
+}
+
+manage() {   # one request to the unchanged manager.py contract
+    printf '%s\n' "$1" > "$here/run/request.json"; rm -f "$here/run/stop" "$here/run/status.json"
+}
+
+server_start() {
+    systemctl --user is-active -q "$unit" && return 0
+    systemctl --user reset-failed "$unit" 2>/dev/null
+    manage '{"action":"start"}'
+    # Stop through the file that manager.py watches, then wait. A signal would end the sandbox first.
+    systemd-run --user --quiet --collect --unit="$unit" --description='LSB world' \
+        --property=KillMode=mixed --property=TimeoutStopSec=900 --property=StandardOutput="file:$here/logs/supervisor.log" --property=StandardError=inherit \
+        --property=ExecStop="/bin/bash -c 'touch \"$here/run/stop\"; while kill -0 \$MAINPID 2>/dev/null; do sleep .2; done'" \
+        "$here/lsb-deck" _server
+}
+
+phase() { sed -n 's/^ *"phase": "\([a-z_]*\)".*/\1/p' "$here/run/status.json" 2>/dev/null; }
+
+case "${1:-play}" in
+_server) server_sandbox /usr/bin/python3 /opt/lsb-server/manager.py;;
+run)     manage "$2"; server_sandbox /usr/bin/python3 /opt/lsb-server/manager.py;;
+shell)   shift; server_sandbox "$@";;
+start)   rm -f "$here/run/owner.lock"; server_start;;   # no launcher to watch: runs until `stop`
+stop)    systemctl --user stop "$unit";;
+status)  systemctl --user is-active "$unit"; cat "$here/run/status.json" 2>/dev/null;;
+play)
+    # The lock is the server's proof that somebody is still playing. The kernel drops it with this process.
+    exec 9>"$here/run/owner.lock"; flock -w 3 9 || { echo 'LSB is already running' >&2; exit 1; }
+    server_start || exit 1
+    until [ "$(phase)" = running ]; do
+        systemctl --user is-active -q "$unit" || { cat "$here/run/status.json" >&2; exit 1; }; sleep .2
+    done
+    shift; "$here/lsb-client" "$@"; code=$?
+    systemctl --user stop "$unit"; exit $code;;
+*) echo 'usage: lsb-deck [play|start|stop|status]' >&2; exit 2;;
+esac

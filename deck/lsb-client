@@ -1,0 +1,24 @@
+#!/bin/bash
+# The game client, in the same folders ClientRuntime.java mounts on Android. bubblewrap replaces PRoot and
+# Steam's own display replaces VNC. The sign-in arrives on standard input and is never written to disk.
+set -u
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); c=$here/client
+unset LD_PRELOAD LD_LIBRARY_PATH
+exec 8>"$c/prefix.lock"; flock -n 8 || { echo 'The game client is already open' >&2; exit 1; }   # one sandbox per Wine prefix
+bwrap=$here/bin/bwrap; [ -x "$bwrap" ] || bwrap=$(command -v bwrap)
+mount=(); env=()
+for path in /dev/dri /dev/input /dev/ntsync /dev/shm; do mount+=(--dev-bind-try "$path" "$path"); done
+mount+=(--ro-bind-try /run/udev /run/udev)
+if [ -S "${XDG_RUNTIME_DIR:-}/pulse/native" ]; then mount+=(--bind "$XDG_RUNTIME_DIR/pulse/native" /run/pulse.sock); env+=(--setenv PULSE_SERVER unix:/run/pulse.sock); fi
+if [ -n "${XAUTHORITY:-}" ] && [ -r "$XAUTHORITY" ]; then mount+=(--ro-bind "$XAUTHORITY" /run/xauthority); env+=(--setenv XAUTHORITY /run/xauthority); fi
+# What Steam and Game Mode tell a game: controller layout, frame limiter, shader and window hints.
+for name in $(compgen -e | grep -E '^(SDL_|SteamVirtualGamepad|Steam(App|Game)Id$|STEAM_|GAMESCOPE_|ENABLE_GAMESCOPE_WSI$|LSB_TEST_|LP_NUM_THREADS$)'); do env+=(--setenv "$name" "${!name}"); done
+[ $# = 0 ] && set -- /usr/bin/python3 /opt/lsb/supervisor.py
+exec "$bwrap" --die-with-parent --unshare-user --uid 0 --gid 0 --unshare-pid --unshare-uts \
+    --ro-bind "$here/client-rootfs" / --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run \
+    --bind "$c/tmp" /tmp --ro-bind /tmp/.X11-unix /tmp/.X11-unix "${mount[@]}" \
+    --bind "$c/prefix" /prefix --bind "$c/session" /session --bind "$c/logs" /logs --bind "$c/game" /client \
+    --ro-bind "$c/backend" /opt/lsb --ro-bind "$c/probe" /probe --ro-bind "$here/wine" /opt/wine --chdir /probe \
+    --clearenv --setenv HOME /tmp --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1 \
+    --setenv DISPLAY "$DISPLAY" --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "${env[@]}" \
+    "$@"
