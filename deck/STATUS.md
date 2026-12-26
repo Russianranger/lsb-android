@@ -20,7 +20,7 @@ options, sign-in, Direct3D 8, DirectSound, XInput and window as Final Fantasy XI
 | Backups | make one, go back to it, report without passwords |
 | Leaving | world saved, nothing left running |
 | Real xiloader 2.2.0 | downloaded, checked, signs in to the world |
-| Updates | newer version beside the present one, damaged download refused, way back, `data/` untouched |
+| Updates | newer version beside the present one, damaged download refused, `data/` untouched, the world moved into a newer one, way back |
 
 Checked by hand in a simulated Deck: Valve's compositor with Steam's process tree (which window gets the screen and the
 controller, panels over the game, **Exit game**), no network at all, KDE's handling of the installer icon, the frame rate control

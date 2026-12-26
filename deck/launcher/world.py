@@ -33,9 +33,11 @@ def map_folders():
 
 
 def update_available():
-    """This version of LSB brings a newer world than the one in use."""
-    used, bundled = active().get('build_id'), build().get('build_id')
-    return bool(used and bundled and used != bundled)
+    """This version of LSB brings a newer world than the one in use. After going back a version, the newer world stays."""
+    used, bundled = active(), build()
+    if not used.get('build_id') or not bundled.get('build_id') or used['build_id'] == bundled['build_id']:
+        return False
+    return bundled.get('finished_at', 0) > (used.get('build') or {}).get('finished_at', 0)
 
 
 def alive():

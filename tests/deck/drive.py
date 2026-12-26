@@ -1,6 +1,6 @@
 """Plays through the real launcher, window and all, instead of a person. smoke.sh starts it in the launcher's place:
 
-    drive.py <fresh | party | android | again | loader | leave> ...
+    drive.py <fresh | party | android | again | loader | newer | older | leave> ...
 """
 import json
 import os
@@ -165,6 +165,21 @@ class Driver:
     def again(self):
         """With everything in place, as on any other day."""
         self.play()
+
+    def newer(self):
+        """This version brings a newer world. The one in use is copied into it, with everything in it."""
+        self.expect('a newer world is offered', world.update_available())
+        before = world.active()['generation']
+        self.press('Update your world')
+        self.press('Update')
+        self.until('the updated world', lambda: world.active()['generation'] != before and len(self.app.stack) == 1, 600)
+        self.expect('the account moved along', [player['login'] for player in world.players()] == [ACCOUNT], world.players())
+        self.expect('there is nothing newer left', not world.update_available())
+        self.play()
+
+    def older(self):
+        self.expect('an older version does not offer its older world', not world.update_available())
+        self.expect('the account is still there', [player['login'] for player in world.players()] == [ACCOUNT], world.players())
 
     def loader(self):
         """The real loader, which LSB fetches when the game folder has none. It signs in to the world; then there is no game to start."""

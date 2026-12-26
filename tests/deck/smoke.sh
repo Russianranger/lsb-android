@@ -1,13 +1,13 @@
 #!/bin/bash
 # Install the finished package and play through it from the first start to leaving, with a stand-in for the game:
 #
-#   smoke.sh <folder with the package> <empty folder> [fresh] [again] [sleep] [android] [loader] [update]
+#   smoke.sh <folder with the package> <empty folder> [fresh] [again] [sleep] [android] [update] [loader]
 #
 # Needs a display, the user's own systemd, and `python3 scripts/build-launcher.py --tests`. Nothing of a real
 # installation is touched: the home folder is inside the empty folder.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); package=$(cd "$1" && pwd); work=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
-[ $# -gt 0 ] || set -- fresh again sleep android loader update
+[ $# -gt 0 ] || set -- fresh again sleep android update loader
 export HOME=$work/home LSB_TEST_ALLOW_SOFTWARE=1 LSB_NO_START=1
 folder="$work/Tony's card/LSB"; data=$folder/data
 mkdir -p "$HOME/Downloads"
@@ -66,7 +66,7 @@ for step in "$@"; do
         for log in "$data"/game/logs/loader*.log; do echo "---- $(basename "$log")"; tail -n 15 "$log" | cut -c1-200; done;;
     update)
         section 'A newer version, a damaged one, and the way back'
-        "$here/update.sh" "$package" "$folder" "$work";;
+        . "$here/update.sh";;
     esac
 done
 section 'Everything passed'
