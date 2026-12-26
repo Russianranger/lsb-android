@@ -168,9 +168,41 @@ jobs:
           path: out/shots
           retention-days: 14
 
+  # The same on Arch Linux, the family that SteamOS belongs to: its shell, its systemd and its bubblewrap.
+  arch:
+    needs: [package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LSB-Deck
+          path: out/deck
+      - name: Prepare Arch Linux with a user and its own systemd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-posix
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          python3 scripts/build-launcher.py --tests
+          python3 -B -c "import sys; sys.path.insert(0, 'tests/deck'); import stand_in; stand_in.loader()"
+          docker build -q -t deck-like - <<'END'
+          FROM archlinux:base
+          RUN pacman -Syu --noconfirm --needed bubblewrap zstd xz curl python openbox xorg-server-xvfb procps-ng && useradd -m -u 1000 deck && mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/deck
+          END
+          docker run -d --name deck --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp:exec -v "$PWD:/src:ro" deck-like /usr/lib/systemd/systemd
+          for try in $(seq 40); do docker exec deck systemctl is-active -q user@1000.service && break; sleep 1; done
+          docker exec deck bash -c 'bash --version | head -n 1; systemctl --version | head -n 1; bwrap --version; systemctl is-active user@1000.service'
+      - name: Play through it
+        run: |
+          docker exec -u deck -e XDG_RUNTIME_DIR=/run/user/1000 -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus -e DISPLAY=:99 deck bash -c '
+            Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > /tmp/xvfb.log 2>&1 & sleep 2
+            openbox > /tmp/openbox.log 2>&1 & sleep 1
+            bash /src/tests/deck/smoke.sh /src/out/deck /home/deck/smoke fresh again update'
+
   # Only when somebody starts the workflow by hand and asks for it.
   publish:
-    needs: [check]
+    needs: [check, arch]
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 20
