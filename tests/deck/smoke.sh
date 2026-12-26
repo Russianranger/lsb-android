@@ -4,7 +4,8 @@
 #   smoke.sh <folder with the package> <empty folder> [fresh] [again] [sleep] [android] [update] [loader]
 #
 # Needs a display, the user's own systemd, and `python3 scripts/build-launcher.py --tests`. Nothing of a real
-# installation is touched: the home folder is inside the empty folder.
+# installation is touched: the home folder is inside the empty folder. LSB_SMOKE_RUN can hold a command that starts it, such as
+# Steam's own in gamescope.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); package=$(cd "$1" && pwd); work=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
 [ $# -gt 0 ] || set -- fresh again sleep android update loader
@@ -23,7 +24,7 @@ quiet() {   # nothing may be left behind after leaving
 play() {   # play <name> <steps of drive.py>
     local name=$1 code before; shift; section "$name: $*"; before=$(running)
     mkdir -p "$data/tests"; cp "$here"/*.py "$data/tests/"; rm -f "$data/tests/result"
-    code=0; LSB_TEST_DRIVER="/data/tests/drive.py $*" LSB_TEST_NAME=$name timeout 1500 "$folder/lsb" || code=$?
+    code=0; LSB_TEST_DRIVER="/data/tests/drive.py $*" LSB_TEST_NAME=$name timeout 1500 ${LSB_SMOKE_RUN:-} "$folder/lsb" || code=$?
     cat "$data/launcher/logs/launcher.log"
     mkdir -p "$work/shots"; cp "$data"/tests/shots/*.png "$work/shots/" 2>/dev/null || true
     if [ "$code" != 0 ] || [ "$(cat "$data/tests/result" 2>/dev/null)" != 0 ]; then

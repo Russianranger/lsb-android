@@ -23,8 +23,8 @@ run does the same on Arch Linux, the family that SteamOS belongs to (bash 5.3, s
 | Real xiloader 2.2.0 | downloaded, checked, signs in to the world |
 | Updates | newer version beside the present one, damaged download refused, `data/` untouched, the world moved into a newer one, way back |
 
-Checked by hand in a simulated Deck: Valve's compositor with Steam's process tree (which window gets the screen and the
-controller, panels over the game, **Exit game**), no network at all, KDE's handling of the installer icon, the frame rate control
+Checked by hand in a simulated Deck: the same play-through inside Valve's compositor, started by Steam's process tree and with
+Steam's environment (`LSB_SMOKE_RUN`), **Exit game**, no network at all, KDE's handling of the installer icon, the frame rate control
 on Wine 11 (all of `tests/windows/frame_rate_check.py`). The ARM64 server build and the app's own tests pass on this branch.
 
 ## Open
