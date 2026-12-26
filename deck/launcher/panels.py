@@ -186,7 +186,9 @@ class Squad(Panel):
             if self.slot and (self.mate(self.slot) is None or not same and (background or not reply.get('ok'))):
                 self.slot = 0
             if then is not None and known:
-                return then(reply)
+                if page == self.page:
+                    return then(reply)
+                return self.app.toast(info) if info else None   # B was pressed meanwhile
             if background and page != self.page:
                 self.due = time.monotonic() + 5   # another page of this panel is open; it draws itself
             elif not background or changed:

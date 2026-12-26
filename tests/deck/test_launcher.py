@@ -110,6 +110,22 @@ class GameFiles(Folder):
                 game_settings.validate(wrong)
 
 
+    def test_why_the_game_did_not_start(self):
+        (self.root / 'logs').mkdir()
+        record = self.root / 'logs/client-launch.json'
+        job = mock.Mock(session='now', log=lambda lines: 'last lines of the log')
+        help_ = '. Help → “Save a report” has the details.'
+        with mock.patch.object(store, 'GAME', self.root):
+            for result, status, expected in (
+                    (dict(session_id='now', status='failed', failure_reason='server_rejected', message='The server returned a login error. Check the server log for its reason; export Diagnostics.'), {}, 'The server returned a login error. Check the server log for its reason'),
+                    (dict(session_id='now', status='failed', events=['login_message_seen'], message='Waiting for the game display.'), dict(error='Client launch failed (Windows exit 5, error 0). Export Diagnostics.'), 'The sign-in worked, but the game closed again. Client launch failed (Windows exit 5, error 0)'),
+                    (dict(session_id='before', status='failed', failure_reason='x', message='An old story.'), dict(error='No Vulkan device was found; export Diagnostics'), 'No Vulkan device was found'),
+                    ({}, {}, 'last lines of the log')):
+                store.write(record, result)
+                job.status.return_value = status
+                self.assertEqual(game.failure(job), expected + help_)
+
+
 class AndroidBackup(Folder):
     def setUp(self):
         super().setUp()

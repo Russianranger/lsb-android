@@ -1,13 +1,13 @@
 #!/bin/bash
 # Install the finished package and play through it from the first start to leaving, with a stand-in for the game:
 #
-#   smoke.sh <folder with the package> <empty folder> [fresh] [android] [again] [update]
+#   smoke.sh <folder with the package> <empty folder> [fresh] [android] [again] [loader] [update]
 #
 # Needs a display, the user's own systemd, and `python3 scripts/build-launcher.py --tests`. Nothing of a real
 # installation is touched: the home folder is inside the empty folder.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); package=$(cd "$1" && pwd); work=$(mkdir -p "$2" && cd "$2" && pwd); shift 2
-[ $# -gt 0 ] || set -- fresh again android update
+[ $# -gt 0 ] || set -- fresh again android loader update
 export HOME=$work/home LSB_TEST_ALLOW_SOFTWARE=1 LSB_NO_START=1
 folder="$work/Tony's card/LSB"; data=$folder/data
 mkdir -p "$HOME/Downloads"
@@ -46,15 +46,21 @@ for step in "$@"; do
         python3 "$here/stand_in.py" client "$HOME/Downloads/stand-in"
         play fresh fresh leave;;
     again)   # with what Steam tells a game when Steam Input is on
-        SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205,0x28de/0x1142 SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamDeck=1 play again again leave;;
+        SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205,0x28de/0x1142 SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamDeck=1 play again again party leave
+        grep -q '"name": "Testa"' "$data/launcher/players.json"; echo 'ok: the first page knows the new character';;
     android)
         section 'A backup as LSB Android writes it, from the world that was just made'
         newest=$(ls -t "$data"/world/state/checkpoints/*/database.sql.gz | head -n 1); gunzip -c "$newest" > "$work/world.sql"
         python3 "$here/stand_in.py" backup "$HOME/Downloads/stand-in" "$work/world.sql" "$HOME/Downloads/lsb-complete-session.zip" "$data/world/state/mesh-cache"
         ls -l "$HOME/Downloads"
-        mv "$data" "$work/data-first"
+        rm -rf "${work:?}/data-first"; mv -T "$data" "$work/data-first"
         play android android leave
         [ ! -d "$data/world/state/mesh-cache" ] || du -sm "$data/world/state";;
+    loader)
+        section 'The real loader, without a game behind it'
+        rm -rf "${HOME:?}/Downloads/without-loader"; cp -r "$HOME/Downloads/stand-in" "$HOME/Downloads/without-loader"; find "$HOME/Downloads/without-loader" -name xiloader.exe -delete
+        play loader loader leave
+        for log in "$data"/game/logs/loader*.log; do echo "---- $(basename "$log")"; tail -n 15 "$log" | cut -c1-200; done;;
     update)
         section 'A newer version, a damaged one, and the way back'
         "$here/update.sh" "$package" "$folder" "$work";;

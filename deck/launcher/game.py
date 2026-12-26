@@ -286,10 +286,19 @@ def launch(settings):
 
 
 def failure(job):
-    """Why a start did not end in the game, in the supervisor's own words where it has some."""
-    result = store.read(store.GAME / 'logs/client-launch.json')
-    words = result.get('message') if result.get('session_id') == job.session and result.get('status') == 'failed' else ''
-    return words or job.status().get('error') or job.log(4) or 'The game ended before its window opened'
+    """Why the game did not start, or ended badly, in plain words where there are some."""
+    result, status = store.read(store.GAME / 'logs/client-launch.json'), job.status()
+    result = result if result.get('session_id') == job.session else {}
+    error = status.get('error') or ''
+    if result.get('failure_reason') and result.get('message'):
+        words = result['message']
+    elif 'login_message_seen' in (result.get('events') or ()) and not result.get('process', {}).get('window'):
+        words = 'The sign-in worked, but the game closed again. ' + error
+    else:
+        words = error or job.log(4) or 'The game ended before its window opened'
+    # The shared code speaks of the Android app's button.
+    words = re.sub(r'[;,.]? *(open|and)? *(attach|send|export) (the )?(new )?Diagnostics[^.]*\.?', '', words, flags=re.I).strip().rstrip('.')
+    return words + '. Help → “Save a report” has the details.'
 
 
 def configure_controller():

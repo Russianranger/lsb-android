@@ -1,6 +1,6 @@
 """Plays through the real launcher, window and all, instead of a person. smoke.sh starts it in the launcher's place:
 
-    drive.py <fresh | android | again | leave> ...
+    drive.py <fresh | party | android | again | loader | leave> ...
 """
 import json
 import os
@@ -14,6 +14,7 @@ sys.path.insert(0, os.getcwd())
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from launcher import app as launcher, game, store, support, ui, world  # noqa: E402
 from pad import Pad  # noqa: E402
+from player import Player, database  # noqa: E402
 
 ACCOUNT, PASSWORD = 'tester', 'My Pass_1'
 SHOTS = Path(__file__).resolve().parent / 'shots'
@@ -75,7 +76,7 @@ class Driver:
         raise AssertionError(f'{what} did not happen in {seconds} seconds. On screen: {self.app.screen.title!r} {self.labels()}')
 
     def see(self, label, seconds=30):
-        self.until(f'“{label}”', lambda: any(text.startswith(label) for text in self.labels()), seconds)
+        self.until(f'“{label}”', lambda: not getattr(self.app.screen, 'waiting', False) and any(text.startswith(label) for text in self.labels()), seconds)
 
     def press(self, label, seconds=30):
         self.see(label, seconds)
@@ -165,6 +166,26 @@ class Driver:
         """With everything in place, as on any other day."""
         self.play()
 
+    def loader(self):
+        """The real loader, which LSB fetches when the game folder has none. It signs in to the world; then there is no game to start."""
+        self.tab('Game')
+        self.press('Replace the game files')
+        self.press('Downloads')
+        self.press('without-loader')
+        self.press('Use this folder')
+        self.until('the game files with the real loader', lambda: game.prepared() and len(self.app.stack) == 1, 300)
+        self.expect('the loader is the known version', game.record()['key_files'][game.record()['loader']] == game.LOADER['sha256'], game.record())
+        self.tab('Play')
+        self.press('Play')
+        seen = set()
+
+        def over():
+            seen.add((store.read(store.GAME / 'session/status.json').get('message') or ''))
+            return self.app.failure or self.app.job is not None and not self.app.visible
+        self.until('the end of the sign-in', over, 300)
+        say('the loader was told:', *sorted(text for text in seen if 'login' in text.lower() or 'sign' in text.lower()), '| then:', self.app.failure or 'a window')
+        self.expect('the world accepted the sign-in', any('login accepted' in text for text in seen), seen)
+
     def controller(self):
         """Every kind of input that the launcher takes from a controller, through the kernel."""
         app, sdl = self.app, self.app.sdl.lib
@@ -189,7 +210,7 @@ class Driver:
     def stand_in(self):
         return store.read(store.GAME / 'session/stand-in.json')
 
-    def play(self):
+    def start_game(self):
         app, began = self.app, time.monotonic()
         self.tab('Play')
         (store.GAME / 'session/stand-in.json').unlink(missing_ok=True)
@@ -199,6 +220,33 @@ class Driver:
         say(f'from Play to the game: {time.monotonic() - began:.1f} s, graphics: {app.job.status().get("graphics")}')
         self.until('pictures from the game', lambda: self.stand_in().get('frames', 0) > 20, 60)
         time.sleep(2)
+
+    def open_panels(self):
+        app = self.app
+        if self.pad:
+            self.pad.tap('rb')
+        else:
+            support.press_keys('key', 'F12')
+        self.until('the companion panels', lambda: app.visible and app.before is not None, 5)
+        time.sleep(1.5)
+
+    def close_panels(self):
+        if self.pad:
+            self.pad.tap('b')
+        else:
+            support.press_keys('key', 'F12')
+        self.until('the game again', lambda: not self.app.visible, 5)
+
+    def end_game(self):
+        app = self.app
+        time.sleep(.5)
+        support.press_keys('key', 'Escape')   # the stand-in ends with it, as the game does with /shutdown
+        self.until('the end of the game', lambda: app.visible and app.job is None, 30)
+        self.expect('the game ended well', not app.failure, app.failure)
+        self.expect('the world stays awake', world.ready())
+
+    def play(self):
+        self.start_game()
         seen = self.stand_in()
         say('the game sees', json.dumps(seen))
         self.expect('the picture has the size of the screen', (seen['width'], seen['height']) == (1280, 800))
@@ -209,22 +257,54 @@ class Driver:
         if self.pad:
             self.pad.tap('y', .5)
             self.until('the game to feel the controller', lambda: self.stand_in().get('buttons', 0) & 0x8000, 5)
-            self.pad.tap('rb')
-        else:
-            support.press_keys('key', 'F12')
-        self.until('the companion panels', lambda: app.visible and app.before is not None, 5)
-        time.sleep(2)
+            say('ok: the controller reaches the game')
+        self.open_panels()
         self.shot('panels')
-        say('panels:', app.screen.title, self.labels()[:6])
-        if self.pad:
-            self.pad.tap('b')
-        else:
-            support.press_keys('key', 'F12')
-        self.until('the game again', lambda: not app.visible, 5)
-        support.press_keys('key', 'Escape')   # the stand-in ends with it, as the game does with /shutdown
-        self.until('the end of the game', lambda: app.visible and app.job is None, 30)
-        self.expect('the game ended well', not app.failure, app.failure)
-        self.expect('the world stays awake', world.ready())
+        say('panels:', self.app.screen.title, self.labels()[:6])
+        self.close_panels()
+        self.end_game()
+
+    def party(self):
+        """The panels with a character in the world: everything they show comes from the running server."""
+        app = self.app
+        self.start_game()
+        player = Player('/opt/lsb-world', ACCOUNT, PASSWORD, database('/data'))
+        player.enter()
+        player.stay()
+        say('ok: a new character entered the world')
+        time.sleep(3)
+        self.open_panels()
+        self.press('Refresh')
+        self.until('the roster', lambda: app.screen.title.startswith('Testa'), 20)
+        if not any(label.startswith('1  ') for label in self.labels()):
+            self.press('Create')
+            self.press('Name')
+            self.type('arya')
+            self.press('Create')
+        self.see('1  Arya', 20)
+        self.shot('squad')
+        self.press('1  Arya')
+        self.until('the squadmate', lambda: app.screen.title.startswith('Arya'), 20)
+        self.shot('squadmate')
+        self.tab('Map')
+        self.until('the live map', lambda: getattr(app.screen, 'zone', None) is not None and app.screen.place, 30)
+        time.sleep(2)
+        self.shot('map')
+        say('ok: the live map shows', app.screen.title, 'with', app.screen.zone.floors.count(), 'floors')
+        self.tab('Inventory')
+        self.until('the inventory', lambda: 'gil' in app.screen.title, 20)
+        self.shot('inventory')
+        self.tab('Guilds')
+        self.until('the guilds', lambda: len(self.labels()) > 4, 20)
+        self.shot('guilds')
+        self.tab('Actions')
+        self.shot('actions')
+        self.tab('Game')
+        self.shot('session')
+        self.do(lambda: app.close_panels() or True)
+        self.expect('the character is still there', player.there())
+        player.leave()
+        self.end_game()
 
     def pages(self):
         """Every page once, down to its end."""

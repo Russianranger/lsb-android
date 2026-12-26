@@ -522,7 +522,7 @@ class Leave(Screen):
 class Launcher(App):
     def __init__(self):
         self.settings = store.Settings()
-        self.failure, self.job, self.leaving = '', None, False
+        self.failure, self.job, self.leaving, self.played = '', None, False, False
         self.mailbox, self.before, self.panel, self.down = None, None, 0, set()
         super().__init__('LSB', [('Play', 'play', Play), ('World', 'world', World), ('Game', 'game', Game), ('Backups', 'backups', Backups), ('Settings', 'settings', Settings), ('Help', 'tools', Help), ('Leave', 'moon', Leave)],
                          fullscreen=GAME_MODE)
@@ -627,13 +627,13 @@ class Launcher(App):
 
     def game_started(self, job):
         """The game's window is there. The launcher's own window steps aside and listens for the companion button."""
-        self.job = job
+        self.job, self.played = job, True
         self.push(Playing())
         self.window.hide()
         self.visible = False
 
     def game_ended(self):
-        code, self.job = self.job.code(), None
+        job, self.job = self.job, None
         self.close_panels(show_game=False)
         if self.mailbox:
             self.mailbox.close()
@@ -641,9 +641,8 @@ class Launcher(App):
         self.show_tab(0)
         self.visible = True
         self.window.show()
-        last = store.read(store.GAME / 'logs/client-launch.json')
-        if code and last.get('status') == 'failed':
-            self.failure = 'The game ended with an error: ' + (last.get('message') or f'code {code}')
+        if job.code() and store.read(store.GAME / 'logs/client-launch.json').get('status') == 'failed':
+            self.failure = game.failure(job)
         if not self.settings['keep_world']:
             self.push(Work('Saving the world', lambda task: world.stop(task.report)))
 
@@ -708,6 +707,8 @@ class Launcher(App):
             world.stop(task.report)
             if world.point_due(self.settings['checkpoint_days']):
                 world.save_point(task.report, self.settings['checkpoint_keep'])
+            if self.played:   # names and levels for the first page
+                world.refresh_players(task.report)
         self.push(Work('Saving the world', work, lambda _: self.quit(), failed=lambda error: self.quit(), note='LSB closes by itself in a moment.'))
 
     def add_to_steam(self):
