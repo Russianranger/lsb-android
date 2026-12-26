@@ -140,11 +140,11 @@ def record():
 
 
 def installed():
-    return bool(record().get('game')) and CLIENT.is_dir()
+    return bool(record().get('key_files')) and store.present(CLIENT)
 
 
 def prepared():
-    return installed() and record().get('prepared') == record().get('generation')
+    return installed() and bool(record().get('generation')) and record().get('prepared') == record()['generation']
 
 
 def register(report, region='', core=''):

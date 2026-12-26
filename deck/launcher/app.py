@@ -115,6 +115,9 @@ class Play(Screen):
         if not has_world and not has_files:
             ui.button('android', 'Bring everything from LSB Android', app.import_android, 'Your characters, world and game files, from “Export complete session backup” in the app.', icon='download', style='primary', height=96)
             ui.heading('Or step by step')
+        elif (store.STATE / 'import.sql').is_file():
+            ui.button('continue', 'Go on with your world from LSB Android', lambda: app.push(Work('Bringing everything from LSB Android', app.finish_move, app.moved_in)),
+                      'The files are here. The world still has to be prepared.', icon='download', style='primary', height=96)
         step = lambda key, label, done, action, todo, ready, after=True: ui.button(key, label, action, ready if done else todo, icon='check' if done else 'next', enabled=after and not done,
                                                                                     style='selected' if done else 'normal')
         step('world', '1. The world', has_world, self.fresh, 'Create a new, empty world. The first time downloads about 350 MB of map files.', 'Ready')
@@ -530,20 +533,23 @@ class Launcher(App):
                 (incoming / 'world.sql').replace(store.STATE / 'import.sql')
             if game_files and (incoming / 'client').is_dir():
                 game.replace_client(incoming / 'client')
-                store.remove(game.RECORD)
+                store.write(game.RECORD, {key: value for key, value in (receipt.get('client') or {}).items() if key in ('region', 'core') and value})
         finally:
             store.remove(incoming)
-        if game_files:
-            details = receipt.get('client') or {}
-            game.register(task.report, details.get('region') or '', details.get('core') or '')
+        self.finish_move(task)
+
+    def finish_move(self, task):
+        """What remains after the files are here. It can be done again if something stops it."""
+        details = game.record()
+        if store.present(game.CLIENT) and not details.get('key_files'):
+            game.register(task.report, details.get('region', ''), details.get('core', ''))
         if (store.STATE / 'import.sql').is_file():
             world.prepare(task.report, 'import')
             store.remove(store.STATE / 'import.sql')
-        if not game.prepared():
+        if game.installed() and not game.prepared():
             game.prepare(task.report)
-        return receipt
 
-    def moved_in(self, receipt):
+    def moved_in(self, _):
         self.show_tab(0)
         self.push(Accounts())
         self.toast('Everything is here. Choose your account.', 8)

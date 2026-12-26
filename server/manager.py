@@ -754,7 +754,8 @@ def validate_binaries(root, programs=None):
         if len(header)<20 or header[:5]!=b'\x7fELF\x02' or header[5]!=1 or int.from_bytes(header[18:20],'little')!=ELF_MACHINE:
             reason=name+' must be a Linux '+ARCH_LABEL+' executable. Rebuild the imported source in this app.'
             record(name,reason);failures.append(reason);continue
-        os.chmod(file,0o755)
+        # A build that came with its launcher is mounted read-only, with its modes already right.
+        if file.stat().st_mode&0o777!=0o755:os.chmod(file,0o755)
         try:
             result=subprocess.run(['ldd',str(file)],capture_output=True,text=True,errors='replace',timeout=30,env=dict(os.environ,LC_ALL='C'))
         except subprocess.TimeoutExpired:

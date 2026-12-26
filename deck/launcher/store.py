@@ -69,6 +69,14 @@ def folder_size(path):
     return total
 
 
+def present(folder):
+    """A folder with something in it."""
+    try:
+        return any(Path(folder).iterdir())
+    except OSError:
+        return False
+
+
 def free_space(path=DATA):
     return shutil.disk_usage(path).free
 
