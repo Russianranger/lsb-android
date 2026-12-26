@@ -6,7 +6,8 @@ options, sign-in, Direct3D 8, DirectSound, XInput and window as Final Fantasy XI
 
 ## Works, and is checked by GitHub on every push
 
-`tests/deck/smoke.sh` installs the finished package on a clean Ubuntu 24.04 machine and plays through the real launcher:
+`tests/deck/smoke.sh` installs the finished package on a clean Ubuntu 24.04 machine and plays through the real launcher. A second
+run does the same on Arch Linux, the family that SteamOS belongs to (bash 5.3, systemd 263, bubblewrap 0.13):
 
 | What | How it is checked |
 |---|---|
@@ -28,8 +29,8 @@ on Wine 11 (all of `tests/windows/frame_rate_check.py`). The ARM64 server build 
 
 ## Open
 
-1. **First run on a Deck.** Real graphics speed, Steam Input's defaults, sound through PipeWire, real sleep, OLED at 60 and 90 Hz,
-   and Final Fantasy XI itself. **Help → Save a report** collects what is needed to find problems.
+1. **First run on a Deck.** Real graphics speed, Steam Input's defaults, sound through PipeWire, real sleep, and Final Fantasy XI
+   itself. After that: the new frame rates, on LCD and OLED. The game's own 30 is the default, as in the app. **Help → Save a report** collects what is needed to find problems.
 2. A release to download from. The workflow can publish the pre-release `steam-deck` (`publish` input), which also makes
    **Look for a new version** work. It has not been started.
 3. Not carried over from the app: updating the game files through PlayOnline, and building the server from another source revision.

@@ -14,7 +14,7 @@ DEFAULTS = dict(
     keep_world=True,                    # stay ready while the launcher is open
     autoplay=False,                     # start the game when the launcher opens
     checkpoint_keep=5, checkpoint_days=1,
-    display='windowed800sharp', frame_rate='auto', dxvk='2.5.3', audio=True, fps=False,
+    display='windowed800sharp', frame_rate='client', dxvk='2.5.3', audio=True, fps=False,
     controller='xbox', rumble=True, menu_size='',
     chord='rb',
     startup_trace=False, frame_profile=False,

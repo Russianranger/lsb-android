@@ -164,7 +164,8 @@ class Driver:
         self.play()
 
     def again(self):
-        """With everything in place, as on any other day."""
+        """With everything in place, as on any other day, and with the frame rate control loaded into the game."""
+        self.app.settings['frame_rate'] = 'auto'
         self.play()
 
     def newer(self):

@@ -364,8 +364,9 @@ class Game(Screen):
         ui.text('Changes apply at the next start of the game.', 'small', 'muted')
         ui.choice('display', 'Picture', [('windowed800sharp', 'Sharp'), ('windowed800', 'Normal'), ('windowed720', '1280 × 720')], settings['display'], put('display'),
                   'Sharp draws the 3D picture at twice the size of the screen. Normal saves battery.')
-        ui.choice('frame_rate', 'Frame rate', [('auto', 'Automatic'), ('60', '60, steady'), ('30', '30, steady'), ('client', 'The game’s own')], settings['frame_rate'], put('frame_rate'),
-                  'The world keeps its real speed with all but the last. Automatic uses 60 and goes to 30 where 60 cannot be held. On a Deck with an OLED screen, also set the frame limit in the ··· menu to 60.')
+        ui.choice('frame_rate', 'Frame rate', [('client', 'The game’s own'), ('auto', 'Automatic'), ('60', '60, steady'), ('30', '30, steady')], settings['frame_rate'], put('frame_rate'),
+                  'The game’s own is 30. Automatic uses 60, goes to 30 where 60 cannot be held, and keeps the world at its real speed. It is new: if the game has trouble with it, go back to its own.'
+                  + ('' if settings['frame_rate'] == 'client' else ' On a Deck with an OLED screen, also set the frame limit in the ··· menu to 60.'))
         ui.toggle('fps', 'Show the frame rate', settings['fps'], put('fps'))
         ui.choice('menu_size', 'Menus and text', [('', 'As the game has it'), ('small', 'Small'), ('medium', 'Medium'), ('large', 'Large')], settings['menu_size'], put('menu_size'))
         ui.toggle('audio', 'Sound', settings['audio'], put('audio'))
