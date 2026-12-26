@@ -5,6 +5,7 @@ on:
     branches: [Steam-deck]
     paths:
       - 'deck/**'
+      - '!deck/*.md'
       - 'server/**'
       - 'runtime/**'
       - 'windows/**'

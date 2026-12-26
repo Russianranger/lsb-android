@@ -45,7 +45,7 @@ def fetch(url, sha256, cache):
 
 def launcher_tree(top, version, shared, cache):
     """Everything of ours. Small, and the only part that most updates replace."""
-    ignore = shutil.ignore_patterns('__pycache__', '*.py[co]', '.*', '*~', 'package')
+    ignore = shutil.ignore_patterns('__pycache__', '*.py[co]', '.*', '*~', 'package', '*.md')
     shutil.copytree(ROOT / 'deck', top / 'deck', ignore=ignore)
     shutil.copytree(ROOT / 'server', top / 'server', ignore=ignore)
     shutil.copytree(ROOT / 'runtime', top / 'runtime', ignore=ignore)

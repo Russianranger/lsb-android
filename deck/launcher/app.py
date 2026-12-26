@@ -552,7 +552,7 @@ class Launcher(App):
             self.pop()
             self.confirm_android(path, True)
         self.push(Files('Choose the backup', places(), chosen, lambda name: name.lower().endswith('.zip'),
-                        note='In LSB Android: Tools, “Export complete session backup”. Copy lsb-complete-session.zip to a card, a drive or this Deck.'))
+                        note='In LSB Android: Tools, Backup and recovery, “Export complete session backup”. Copy lsb-complete-session.zip to a card, a drive or this Deck.'))
 
     def confirm_android(self, path, game_files):
         text = 'Your characters and the world come along' + (', and so do the game files with your macros and settings.' if game_files else '. The game files on this Deck stay as they are.')

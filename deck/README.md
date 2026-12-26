@@ -10,8 +10,8 @@ What was tested and what is still open is in [STATUS.md](STATUS.md).
 You need about 4 GB for LSB, and about 17 GB for the game files. The internal drive or a card that the Deck itself has
 formatted will do. Do this in Desktop Mode.
 
-1. In LSB Android, stop the game and the server, and use **Tools → Export complete session backup**. Bring the file to the Deck
-   with a cable, a card or a drive. It holds your characters, the world, the game files, macros and map files.
+1. In LSB Android, stop the game and the server, and use **Tools → Backup and recovery → Export complete session backup**.
+   Bring the file to the Deck with a cable, a card or a drive. It holds your characters, the world, the game files, macros and map files.
 2. Get the package. Until there is a release, open the newest successful run of
    [Steam Deck package](https://github.com/Russianranger/lsb-android/actions/workflows/deck-build.yml?query=branch%3ASteam-deck+is%3Asuccess)
    while signed in to GitHub, download **LSB-Deck** at the bottom of its page, and extract it.
