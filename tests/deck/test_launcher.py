@@ -20,7 +20,7 @@ for place in (HERE.parents[1] / 'deck', Path('/opt/lsb-deck/deck')):
 sys.path.insert(0, str(HERE))
 
 from launcher import android, game, mailbox, maps, pace, panels, store, support, ui, update, world  # noqa: E402
-from launcher.draw import Canvas, shorten, text_width, wrap  # noqa: E402
+from launcher.draw import Canvas, PanelTheme, Theme, shorten, text_width, wrap  # noqa: E402
 
 
 def program(machine=0x14c):
@@ -119,19 +119,27 @@ class AndroidBackup(Folder):
         (self.client / 'FINAL FANTASY XI/USER').mkdir()
         (self.client / 'FINAL FANTASY XI/USER/mcr0.dat').write_bytes(b'macros')
         (self.root / 'world.sql').write_text('CREATE TABLE `accounts` (id int);\n')
+        for name in ('navmeshes-aa', 'ximeshes-bb', 'navmeshes-old'):
+            (self.root / 'maps' / name).mkdir(parents=True)
+            (self.root / 'maps' / name / 'zone.nav').write_bytes(name.encode())
         self.archive = self.root / 'backup.zip'
-        stand_in.backup(self.client, self.root / 'world.sql', self.archive)
+        stand_in.backup(self.client, self.root / 'world.sql', self.archive, self.root / 'maps')
 
     def test_the_game_and_the_world_arrive_and_the_rest_stays_behind(self):
         seen = []
         receipt = android.extract(self.archive, self.root / 'out', lambda text, fraction: seen.append((text, fraction)))
         self.assertEqual((self.root / 'out/client/FINAL FANTASY XI/USER/mcr0.dat').read_bytes(), b'macros')
         self.assertEqual((self.root / 'out/world.sql').read_bytes(), (self.root / 'world.sql').read_bytes())
-        self.assertFalse(list((self.root / 'out').rglob('box64')))
+        self.assertEqual(sorted(path.name for path in (self.root / 'out').iterdir()), ['client', 'import.json', 'world.sql'])
         self.assertEqual(receipt['client']['region'], 'US')
         self.assertGreater(seen[-1][1], .9)
         self.assertLessEqual(max(fraction for _, fraction in seen), 1)
         self.assertEqual({text for text, _ in seen}, {'Checking the backup', 'Copying the game files and the world'})
+
+    def test_the_map_files_that_this_version_needs_come_along(self):
+        android.extract(self.archive, self.root / 'out', maps=['navmeshes-aa', 'ximeshes-bb'])
+        self.assertEqual(sorted(path.relative_to(self.root / 'out/mesh-cache').as_posix() for path in (self.root / 'out/mesh-cache').rglob('*.nav')), ['navmeshes-aa/zone.nav', 'ximeshes-bb/zone.nav'])
+        self.assertEqual((self.root / 'out/mesh-cache/ximeshes-bb/zone.nav').read_bytes(), b'ximeshes-bb')
 
     def test_only_the_world_when_asked(self):
         android.extract(self.archive, self.root / 'out', game_files=False)
@@ -178,6 +186,25 @@ class Versions(Folder):
 
 
 class Files(Folder):
+    def test_a_file_with_two_names_takes_space_once(self):
+        (self.root / 'cache').mkdir()
+        (self.root / 'world').mkdir()
+        (self.root / 'cache/zone.nav').write_bytes(b'x' * 1000)
+        (self.root / 'cache/zone2.nav').write_bytes(b'x' * 10)
+        (self.root / 'world/zone.nav').hardlink_to(self.root / 'cache/zone.nav')
+        seen = set()
+        self.assertEqual((store.folder_size(self.root / 'world', seen), store.folder_size(self.root / 'cache', seen)), (1000, 10))
+        self.assertEqual(store.folder_size(self.root), 1010)
+
+    def test_the_work_of_the_server_tools_in_plain_words(self):
+        for phase, message, expected in (('preparing_meshes', 'Downloading navmeshes: 100 MiB', ('Downloading the map files, 104 MB so far', None)),
+                                         ('preparing_meshes', 'Downloading navmeshes: 100 MiB / 200 MiB', ('Downloading the map files, 104 MB so far', .5)),
+                                         ('preparing_meshes', 'Extracting InoUno/ximeshes: 5 MiB checked', ('Unpacking the map files, 5 MB so far', None)),
+                                         ('compressing', 'Compressing database checkpoint · 16 / 64 MiB', ('Packing the backup', .25)),
+                                         ('building_database', 'Importing the selected database into an isolated generation…', ('Bringing your world in', None)),
+                                         ('something_new', 'As it says', ('As it says', None)), (None, None, ('Working…', None))):
+            self.assertEqual(world.say(dict(phase=phase, message=message)), expected)
+
     def test_settings_survive_unknown_and_damaged_content(self):
         with mock.patch.object(store.Settings, 'path', self.root / 'settings.json'):
             settings = store.Settings()
@@ -348,7 +375,7 @@ class Interface(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def app(self, screen, theme=ui.Theme, answers=()):
+    def app(self, screen, theme=Theme, answers=()):
         class App(ui.App):
             mailbox = World(dict(answers))
             closed = 0
@@ -511,7 +538,7 @@ class World:
 
 class Companion(Interface):
     def open(self, page, **answers):
-        app = self.app(page, ui.PanelTheme, answers)
+        app = self.app(page, PanelTheme, answers)
         self.settle(app)
         return app
 

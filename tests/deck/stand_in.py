@@ -2,7 +2,8 @@
 """Make a stand-in for an installed PlayOnline and Final Fantasy XI, and a backup as LSB Android writes it.
 
     stand_in.py client <folder>                        the installation
-    stand_in.py backup <client folder> <world.sql> <zip>   a complete session backup with it
+    stand_in.py backup <client folder> <world.sql> <zip> [<folder with the app's map cache>]
+                                                       a complete session backup with it
 
 Needs `python3 scripts/build-launcher.py --tests` first. Nothing in it comes from Square Enix.
 """
@@ -49,42 +50,51 @@ def client(folder):
         (game / name).write_bytes(bytes(1024))
 
 
-def backup(source, dump, target):
-    """The record stream of core/SessionArchive.java, with the parts that a real one has."""
+def backup(source, dump, target, maps=None):
+    """The record stream of core/SessionArchive.java, with the parts that a real one has.
+
+    maps is a folder with the app's map cache: navmeshes-<commit> and ximeshes-<commit>."""
     generation, world = str(uuid.uuid4()), str(uuid.uuid4())
     state = 'files/server-runtime/state/'
-    files = {f'files/rt/clients/{generation}/client/' + path.relative_to(source).as_posix(): path.read_bytes() for path in sorted(Path(source).rglob('*')) if path.is_file()}
+    files = {f'files/rt/clients/{generation}/client/' + path.relative_to(source).as_posix(): path for path in sorted(Path(source).rglob('*')) if path.is_file()}
     files['files/rt/clients/state.properties'] = f'current={generation}\n'.encode()
     files[f'files/rt/clients/{generation}/metadata.properties'] = ('region=US\npol=SquareEnix/PlayOnlineViewer\ncore=SquareEnix/PlayOnlineViewer/viewer/com/polcore.dll\n'
                                                                 'game=SquareEnix/FINAL\\ FANTASY\\ XI\nloader=SquareEnix/PlayOnlineViewer/xiloader.exe\n').encode()
     files['files/rt/root/usr/bin/box64'] = b'\x7fELF not for a Deck' * 1000
     files[state + 'active.json'] = json.dumps(dict(current=world, previous=None)).encode()
     files[state + f'generations/{world}/deployment.json'] = json.dumps(dict(database='xidb', accounts=1, characters=1, expected_client='30260904_1', build=dict(solo_world=7))).encode()
-    files[state + 'export.sql'] = Path(dump).read_bytes()
-    stream, digest, entries, total = io.BytesIO(), hashlib.sha256(), 0, 0
-
-    def put(data):
-        digest.update(data)
-        stream.write(data)
+    files[state + f'generations/{world}/server/xi_map'] = b'\x7fELF not for a Deck' * 1000
+    files[state + 'export.sql'] = Path(dump)
+    for path in sorted(Path(maps).rglob('*')) if maps else ():
+        if path.is_file():
+            files[state + 'mesh-cache/' + path.relative_to(maps).as_posix()] = path
     text = lambda value: struct.pack('>i', len(value.encode())) + value.encode()
-    for name, data in files.items():
-        put(b'\x02' + text(name) + struct.pack('>iq', 0o600, 0) + struct.pack('>q', len(data)) + data)
-        put(hashlib.sha256(data).digest())
-        entries += 1
-        total += len(data)
-    put(b'\0')
     meta = json.dumps(dict(preferences=dict(quick_login=dict(account=dict(value='decktest'))))).encode()
     header = struct.pack('>iii', 0x4c534253, 1, 2) + b''.join(text(value) for value in ('files', 'a', 'b', 'managed', 'c', 'd')) + struct.pack('>i', len(meta)) + meta
-    footer = struct.pack('>iiqq', 0x4c534253, 1, entries, total) + hashlib.sha256(header).digest() + digest.digest()
+    digest, total = hashlib.sha256(), 0
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-        for name, data in (('header', header), ('files', stream.getvalue()), ('complete', footer)):
-            archive.writestr(f'lsb-complete-session-v1/{name}.bin', data)
+        archive.writestr('lsb-complete-session-v1/header.bin', header)
+        with archive.open('lsb-complete-session-v1/files.bin', 'w', force_zip64=True) as stream:
+            def put(data):
+                digest.update(data)
+                stream.write(data)
+            for name, content in files.items():
+                size, checksum = len(content) if isinstance(content, bytes) else content.stat().st_size, hashlib.sha256()
+                put(b'\x02' + text(name) + struct.pack('>iqq', 0o600, 0, size))
+                with io.BytesIO(content) if isinstance(content, bytes) else content.open('rb') as data:
+                    while block := data.read(1 << 20):
+                        checksum.update(block)
+                        put(block)
+                put(checksum.digest())
+                total += size
+            put(b'\0')
+        archive.writestr('lsb-complete-session-v1/complete.bin', struct.pack('>iiqq', 0x4c534253, 1, len(files), total) + hashlib.sha256(header).digest() + digest.digest())
 
 
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == 'client':
         client(sys.argv[2])
-    elif len(sys.argv) == 5 and sys.argv[1] == 'backup':
+    elif len(sys.argv) in (5, 6) and sys.argv[1] == 'backup':
         backup(*sys.argv[2:])
     else:
         sys.exit(__doc__)

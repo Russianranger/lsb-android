@@ -142,14 +142,16 @@ def plan(archive, progress=lambda done, total: None):
                 client_info=properties(f'files/rt/clients/{client}/metadata.properties') if client else {})
 
 
-def extract(archive, target, report=lambda text, fraction: None, game_files=True):
+def extract(archive, target, report=lambda text, fraction: None, game_files=True, maps=()):
+    """maps names the folders of map files that this version needs. The app keeps them in the same form."""
     target = Path(target)
     if target.exists() and any(target.iterdir()):
         raise ValueError('Choose an empty destination')
     found = plan(archive, lambda done, total: report('Checking the backup', done / max(1, total)))
     prefix = f"files/rt/clients/{found['client']}/client/" if found['client'] and game_files else None
-    dump = STATE + 'export.sql'
-    keep = {n: s for n, s in found['sizes'].items() if n == dump or (prefix and n.startswith(prefix))}
+    dump, cache = STATE + 'export.sql', STATE + 'mesh-cache/'
+    folders = tuple(cache + name + '/' for name in maps)
+    keep = {n: s for n, s in found['sizes'].items() if n == dump or (prefix and n.startswith(prefix)) or (folders and n.startswith(folders))}
     target.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(target).free < sum(keep.values()) + (1 << 30):
         raise ValueError(f"Not enough free space. The game files and the world need {(sum(keep.values()) >> 30) + 2} GB.")
@@ -157,7 +159,7 @@ def extract(archive, target, report=lambda text, fraction: None, game_files=True
     def select(name, size):
         if name not in keep:
             return None
-        path = target / ('world.sql' if name == dump else 'client/' + name[len(prefix):])
+        path = target / ('world.sql' if name == dump else 'mesh-cache/' + name[len(cache):] if name.startswith(cache) else 'client/' + name[len(prefix):])
         path.parent.mkdir(parents=True, exist_ok=True)
         return path.open('xb')
 

@@ -96,7 +96,7 @@ def report(app, progress):
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('summary.json', json.dumps(dict(version=app.version, settings=settings, game=facts, free_bytes=store.free_space(),
                          world={key: value for key, value in store.read(store.STATE / 'generations' / store.read(store.STATE / 'active.json').get('current', '-') / 'deployment.json').items() if key != 'build'}), indent=2, default=str))
-        for name, source in (('launcher', store.LAUNCHER / 'logs'), ('world', store.WORLD / 'logs'), ('world-run', store.WORLD / 'run'), ('game', store.GAME / 'logs'), ('game-session', store.GAME / 'session')):
+        for name, source in (('launcher', store.LAUNCHER / 'logs'), ('world', store.WORLD / 'logs'), ('world-run', store.WORLD / 'run'), ('game', store.GAME / 'logs'), ('game-session', store.GAME / 'session'), ('launcher-run', store.LAUNCHER / 'run')):
             for path in sorted(source.glob('*')):
                 if not path.is_file() or path.suffix not in ('.log', '.json', '.txt') or 'credentials' in path.name:
                     continue

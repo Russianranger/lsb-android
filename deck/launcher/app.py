@@ -96,7 +96,7 @@ class Play(Screen):
             return self.setup(ui)
         status = world.status()
         phase = status.get('phase')
-        state = {'running': 'Vana’diel is ready.', None: 'The world wakes up with the game, in about half a minute.'}.get(phase, status.get('message', 'The world is starting.'))
+        state = {'running': 'Vana’diel is ready.', None: 'The world wakes up with the game, in about half a minute.', 'stopping': 'The world is being saved.'}.get(phase, 'The world is waking up. You need not wait for it.')
         ui.button('play', 'Play', self.play, state, icon='play', style='primary', height=118)
         character = next((c for player in world.players() if player['login'] == settings['account'] for c in player['characters']), None)
         ui.row(Button('person', character['name'] if character else settings['account'], lambda: app.push(Accounts()),
@@ -116,16 +116,18 @@ class Play(Screen):
         """Three things are needed. Each can come from LSB Android in one go."""
         app = self.app
         has_world, has_files, has_windows, has_account = bool(world.active()), game.installed(), game.prepared(), bool(app.settings['account'])
+        waiting = (store.STATE / 'import.sql').is_file()   # a move from LSB Android that was stopped halfway
         ui.text('LSB needs three things before the first start. A complete backup from LSB Android brings them all.', 'body', 'muted')
-        if not has_world and not has_files:
+        if not has_world and not has_files and not waiting:
             ui.button('android', 'Bring everything from LSB Android', app.import_android, 'Your characters, world and game files, from “Export complete session backup” in the app.', icon='download', style='primary', height=96)
             ui.heading('Or step by step')
-        elif (store.STATE / 'import.sql').is_file():
+        elif waiting:
             ui.button('continue', 'Go on with your world from LSB Android', lambda: app.push(Work('Bringing everything from LSB Android', app.finish_move, app.moved_in)),
                       'The files are here. The world still has to be prepared.', icon='download', style='primary', height=96)
         step = lambda key, label, done, action, todo, ready, after=True: ui.button(key, label, action, ready if done else todo, icon='check' if done else 'next', enabled=after and not done,
                                                                                     style='selected' if done else 'normal')
-        step('world', '1. The world', has_world, self.fresh, 'Create a new, empty world. The first time downloads about 350 MB of map files.', 'Ready')
+        if not waiting or has_world:
+            step('world', '1. The world', has_world, self.fresh, 'Create a new, empty world. The first time downloads about 350 MB of map files.', 'Ready')
         step('files', '2. The game files', has_files, app.choose_client, 'Choose a folder with an installed PlayOnline and Final Fantasy XI.', 'Ready')
         if has_files and not has_windows:
             ui.button('windows', 'Prepare the Windows environment', app.prepare_windows, 'Takes about a minute, once.', icon='game', style='primary')
@@ -342,7 +344,7 @@ class Game(Screen):
         ui.choice('display', 'Picture', [('windowed800sharp', 'Sharp'), ('windowed800', 'Normal'), ('windowed720', '1280 × 720')], settings['display'], put('display'),
                   'Sharp draws the 3D picture at twice the size of the screen. Normal saves battery.')
         ui.choice('frame_rate', 'Frame rate', [('auto', 'Automatic'), ('60', '60, steady'), ('30', '30, steady'), ('client', 'The game’s own')], settings['frame_rate'], put('frame_rate'),
-                  'The world keeps its real speed with all but the last. Automatic uses 60 and goes to 30 where 60 cannot be held.')
+                  'The world keeps its real speed with all but the last. Automatic uses 60 and goes to 30 where 60 cannot be held. On a Deck with an OLED screen, also set the frame limit in the ··· menu to 60.')
         ui.toggle('fps', 'Show the frame rate', settings['fps'], put('fps'))
         ui.choice('menu_size', 'Menus and text', [('', 'As the game has it'), ('small', 'Small'), ('medium', 'Medium'), ('large', 'Large')], settings['menu_size'], put('menu_size'))
         ui.toggle('audio', 'Sound', settings['audio'], put('audio'))
@@ -375,8 +377,7 @@ class Backups(Screen):
     title = 'Backups'
 
     def build(self, ui):
-        app, settings = self.app, self.app.settings
-        have = bool(world.active())
+        settings, have = self.app.settings, bool(world.active())
         ui.text('A backup holds everything in your world: accounts, characters, squadmates, rules. The game files are not part of it.', 'small', 'muted')
         ui.button('save', 'Back up now', self.save, icon='download', style='primary', enabled=have, detail='The world stops for a moment.')
         ui.choice('days', 'Automatic backup', [(0, 'Never'), (1, 'Every day'), (3, 'Every three days'), (7, 'Every week')], settings['checkpoint_days'], lambda value: settings.__setitem__('checkpoint_days', value),
@@ -450,7 +451,8 @@ class Space(Screen):
 
     def opened(self):
         def measure(task):
-            return [(name, store.folder_size(path)) for name, path in (('Game files', store.GAME / 'client'), ('Windows environment', store.GAME / 'prefix'),
+            seen = set()
+            return [(name, store.folder_size(path, seen)) for name, path in (('Game files', store.GAME / 'client'), ('Windows environment', store.GAME / 'prefix'),
                     ('Worlds', store.STATE / 'generations'), ('Map files for the next world', store.STATE / 'mesh-cache'), ('World backups', store.STATE / 'checkpoints'))]
         self.sizes = None
         self.app.start(measure, lambda task: setattr(self, 'sizes', task.result))
@@ -460,7 +462,8 @@ class Space(Screen):
             return ui.progress(None, 'Counting…')
         self.busy = False
         for name, count in self.sizes:
-            ui.row(Text(name, 'strong', weight=2), Text(size(count), 'body', 'accent', 'right'))
+            if count:   # map files that a world shares are counted there
+                ui.row(Text(name, 'strong', weight=2), Text(size(count), 'body', 'accent', 'right'))
         previous = store.read(store.STATE / 'active.json').get('previous')
         if previous and (store.STATE / 'generations' / previous).is_dir():
             ui.gap()
@@ -540,7 +543,10 @@ class Launcher(App):
         world.stop(task.report)
         store.remove(incoming)
         try:
-            receipt = android.extract(path, incoming, task.report, game_files)
+            receipt = android.extract(path, incoming, task.report, game_files, [name for name in world.map_folders() if not (store.STATE / 'mesh-cache' / name).is_dir()])
+            for folder in (incoming / 'mesh-cache').glob('*'):   # saves the download; their content is checked before use
+                (store.STATE / 'mesh-cache').mkdir(exist_ok=True)
+                folder.replace(store.STATE / 'mesh-cache' / folder.name)
             if (incoming / 'world.sql').is_file():
                 (incoming / 'world.sql').replace(store.STATE / 'import.sql')
             if game_files and (incoming / 'client').is_dir():
@@ -718,12 +724,16 @@ class Launcher(App):
         self.push(Work('Looking for a new version', work, found))
 
     def install_update(self):
-        restart = lambda _: self.push(Dialog('The new version is ready', 'LSB closes and opens again with it.', ('Open the new version', lambda: self.quit(75), 'primary'), ('Later', None)))
-        self.push(Work('Installing the new version', lambda task: update.install(task.report), restart, 'The present version stays in place until the new one is complete.'))
+        ready = lambda _: self.push(Dialog('The new version is ready', 'LSB closes and opens again with it.', ('Open the new version', self.restart, 'primary'), ('Later', None)))
+        self.push(Work('Installing the new version', lambda task: update.install(task.report), ready, 'The present version stays in place until the new one is complete.'))
+
+    def restart(self):
+        """The world must not go on with the files of another version."""
+        self.push(Work('Saving the world', lambda task: world.stop(task.report), lambda _: self.quit(75)))
 
     def use_previous(self):
         self.push(Dialog('Go back to the version before?', 'LSB opens again with it. Your world, game and settings stay. If your world was updated since, that version may not start it; the backups help then.',
-                         ('Go back', lambda: self.quit(75) if host.ask('use-previous', 10) == 'ok' else self.alert('That did not work', 'The version before is no longer here.'), 'danger'), ('Stay here', None, 'primary')))
+                         ('Go back', lambda: self.restart() if host.ask('use-previous', 10) == 'ok' else self.alert('That did not work', 'The version before is no longer here.'), 'danger'), ('Stay here', None, 'primary')))
 
 
 def main():

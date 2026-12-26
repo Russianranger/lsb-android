@@ -58,14 +58,20 @@ class Settings:
             write(self.path, self.values)
 
 
-def folder_size(path):
-    total = 0
+def folder_size(path, seen=None):
+    """Bytes in a folder. A file with two names counts once, also over several calls with the same set."""
+    total, seen = 0, set() if seen is None else seen
     for folder, _, files in os.walk(path):
         for name in files:
             try:
-                total += os.lstat(os.path.join(folder, name)).st_size
+                facts = os.lstat(os.path.join(folder, name))
             except OSError:
-                pass
+                continue
+            if facts.st_nlink > 1:
+                if (facts.st_dev, facts.st_ino) in seen:
+                    continue
+                seen.add((facts.st_dev, facts.st_ino))
+            total += facts.st_size
     return total
 
 

@@ -43,7 +43,7 @@ fetch() {   # fetch <file> <target> <expected bytes>
     fi
     if [ -n "$status" ]; then
         curl -fL --silent --show-error --retry 5 --retry-delay 3 -C - -o "$2" "$release/$1" & local pid=$!
-        while kill -0 $pid 2>/dev/null; do percent $(( $(stat -c %s "$2" 2>/dev/null || echo 0) * 100 / $3 )); sleep 1; done
+        while kill -0 $pid 2>/dev/null; do [ "$3" = 0 ] || percent $(( $(stat -c %s "$2" 2>/dev/null || echo 0) * 100 / $3 )); sleep 1; done
         wait $pid || fail "The download of $1 stopped. Check the connection and try again."
     else
         curl -fL --progress-bar --retry 5 --retry-delay 3 -C - -o "$2" "$release/$1" || fail "The download of $1 stopped. Run this again to continue it."
@@ -55,6 +55,8 @@ unpack() {   # unpack <kind> <id> <sha256> <bytes> <file> <target>
     [ -e "$6/.complete" ] && return
     if [ -n "$from" ] && [ -f "$from/$5" ]; then archive=$from/$5   # no second copy of what is already here
     elif [ ! -f "$archive" ] || [ "$(stat -c %s "$archive")" != "$4" ]; then
+        # Go on where the last try stopped, unless that file cannot be the beginning of this one.
+        [ -f "$archive" ] && [ "$(stat -c %s "$archive")" -gt "$4" ] && rm -f "${folder:?}/download/$5"
         say "Downloading $1 ($(megabytes "$4") MB)"; fetch "$5" "$archive" "$4"
     fi
     say "Checking $1"
@@ -99,7 +101,7 @@ main() {
     rm -f "$folder/.probe" "$folder/.probe.sh"
     if command -v bwrap > /dev/null; then bwrap --unshare-user --ro-bind / / true 2>/dev/null || fail 'This system does not allow bubblewrap to make a user namespace'; fi
 
-    rm -f "$folder/download/components.txt"; say 'Looking up the version'; fetch components.txt "$folder/download/components.txt" 1
+    rm -f "$folder/download/components.txt"; say 'Looking up the version'; fetch components.txt "$folder/download/components.txt" 0
     [ "$(head -n 1 "$folder/download/components.txt")" = 'lsb-deck 1' ] || fail 'This list of files is for a newer installer. Download install.sh again.'
 
     local kind id sum bytes unpacked file need=512 version=''

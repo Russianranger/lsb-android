@@ -139,11 +139,24 @@ shortcuts() {   # one entry in the desktop's menu; its file beside this one is a
     chmod +x "$home/LSB.desktop"; mkdir -p "$menu" && cp -f "$home/LSB.desktop" "$menu/lsb-deck.desktop"
 }
 
+system_facts() {   # for reports: which system this is. Names of accounts and other people's programs stay out.
+    local name tool
+    date -Is; uname -srm; grep -E '^(NAME|VERSION|VERSION_ID|BUILD_ID|VARIANT_ID)=' /etc/os-release
+    for name in product_name board_name bios_version; do printf '%s: %s\n' "$name" "$(cat "/sys/class/dmi/id/$name" 2>/dev/null)"; done
+    grep -m 1 'model name' /proc/cpuinfo; grep -E '^(MemTotal|MemAvailable|SwapTotal):' /proc/meminfo
+    df -h "$home"; findmnt -no FSTYPE,OPTIONS -T "$home"
+    for name in $(compgen -e | grep -E '^(SteamDeck|SteamOS|SteamGamepadUI|SteamVirtualGamepadInfo|GAMESCOPE_.*|ENABLE_GAMESCOPE_WSI|XDG_(CURRENT_DESKTOP|SESSION_TYPE)|SDL_.*|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$'); do echo "$name=${!name}"; done
+    for tool in bwrap systemd-run steamos-add-to-steam gamescope pipewire; do printf '%s: %s\n' "$tool" "$(command -v $tool || echo missing)"; done
+    "$bwrap" --version; systemctl --user is-system-running
+    ls -l /dev/dri /dev/input /dev/hidraw* /dev/uinput /dev/ntsync 2>&1 | cut -c1-120
+}
+
 launcher() {
     grep -qF "Path=$home" "$home/LSB.desktop" 2>/dev/null || shortcuts   # the folder has moved
     # The lock is the world's proof that somebody is still here. The kernel drops it with this process.
     exec 9>"$world/run/owner.lock"; flock -w 3 9 || die 'already running'
     rm -f "${run:?}"/{control,secret} "${run:?}"/*.{exit,answer,new}; mkfifo "$run/control" "$run/secret"; exec 8<>"$run/control"
+    system_facts > "$run/system.txt" 2>&1
     desktop_access; jobs_running=(); ui=''
     trap 'finish 0' TERM INT HUP
     local line code crashes=0 started

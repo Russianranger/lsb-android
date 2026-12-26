@@ -1,4 +1,5 @@
 """The world: prepare it, start and stop it, accounts, saved points in time and the solo rules."""
+import importlib.util
 import re
 import time
 
@@ -20,6 +21,15 @@ def active():
 
 def build():
     return store.read(store.BUILD / 'android-build.json')
+
+
+def map_folders():
+    """What the server tools call the map files that the bundled world needs."""
+    spec = importlib.util.spec_from_file_location('meshes', store.APP / 'server/meshes.py')
+    meshes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(meshes)
+    source = build().get('selected_source') or {}
+    return [f'{kind}-{pin}' for known in meshes.COMPATIBILITY if known['source'] == f"{source.get('repository')}@{source.get('commit')}" for kind, pin in known['pins'].items()]
 
 
 def update_available():
@@ -46,6 +56,26 @@ def start():
             raise RuntimeError('The world could not start: ' + log_end('world-start.log'))
 
 
+WORDS = {'preparing_meshes': 'Getting the map files', 'backing_up': 'Copying your world', 'copying': 'Copying the world server', 'building_database': 'Building the database',
+         'importing_database': 'Bringing your world in', 'updating_database': 'Updating your world', 'staged': 'Checking the new world', 'checking_staged': 'Checking the new world',
+         'staged_checked': 'Checking the new world', 'starting': 'The world is waking up', 'running': 'The world is ready', 'stopping': 'Saving the world', 'closing_database': 'Saving the last changes',
+         'recovering_database': 'Repairing the world after an interrupted stop', 'compressing': 'Packing the backup', 'verifying': 'Checking the backup', 'ready': 'Done'}
+
+
+def say(status):
+    """What manager.py is doing, in few and plain words, and how far it is where it counts."""
+    message, phase = status.get('message') or '', status.get('phase')
+    text = WORDS.get(phase, message) or 'Working…'
+    if phase == 'building_database' and message.startswith('Importing'):
+        text = 'Bringing your world in'
+    if found := re.search(r'Downloading \w+: (\d+) MiB', message):
+        text = f'Downloading the map files, {int(found[1]) * 1048576 // 1000000} MB so far'
+    elif found := re.search(r': (\d+) MiB checked', message):
+        text = f'Unpacking the map files, {int(found[1]) * 1048576 // 1000000} MB so far'
+    amount = re.search(r'(\d+)(?: MiB)? / (\d+) MiB', message)
+    return text, int(amount[1]) / max(1, int(amount[2])) if amount else None
+
+
 def log_end(name):
     try:
         return (store.LAUNCHER / 'logs' / name).read_text(errors='replace').strip()[-300:]
@@ -54,17 +84,22 @@ def log_end(name):
 
 
 def wait_ready(report, timeout=900):
+    """Start the world if nobody did, and wait until a character can enter. The last start tells how long that takes."""
+    asleep, pace = not alive(), store.LAUNCHER / 'start.json'
+    usual = store.read(pace).get('seconds', 40)
     start()
     began, seen = time.monotonic(), False
-    while time.monotonic() - began < timeout:
+    while (spent := time.monotonic() - began) < timeout:
         now = status()
         if now.get('phase') == 'running':
+            if asleep:
+                store.write(pace, dict(seconds=round(spent, 1)))
             return
         seen = seen or bool(now)
         if not alive() and (seen or time.monotonic() - began > 15):
             last = store.read(RUN / 'status.json')
             raise RuntimeError(last.get('message') or 'The world stopped while it was starting')
-        report(now.get('message') or 'Starting the world', None)
+        report(say(now)[0] if now else 'The world is waking up', min(.97, spent / max(1, usual)) if asleep else None)
         time.sleep(.2)
     raise RuntimeError('The world is still loading. Look at its log before the next try.')
 
@@ -81,11 +116,11 @@ def stop(report=None, timeout=900):
         time.sleep(.1)
 
 
-def request(report, action, secret=None, say=None, **fields):
+def request(report, action, secret=None, **fields):
     if alive():
         raise RuntimeError('Stop the world first')
     job = Job('world', dict(action=action, solo_world=True, **fields), secret)
-    return job.wait(report, say or (lambda status: (status.get('message') or 'Working…', None)))
+    return job.wait(report, say)
 
 
 def prepare(report, mode, client_version=''):

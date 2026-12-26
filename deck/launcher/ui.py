@@ -8,7 +8,7 @@ import time
 import traceback
 
 from . import sdl
-from .draw import Canvas, FONTS, PanelTheme, Theme, line_height, shorten, text_width, wrap
+from .draw import Canvas, Theme, line_height, text_width, wrap
 
 KEYS = {13: 'accept', 1073741912: 'accept', 27: 'back', 1073741906: 'up', 1073741905: 'down', 1073741904: 'left', 1073741903: 'right',
         9: 'next', 8: 'erase', 1073741899: 'page-up', 1073741902: 'page-down', 1073741898: 'home', 1073741901: 'end'}
@@ -177,7 +177,7 @@ class Progress(Cell):
         theme = canvas.theme
         canvas.box(x, y + 4, w, 14, theme.rail, theme.border, r=7)
         if self.fraction is None:   # working, without a known end
-            size, place = w * .25, (time.monotonic() * .45) % 1.25 - .25
+            place = (time.monotonic() * .45) % 1.25 - .25
             start, end = max(0, place) * w, min(1, place + .25) * w
             if end - start > 8:
                 canvas.box(x + start + 2, y + 6, end - start - 4, 10, theme.accent, r=5)
