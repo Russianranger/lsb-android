@@ -3,6 +3,7 @@ import ctypes
 from ctypes import c_char_p, c_int, c_uint32, c_void_p
 import os
 import struct
+import time
 
 QUIT, WINDOW, KEY_DOWN, TEXT = 0x100, 0x200, 0x300, 0x303
 MOUSE_MOVE, MOUSE_DOWN, MOUSE_UP, MOUSE_WHEEL = 0x400, 0x401, 0x402, 0x403
@@ -32,7 +33,7 @@ class SDL:
                 ('SDL_GetDisplayUsableBounds', c_int, [c_int, ctypes.POINTER(c_int * 4)]), ('SDL_SetWindowMinimumSize', None, [c_void_p, c_int, c_int]),
                 ('SDL_WaitEventTimeout', c_int, [c_void_p, c_int]), ('SDL_PollEvent', c_int, [c_void_p]),
                 ('SDL_GameControllerOpen', c_void_p, [c_int]), ('SDL_GameControllerClose', None, [c_void_p]),
-                ('SDL_GameControllerFromInstanceID', c_void_p, [c_int]), ('SDL_StartTextInput', None, []),
+                ('SDL_GameControllerFromInstanceID', c_void_p, [c_int]), ('SDL_NumJoysticks', c_int, []), ('SDL_StartTextInput', None, []),
                 ('SDL_ShowCursor', c_int, [c_int]), ('SDL_Quit', None, []), ('SDL_GetTicks', c_uint32, [])):
             function = getattr(lib, name)
             function.restype, function.argtypes = result, arguments
@@ -61,10 +62,18 @@ class SDL:
         self.lib.SDL_StartTextInput()
         return Window(self, handle)
 
-    def events(self, timeout):
-        """Wait up to timeout milliseconds, then return everything that is there as plain tuples."""
+    def events(self, timeout, nap=.012):
+        """Wait up to timeout milliseconds, then return everything that is there as plain tuples.
+
+        As soon as there is a controller, SDL's own waiting looks for events a thousand times a second. That would cost
+        battery for as long as the game runs. The kernel keeps every press until it is read, so looking less often is enough."""
         found = []
-        ready = self.lib.SDL_WaitEventTimeout(self.buffer, max(0, int(timeout)))
+        if self.pads and self.lib.SDL_NumJoysticks() > 0:
+            end = time.monotonic() + timeout / 1000
+            while not (ready := self.lib.SDL_PollEvent(self.buffer)) and (left := end - time.monotonic()) > 0:
+                time.sleep(min(nap, left))
+        else:
+            ready = self.lib.SDL_WaitEventTimeout(self.buffer, max(0, int(timeout)))
         while ready:
             event = self.decode(self.buffer.raw)
             if event:

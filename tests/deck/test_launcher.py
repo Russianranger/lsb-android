@@ -379,7 +379,7 @@ class FakeSDL:
     def window(self, *args, **options):
         return Window()
 
-    def events(self, timeout):
+    def events(self, timeout, nap=0):
         found, FakeSDL.queue = FakeSDL.queue, []
         return found
 

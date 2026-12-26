@@ -267,7 +267,10 @@ class Driver:
         self.expect('the game opened its window', not app.failure, app.failure)
         say(f'from Play to the game: {time.monotonic() - began:.1f} s, graphics: {app.job.status().get("graphics")}')
         self.until('pictures from the game', lambda: self.stand_in().get('frames', 0) > 20, 60)
+        spent = time.process_time()
         time.sleep(2)
+        spent = (time.process_time() - spent) / 2
+        self.expect(f'the launcher rests while the game runs: {spent:.1%} of one core', spent < .05)
 
     def open_panels(self):
         app = self.app

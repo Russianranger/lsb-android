@@ -858,7 +858,7 @@ class App:
             wait = min(wait, max(1, (self.held[1] - now) * 1000))
         if self.scroll_speed or animated or self.gliding:
             wait = min(wait, 80 if animated and not self.scroll_speed and not self.gliding else 16)
-        for event in self.sdl.events(1 if self.dirty and self.visible else wait):
+        for event in self.sdl.events(1 if self.dirty and self.visible else wait, .012 if self.visible else .04):
             if self.watch(event):
                 continue
             if event[0] == 'quit':
