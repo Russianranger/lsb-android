@@ -62,3 +62,39 @@ def test_frame_rate(source, check, poll_limit_us=2600):
             left_alone = re.search(r'refused=(\d).* divisor=(\d)', result.stdout)
             check(left_alone and left_alone.groups() == (str(reason), '2') and report['state'] == 'unavailable' and report['reason'] and
                   all(27.5 < p['fps'] < 31 for p in phases), 'an unknown client keeps its own 30 FPS: '+name)
+
+
+def run_chores(source, folder, name):
+    """What windows/game-chores.h saves, as the test program saw it and as the launcher reads it."""
+    shared = Path(folder)/(name+'.bin')
+    shared.write_bytes(bytes(frame_rate.SIZE))
+    program = 'game-input-check.exe' if name == 'input' else 'game-chores-check.exe'
+    result = subprocess.run([str(source/program), str(shared), name], capture_output=True, text=True, timeout=180)
+    print('[chores: '+name+']\n'+result.stdout.strip())
+    rows = [dict((k, float(v)) for k, v in re.findall(r'(\w+)=([\d.]+)', line)) for line in re.findall(r'^LSB_CHORES (.*)$', result.stdout, re.M)]
+    return result.returncode, rows, frame_rate.chores(frame_rate.snapshot(shared))
+
+
+def test_game_chores(source, check):
+    with tempfile.TemporaryDirectory(prefix='lsb-chores-') as folder:
+        code, rows, report = run_chores(source, folder, 'network')
+        rounds, end = rows[:-1], rows[-1]
+        check(code == 0 and rounds[0]['ms'] > 100 and all(r['asked'] == 0 and r['ms'] < 30 for r in rounds[5:]),
+              'a regular question about the network no longer stops the game: %s ms, then %s ms' % (rounds[0]['ms'], max(r['ms'] for r in rounds[5:])))
+        check(max(r['age_ms'] for r in rounds[5:]) < 3000 and end['helper'] >= 6 and report['network']['refreshed'] >= 6, 'a helper thread keeps the answers fresh')
+        check(end['errors'] == 0 and end['echoes'] == 6 and end['large'] == 6, 'refusals come back unchanged, and other requests always go to Windows')
+
+        code, rows, _ = run_chores(source, folder, 'window')
+        check(code == 0 and rows[0]['slow'] == 1 and rows[0]['quick'] == 200, 'an expensive window size is asked for once, a cheap one every time')
+
+        code, rows, _ = run_chores(source, folder, 'input')
+        check(code == 0 and rows[0]['first'] == 1 and rows[0]['frames'] <= 10 and 5 <= rows[0]['late'] <= 8 and rows[0]['real_waits'] == 3,
+              'input is collected once per frame, and real waits stay waits: %s' % rows[0])
+
+        code, rows, report = run_chores(source, folder, 'locks')
+        check(code == 0 and rows[0]['overlaps'] == 0 and rows[0]['wrong'] == 0, 'locks of one thread stay locks when a second thread wants them')
+        check(rows[0]['left_out'] == 0 and rows[0]['shared'] == rows[0]['named'] == 258 and report['locks']['shared'] == rows[0]['rounds'],
+              'and the kernel holds them from then on, as it does for named ones')
+
+        code, _, _ = run_chores(source, folder, 'client')
+        check(code == 0, 'the same calls work on this system')

@@ -67,8 +67,11 @@ static DWORD WINAPI loop_worker(void *stuck){
     return 0;
 }
 /* kind: 'c' waits 60 ms in one Windows call, 'g' spends 60 ms in own code, 'w'
- * waits in many short sleeps for a busy worker, 's' for a stuck one, and
- * anything else has no slow step. Returns the frames shown, or zero on failure. */
+ * waits in many short sleeps for a busy worker, 's' for a stuck one, 'l' waits
+ * 60 ms in a call that it looked up by name when it was loaded, and anything
+ * else has no slow step. Returns the frames shown, or zero on failure. */
+static DWORD (WINAPI *loop_looked_up)(HANDLE,DWORD,BOOL);
+static __attribute__((unused)) void loop_loaded(void){loop_looked_up=(DWORD(WINAPI*)(HANDLE,DWORD,BOOL))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"),"WaitForSingleObjectEx");}
 static unsigned frame_loop(HMODULE self,int kind,double seconds){
     typedef IDirect3D8 *(WINAPI *Create)(UINT);
     Create create=(Create)(void*)GetProcAddress(self,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
@@ -91,6 +94,7 @@ static unsigned frame_loop(HMODULE self,int kind,double seconds){
             second=loop_now();
             if(kind=='c')WaitForSingleObject(never,60);
             if(kind=='g')loop_burn(60);
+            if(kind=='l'&&loop_looked_up)loop_looked_up(never,60,FALSE);
             if(kind=='w'||kind=='s'){loop_done=0;InterlockedExchange(&loop_wanted,1);while(!loop_done)Sleep(1);}
         }
         IsWindow(NULL);

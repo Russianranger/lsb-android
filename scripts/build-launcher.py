@@ -40,6 +40,8 @@ if args.tests:
     build('tests/windows/frame-profile-check.c', tests/'frame-profile-check.exe', ['-mconsole'])
     build('windows/frame-rate.c', tests/'frame-rate.dll', ['-shared', '-Wl,--kill-at', '-O2', '-lntdll'])
     build('tests/windows/frame-rate-check.c', tests/'frame-rate-check.exe', ['-mconsole', '-lwinmm'])
+    build('tests/windows/game-chores-check.c', tests/'game-chores-check.exe', ['-mconsole', '-lwinmm', '-ldinput8', '-ldxguid', '-Wno-unused-function'])
+    build('tests/windows/game-chores-check.c', tests/'game-input-check.exe', ['-mconsole', '-lwinmm', '-ldinput8', '-ldxguid', '-Wno-unused-function', '-DLSB_INPUT_CHECK'])
     build('tests/windows/register-stub.c', tests/'register-stub.dll', ['-shared', '-Wl,--kill-at'])
     build('tests/windows/loader-stub.c', tests/'loader-stub.exe')
     build('tests/windows/prerequisite-stub.c', tests/'prerequisite-stub.exe')

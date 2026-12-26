@@ -26,10 +26,12 @@ TOTALS = struct.Struct('<6Q')
 HISTOGRAMS = struct.Struct('<%dI' % (4*BUCKETS))
 WINDOW = struct.Struct('<3H6B')
 EVENT = struct.Struct('<I2B3H')
-SIZE = HEADER.size + TOTALS.size + HISTOGRAMS.size + WINDOW.size*WINDOWS + EVENT.size*EVENTS
+CHORES = struct.Struct('<16I')
+CHORES_AT = HEADER.size + TOTALS.size + HISTOGRAMS.size + WINDOW.size*WINDOWS + EVENT.size*EVENTS
+SIZE = CHORES_AT + CHORES.size
 CONTROL = struct.Struct('<3Ii')  # mode, heat, frame_ns, steer_ns
 CONTROL_AT = 16
-assert (HEADER.size, SIZE) == (136, 45176)
+assert (HEADER.size, CHORES_AT, SIZE) == (136, 45176, 45240)
 
 
 def snapshot(path):
@@ -67,6 +69,17 @@ def percentile(buckets, share, width):
     return None
 
 
+def chores(data):
+    """What the client asked Windows for, and what it got without asking: windows/game-chores.h."""
+    (active, net_asked, net_kept, net_slowest, net_refreshed, metric_asked, metric_kept, metric_slowest,
+     input_asked, input_kept, locks, kernel, quick, shared, _, _) = CHORES.unpack_from(data, CHORES_AT)
+    return dict(
+        network=dict(active=bool(active & 1), asked=net_asked, from_memory=net_kept, slowest_ms=net_slowest/1000, refreshed=net_refreshed),
+        window=dict(active=bool(active & 2), asked=metric_asked, from_memory=metric_kept, slowest_ms=metric_slowest/1000),
+        input=dict(active=bool(active & 4), asked=input_asked, left_out=input_kept),
+        locks=dict(active=bool(active & 8), found=locks, through_kernel=kernel, without_kernel=quick, shared=shared))
+
+
 def analyse(data):
     header = HEADER.unpack_from(data)
     (_, _, _, _, mode, heat, frame_ns, steer, _, _, state, unavailable, target, hold, world, first,
@@ -78,7 +91,7 @@ def analyse(data):
     late = (late30, late60)
     names = {value: key for key, value in MODES.items()}
     report = dict(state='pacing' if state & PACING else 'unavailable' if unavailable else 'attached' if state & ATTACHED else 'loaded',
-                  mode=names.get(mode, 'unknown'), hot=bool(heat))
+                  mode=names.get(mode, 'unknown'), hot=bool(heat), chores=chores(data))
     if unavailable:
         report['reason'] = UNAVAILABLE[unavailable] if unavailable < len(UNAVAILABLE) else 'Unknown reason %d.' % unavailable
     if not state & PACING or not second:

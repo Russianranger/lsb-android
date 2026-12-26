@@ -22,7 +22,7 @@ final class FrameRateControl {
     static final List<String> CHOICES = Arrays.asList(CLIENT, "30", "60", "auto");
     static final String[] LABELS = {"30 FPS · the game's own timing", "30 FPS steady", "60 FPS", "Automatic · 60, or 30 when needed"};
     private static final String[] SHORT = {"30 FPS", "30 FPS steady", "60 FPS", "Auto FPS"};
-    static final int BYTES = 45176, WINDOWS_KEPT = 3600;
+    static final int BYTES = 45240, WINDOWS_KEPT = 3600;
     private static final int MODE = 16, HEAT = 20, FRAME_NS = 24, STEER_NS = 28, STATE = 40, UNAVAILABLE = 44,
         TARGET = 48, HOLD = 52, WINDOWS = 64, WINDOW = 1208, WINDOW_BYTES = 12;
     private static final int PACING = 16;

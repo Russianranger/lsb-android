@@ -47,8 +47,8 @@ class Report:
         for i,row in enumerate(self.sites):struct.pack_into('<4I6Q3IH2B4sI',data,140560+88*(i*7%2048),*row)
         for i,row in enumerate(self.stalls):
             at=320784+264*i;struct.pack_into('<2IQ4I',data,at,*row[:7])
-            for n,(slot,where,depth,ms) in enumerate(row[7]):struct.pack_into('<8I',data,at+32+32*n,slot,where,depth,int(ms*1000),int(ms*1000),0,1,60)
-            for n,(a,b,c,d,ms) in enumerate(row[8]):struct.pack_into('<6I',data,at+192+24*n,a,b,c,d,int(ms*1000),0)
+            for n,(slot,where,depth,ms,*begin) in enumerate(row[7]):struct.pack_into('<8I',data,at+32+32*n,slot,where,depth,int(ms*1000),int(ms*1000),int(1000*sum(begin)),1,60)
+            for n,(a,b,c,d,ms,*begin) in enumerate(row[8]):struct.pack_into('<6I',data,at+192+24*n,a,b,c,d,int(ms*1000),int(1000*sum(begin)))
         self.head['others']=max(self.head['others'],len(self.others));struct.pack_into('<I',data,268,self.head['others'])
         for i,(slot,where,thread,start_ms,ms) in enumerate(self.others):
             struct.pack_into('<4IQIH2B4sI',data,455952+40*i,slot,where,thread,int(ms*1000),1000+int(start_ms*1000),0xabc,20,ord('d'),2,b'dat',0)
@@ -245,6 +245,26 @@ class KernelSamples(unittest.TestCase):
         crowd=fp.Crowd(1);member=dict(fd=None,name='game thread 1');named=dict(fd=None,name='game thread 2');crowd.fresh=[(member,'/a'),(named,'/b')]
         with mock.patch.object(fp.Crowd,'comm',staticmethod(lambda folder:{'/a':'dxvk-cs','/b':'my name is D:\\x'}.get(folder,'game.exe'))),mock.patch('os.listdir',return_value=[]):crowd.find_threads()
         self.assertEqual((member['name'],named['name'],crowd.fresh),('dxvk-cs','game thread 2',[]))
+    def test_a_stretch_without_calls_was_either_work_or_a_wait(self):
+        # One stall a second, 80 ms long. From 10 to 60 ms into it, no measured call begins.
+        def report(state,call,wait=''):
+            r=Report(stall=30,long=0);r.average('normal',whole=33.4,call=30,sleep=20);r.average('stall',whole=80,call=10,sleep=0)
+            a=r.slot(b'KERNEL32.dll',b'HeapAlloc');b=r.slot(b'KERNEL32.dll',b'HeapFree');r.site(a,CORE|1,usual=.1,stalled=.1);r.site(b,CORE|2,usual=.1,stalled=.1)
+            for n in range(30):r.stall(30*n,1000+1000*n,80,[(a,CORE|1,0,2,9.5)],[(a,CORE|1,b,CORE|2,50,10),(b,CORE|2,a,CORE|1,8,62)])
+            r.head.update(qpc_start=50*10**7,qpc_now=150*10**7);s=fp.Sampler('game.exe');s.names.append(wait)
+            for i in range(4000):
+                t=(i*10-1000)%1000;inside=i>=100 and 10<=t<60
+                s.at.append(50+i/100+.0001);s.run_ns.append(0);s.wait_ns.append(0);s.cpu.append(1);s.server_run.append(0);s.server_cpu.append(1)
+                s.state.append(ord(state if inside else 'S'));s.call.append(call if inside else 72);s.wait_name.append(1 if inside and wait else 0)
+            return fp.analyse(r.bytes(),s)
+        with mock.patch('platform.machine',return_value='aarch64'):
+            work,waiting=report('R',-1),report('S',63,'pipe_read')
+        self.assertEqual(work['finding']['cause'],'game_code');self.assertEqual(work['own_code'][0]['thread']['running_percent'],100.0)
+        self.assertEqual((waiting['finding']['cause'],waiting['finding']['after']),('unmeasured_wait','kernel32.dll!HeapAlloc polcore+0x1'))
+        top=waiting['own_code'][0];self.assertEqual((top['stalls'],top['average_ms'],top['every_ms']),(30,50.0,1000.0))
+        self.assertEqual(top['thread'],dict(samples=150,running_percent=0.0,stopped_by_proot_percent=0.0,system_calls=dict(read=150),kernel_waits=dict(pipe_read=150)))
+        self.assertEqual((waiting['own_code'][1]['average_ms'],waiting['own_code'][1]['stalls']),(8.0,30))  # not only the longest of each stall
+        self.assertEqual(waiting['recent_stalls'][0]['top'][0]['at_ms'],9.5)
     def test_too_few_samples_give_a_reason(self):
         s=fp.Sampler('game.exe');s.error='PermissionError'
         self.assertEqual(s.explain([]),dict(available=False,samples=0,reason='PermissionError'))

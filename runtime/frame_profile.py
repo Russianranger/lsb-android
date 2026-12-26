@@ -64,12 +64,13 @@ ORDINALS = {
 }
 # asm-generic numbers, used by ARM64 only.
 SYSCALLS = {8: 'getxattr', 17: 'getcwd', 22: 'epoll_pwait', 25: 'fcntl', 29: 'ioctl', 32: 'flock', 34: 'mkdirat', 35: 'unlinkat', 38: 'renameat', 43: 'statfs',
-            46: 'ftruncate', 48: 'faccessat', 56: 'openat', 57: 'close', 61: 'getdents64', 62: 'lseek', 63: 'read', 64: 'write', 67: 'pread64',
-            68: 'pwrite64', 72: 'pselect6', 73: 'ppoll', 78: 'readlinkat', 79: 'newfstatat', 80: 'fstat', 82: 'fsync', 83: 'fdatasync', 98: 'futex',
-            101: 'nanosleep', 113: 'clock_gettime', 115: 'clock_nanosleep', 124: 'sched_yield', 129: 'kill', 131: 'tgkill', 135: 'rt_sigprocmask', 165: 'getrusage', 172: 'getpid', 178: 'gettid',
-            198: 'socket', 202: 'accept', 203: 'connect', 206: 'sendto', 207: 'recvfrom', 211: 'sendmsg', 212: 'recvmsg', 214: 'brk', 215: 'munmap',
-            220: 'clone', 222: 'mmap', 226: 'mprotect', 227: 'msync', 233: 'madvise', 260: 'wait4', 276: 'renameat2', 283: 'membarrier',
-            291: 'statx', 435: 'clone3', 439: 'faccessat2'}
+            46: 'ftruncate', 48: 'faccessat', 56: 'openat', 57: 'close', 61: 'getdents64', 62: 'lseek', 63: 'read', 64: 'write', 67: 'pread64', 68: 'pwrite64',
+            72: 'pselect6', 73: 'ppoll', 78: 'readlinkat', 79: 'newfstatat', 80: 'fstat', 82: 'fsync', 83: 'fdatasync', 98: 'futex', 101: 'nanosleep',
+            113: 'clock_gettime', 115: 'clock_nanosleep', 124: 'sched_yield', 129: 'kill', 131: 'tgkill', 135: 'rt_sigprocmask', 160: 'uname', 165: 'getrusage',
+            172: 'getpid', 178: 'gettid', 198: 'socket', 200: 'bind', 202: 'accept', 203: 'connect', 204: 'getsockname', 205: 'getpeername', 206: 'sendto',
+            207: 'recvfrom', 208: 'setsockopt', 209: 'getsockopt', 210: 'shutdown', 211: 'sendmsg', 212: 'recvmsg', 214: 'brk', 215: 'munmap', 220: 'clone',
+            222: 'mmap', 226: 'mprotect', 227: 'msync', 233: 'madvise', 260: 'wait4', 276: 'renameat2', 283: 'membarrier', 291: 'statx', 435: 'clone3',
+            439: 'faccessat2'}
 
 
 def snapshot(path):
@@ -190,7 +191,7 @@ class Decoder:
                 slot, where, depth, spent, longest, offset, count, argument = CALL.unpack_from(self.data, at + i * CALL.size)
                 if spent >= 1000:
                     row['top'].append(dict(call=self.call(slot), caller=self.where(where), depth=depth, ms=spent / 1000, longest_ms=longest / 1000,
-                                           at_ms=offset / 100, calls=count, argument=argument if slot < len(self.names) and self.names[slot]['path'] == 255 else None))
+                                           at_ms=offset / 1000, calls=count, argument=argument if slot < len(self.names) and self.names[slot]['path'] == 255 else None))
             at += CALLS * CALL.size
             for i in range(GAPS):
                 before, before_at, after, after_at, spent, offset = GAP.unpack_from(self.data, at + i * GAP.size)
@@ -235,6 +236,17 @@ def average(d, kind):
     return row
 
 
+def stretch(between, spans, sampler):
+    """One stretch between two measured calls, over all stalls. It may be the game's own
+    code, or a call that is not measured: what the thread did then tells them apart."""
+    lengths, apart = [1000 * (b - a) for a, b in spans], [1000 * (b[0] - a[0]) for a, b in zip(spans, spans[1:])]
+    row = dict(after=between[0], before=between[1], stalls=len(spans), average_ms=statistics.mean(lengths), max_ms=max(lengths),
+               every_ms=statistics.median(apart) if len(apart) >= 3 else None)
+    if sampler is not None:
+        row['thread'] = sampler.during(spans)
+    return row
+
+
 def name_cause(suspects, own_percent, own_code):
     """The deepest call that explains most of the added time, or the game's own code."""
     best = max((r['explains_percent'] for r in suspects), default=0)
@@ -243,7 +255,11 @@ def name_cause(suspects, own_percent, own_code):
         row = max((r for r in suspects if r['explains_percent'] >= best * .8), key=lambda r: (r['level'], r['explains_percent']))
         return dict(cause='call', call=row['call'], caller=row['caller'], explains_percent=row['explains_percent'], waits=row['waits'])
     if own_percent >= 50:
-        return dict(cause='game_code', explains_percent=own_percent, **({k: own_code[0][k] for k in ('after', 'before')} if own_code else {}))
+        found = dict(cause='game_code', explains_percent=own_percent, **({k: own_code[0][k] for k in ('after', 'before')} if own_code else {}))
+        thread = own_code[0].get('thread') if own_code else None
+        if thread and thread['running_percent'] < 50:
+            found.update(cause='unmeasured_wait', note='The game mostly waited here, inside a call that is not measured.')
+        return found
     return dict(cause='mixed', note='No single call or stretch of game code explains most stalls.')
 
 
@@ -288,11 +304,11 @@ def analyse(data, sampler=None):
             row['explains_percent'] = min(100.0, 100 * row['added_ms_per_stall'] / added)
         code = {}
         for s in short:
-            for g in s['code'][:1]:
+            for g in s['code']:
                 if g['ms'] >= 5:
-                    code.setdefault((g['after'], g['before']), []).append(g['ms'])
-        own_code = [dict(after=k[0], before=k[1], stalls=len(v), average_ms=statistics.mean(v), max_ms=max(v))
-                    for k, v in sorted(code.items(), key=lambda kv: -sum(kv[1]))[:8]]
+                    start = d.clock(s['start']) + g['at_ms'] / 1000
+                    code.setdefault((g['after'], g['before']), []).append((start, start + g['ms'] / 1000))
+        own_code = [stretch(k, v, sampler) for k, v in sorted(code.items(), key=lambda kv: -sum(b - a for a, b in kv[1]))[:8]]
         own_percent = max(0.0, min(100.0, 100 * (stall['own_code'] - normal['own_code']) / added))
         result['stall_frame_ms'] = stall
         result['stalls'] = dict(added_ms=added, every_ms=statistics.median(gaps) if gaps else None, own_code_percent=own_percent)
@@ -591,7 +607,6 @@ class Sampler(threading.Thread):
         count = len(self.at)
         if count < 100:
             return dict(available=False, samples=count, reason=self.error or 'the game thread was not sampled')
-        label = (lambda n: SYSCALLS.get(n, 'syscall_%d' % n)) if platform.machine() == 'aarch64' else (lambda n: 'syscall_%d' % n)
         inside = bytearray(count)
         for mark, spans in ((2, loading), (1, windows)):
             for start, end in spans:
@@ -607,7 +622,7 @@ class Sampler(threading.Thread):
             running = sum(self.run_ns[i] - self.run_ns[i - 1] for i in chosen) / 1e9
             queued = sum(self.wait_ns[i] - self.wait_ns[i - 1] for i in chosen) / 1e9
             states = Counter(chr(self.state[i]) for i in chosen)
-            calls = Counter(label(self.call[i]) for i in chosen if self.call[i] >= 0)
+            calls = Counter(self.label(self.call[i]) for i in chosen if self.call[i] >= 0)
             waits = Counter(self.names[self.wait_name[i]] for i in chosen if self.wait_name[i])
             row = dict(samples=len(chosen), running_percent=100 * running / wall, waiting_for_cpu_percent=100 * queued / wall,
                        blocked_percent=max(0.0, 100 * (wall - running - queued) / wall),
@@ -623,6 +638,22 @@ class Sampler(threading.Thread):
         if self.crowd is not None and len(windows):
             report['busier_during_stalls'] = self.crowd.explain(lambda moment: inside[min(self.first(moment, count), count - 1)])
         return report
+
+    def during(self, spans):
+        """What the game's main thread did at the samples inside some short spans of time."""
+        count = len(self.at)
+        chosen = [i for start, end in spans for i in range(self.first(start, count), self.first(end, count))]
+        if len(chosen) < 20:
+            return None  # too few to tell
+        states = Counter(chr(self.state[i]) for i in chosen)
+        calls = Counter(self.label(self.call[i]) for i in chosen if self.call[i] >= 0)
+        waits = Counter(self.names[self.wait_name[i]] for i in chosen if self.wait_name[i])
+        return dict(samples=len(chosen), running_percent=100 * states.get('R', 0) / len(chosen), stopped_by_proot_percent=100 * states.get('t', 0) / len(chosen),
+                    system_calls=dict(calls.most_common(5)), kernel_waits=dict(waits.most_common(5)))
+
+    @staticmethod
+    def label(number):
+        return SYSCALLS.get(number, 'syscall_%d' % number) if platform.machine() == 'aarch64' else 'syscall_%d' % number
 
     def first(self, moment, count):
         low, high = 0, count

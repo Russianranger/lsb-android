@@ -15,7 +15,8 @@
  *
  * The client also waits for its worker threads with Sleep(1), which costs a
  * whole millisecond even when the worker is done at once. Those waits start
- * short here and grow to the original length.
+ * short here and grow to the original length. Other things that it asks Windows
+ * for again and again are in game-chores.h.
  *
  * What leaves the process: numbers. Never addresses, names, input or text.
  * The client's timing is described in docs/frame-rate-0.10.0.md with its source.
@@ -46,6 +47,12 @@ enum {AT_30,AT_60,TARGETS};
 
 typedef struct {uint16_t span_ms,work,longest;uint8_t frames,late,target,hold,steps,loading;} Window; /* times in 10 us */
 typedef struct {uint32_t window;uint8_t target,hold;uint16_t fps10,work,unused;} Event;
+/* What game-chores.h saved: questions that went to Windows, and those that did not have to. */
+typedef struct {
+    uint32_t state,net_asked,net_kept,net_slowest_us,net_refreshed;
+    uint32_t metric_asked,metric_kept,metric_slowest_us,input_asked,input_kept;
+    uint32_t locks,lock_kernel,lock_quick,lock_shared,unused[2];
+} Chores;
 typedef struct {
     uint32_t magic,version,size,sequence;
     /* Written by the launcher, read once per frame. */
@@ -61,10 +68,11 @@ typedef struct {
     uint32_t work_half_ms[TARGETS][FR_BUCKETS],frame_ms[TARGETS][FR_BUCKETS];
     Window window[FR_WINDOWS];
     Event event[FR_EVENTS];
+    Chores chores;
 } Report;
 _Static_assert(sizeof(Window)==12&&sizeof(Event)==12,"layout");
 _Static_assert(offsetof(Report,mode)==16&&offsetof(Report,process)==32&&offsetof(Report,ticks_per_second)==112,"layout");
-_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&sizeof(Report)==45176,"layout");
+_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&offsetof(Report,chores)==45176&&sizeof(Report)==45240,"layout");
 
 static Report report;
 static Report *shared;
@@ -96,6 +104,7 @@ static INTEGER void sleep_ticks(uint64_t ticks){
 }
 
 static void game_failed(void){report.failures++;}
+#include "game-chores.h"
 
 static INTEGER void copy_words(uint32_t *to,const uint32_t *from,size_t count){
     __asm__ volatile("rep movsl":"+D"(to),"+S"(from),"+c"(count)::"memory");
@@ -188,6 +197,10 @@ static INTEGER void close_window(uint64_t now,uint32_t mode,BOOL world){
     w->target=(uint8_t)(report.target==AT_60?60:30);w->hold=(uint8_t)report.hold;
     w->steps=current.steps>255?255:(uint8_t)current.steps;w->loading=(uint8_t)(current.loading!=0);
     decide(mode,shared->heat,fps10,work,world&&!current.loading);
+    /* The library may look at the network for the first time only after the game has started. */
+    if(chore_thread&&!(report.chores.state&CHORE_NETWORK)&&report.windows<600){
+        HMODULE net=GetModuleHandleW(L"nsi.dll");if(net)chores_ready(NULL,NULL,NULL,net);
+    }
     memset(&current,0,sizeof(current));current.start=now;
 }
 
@@ -331,16 +344,26 @@ static uint32_t attach(HMODULE main){
     return OK;
 }
 static void game_ready(HMODULE main,HMODULE core,HMODULE entry){
-    (void)core;(void)entry;
+    (void)entry;
     if(!shared||report.state&STATE_ATTACHED||report.unavailable)return;
     if(!second)report.unavailable=NO_CLOCK;
-    else if((report.unavailable=attach(main))==OK)report.state|=STATE_ATTACHED;
+    else{
+        if((report.unavailable=attach(main))==OK)report.state|=STATE_ATTACHED;
+        /* These do not depend on the version of the client. */
+        if(core&&under_wine())chores_ready(main,core,GetModuleHandleW(L"dinput8.dll"),GetModuleHandleW(L"nsi.dll"));
+    }
     publish(second?clock_now():0);
 }
 
 __declspec(dllexport) void WINAPI LsbFrameRate(void){}
 /* App-owned fixture entry; a real launch attaches through the COM classes. */
 __declspec(dllexport) void WINAPI LsbFrameRateModules(HMODULE main){game_ready(main,NULL,NULL);}
+__declspec(dllexport) void WINAPI LsbFrameRateChores(HMODULE main,HMODULE core,HMODULE input,HMODULE net,DWORD fresh_ms){
+    if(!shared||!second)return;
+    if(fresh_ms)net_fresh_ms=fresh_ms;
+    chores_ready(main,core,input,net);
+}
+__declspec(dllexport) void WINAPI LsbFrameRatePublish(void){if(shared&&second)publish(clock_now());}
 BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID reserved){
     (void)reserved;
     if(reason==DLL_PROCESS_ATTACH){

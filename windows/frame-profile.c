@@ -25,6 +25,8 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <dsound.h>
+#define PSAPI_VERSION 2 /* in kernel32 itself */
+#include <psapi.h>
 
 #define FP_MAGIC 0x31505346u /* "FSP1" */
 #define FP_VERSION 1u
@@ -378,7 +380,7 @@ static BOOL ours(const void *address){
 static BOOL excluded(const char *name){
     static const char *const names[]={"ExitProcess","ExitThread","TerminateProcess","FreeLibraryAndExitThread","RaiseException","RtlUnwind",
         "UnhandledExceptionFilter","FatalAppExitA","GetLastError","SetLastError","TlsGetValue","TlsSetValue","TlsAlloc","TlsFree",
-        "GetCurrentThreadId","GetCurrentProcessId","GetCurrentProcess","GetCurrentThread","QueryPerformanceFrequency","LeaveCriticalSection","IsProcessorFeaturePresent","EncodePointer","DecodePointer",
+        "FlsGetValue","FlsSetValue","FlsAlloc","FlsFree","GetCurrentThreadId","GetCurrentProcessId","GetCurrentProcess","GetCurrentThread","QueryPerformanceFrequency","LeaveCriticalSection","IsProcessorFeaturePresent","EncodePointer","DecodePointer",
         "RtlCaptureContext","SwitchToFiber","ConvertThreadToFiber","CreateFiber","DeleteFiber","lstrlenA","lstrlenW","MulDiv","GetProcessHeap"};
     if(!strncmp(name,"Interlocked",11)||!strncmp(name,"RtlInterlocked",14)||strstr(name,"setjmp")||strstr(name,"longjmp")||name[0]=='_')return TRUE;
     for(unsigned i=0;i<sizeof(names)/sizeof(names[0]);i++)if(!strcmp(name,names[i]))return TRUE;
@@ -440,6 +442,47 @@ static BOOL measure_import(void **target,const char *dll,const char *name,uint32
     int slot=new_slot(module,dll,name,ordinal,*target);
     return slot>=0&&redirect_later(target,thunk((uint32_t)slot));
 }
+/* Functions that the game looked up by name before this DLL was ready are in its own
+ * writable data. A value counts only if it is exactly an exported function of
+ * another module. PlayOnline's library keeps its network functions like that. */
+static const char *exported(HMODULE module,uint32_t address,const char **dll){
+    BYTE *base=(BYTE*)module;IMAGE_NT_HEADERS32 *nt=headers(module);if(!nt)return NULL;
+    DWORD size=nt->OptionalHeader.SizeOfImage;IMAGE_DATA_DIRECTORY dir=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+    if(!dir.VirtualAddress||dir.VirtualAddress>=size||size-dir.VirtualAddress<sizeof(IMAGE_EXPORT_DIRECTORY))return NULL;
+    const IMAGE_EXPORT_DIRECTORY *e=(IMAGE_EXPORT_DIRECTORY*)(base+dir.VirtualAddress);
+    if(e->NumberOfNames>65536||e->NumberOfFunctions>65536||e->Name>=size||e->AddressOfFunctions>size-e->NumberOfFunctions*4||
+        e->AddressOfNames>size-e->NumberOfNames*4||e->AddressOfNameOrdinals>size-e->NumberOfNames*2)return NULL;
+    const DWORD *functions=(DWORD*)(base+e->AddressOfFunctions),*names=(DWORD*)(base+e->AddressOfNames);const WORD *order=(WORD*)(base+e->AddressOfNameOrdinals);
+    for(DWORD n=0;n<e->NumberOfNames;n++)if(order[n]<e->NumberOfFunctions&&functions[order[n]]==address-(uint32_t)base&&names[n]<size-64){
+        *dll=(const char*)base+e->Name;return (const char*)base+names[n];
+    }
+    return NULL;
+}
+static unsigned looked_up(HMODULE module,unsigned id){
+    static HMODULE list[192];static struct {uint32_t base,size;} library[192];
+    IMAGE_NT_HEADERS32 *nt=headers(module);DWORD bytes=0;uint32_t low=0xffffffffu,high=0;unsigned count=0,found=0;
+    if(!nt||!EnumProcessModules(GetCurrentProcess(),list,sizeof(list),&bytes))return 0;
+    if(bytes>sizeof(list))bytes=sizeof(list);
+    for(unsigned n=0;n<bytes/sizeof(*list);n++){
+        IMAGE_NT_HEADERS32 *h=headers(list[n]);if(!h||list[n]==module)continue;
+        uint32_t base=(uint32_t)list[n],size=h->OptionalHeader.SizeOfImage;
+        library[count].base=base;library[count++].size=size;if(base<low)low=base;if(base+size>high)high=base+size;
+    }
+    BYTE *at=(BYTE*)module,*end=at+nt->OptionalHeader.SizeOfImage;
+    while(at<end){
+        MEMORY_BASIC_INFORMATION region;if(!VirtualQuery(at,&region,sizeof(region))||!region.RegionSize)break;
+        BYTE *stop=(BYTE*)region.BaseAddress+region.RegionSize;if(stop>end)stop=end;
+        if(region.State==MEM_COMMIT&&region.Protect&(PAGE_READWRITE|PAGE_WRITECOPY|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))
+            for(uint32_t *p=(uint32_t*)(void*)at;(BYTE*)(p+1)<=stop&&found<64;p++){
+                uint32_t value=*p;if(value<low||value>=high)continue;
+                unsigned n=0;while(n<count&&value-library[n].base>=library[n].size)n++;
+                const char *dll=NULL,*name=n<count&&executable((void*)value)?exported((HMODULE)library[n].base,value,&dll):NULL;
+                if(name&&!excluded(name)&&measure_import((void**)p,dll,name,0,id))found++;
+            }
+        at=stop;
+    }
+    return found;
+}
 static void method(void **table,unsigned index,const char *dll,const char *name,uint8_t kind,uint8_t ready){
     if(!table[index]||ours(table[index])||!executable(table[index]))return;
     int slot=new_slot(MODULE_MAIN,dll,name,0,table[index]);if(slot<0)return;
@@ -447,7 +490,7 @@ static void method(void **table,unsigned index,const char *dll,const char *name,
     redirect_later(&table[index],thunk((uint32_t)slot));
 }
 #define METHOD(type,member,dll,kind,ready) method(table,offsetof(type,member)/sizeof(void*),dll,#member,kind,ready)
-static void surface_table(void **table){METHOD(IDirect3DSurface8Vtbl,LockRect,"d3d8.surface",0,0);}
+static void surface_table(void **table){METHOD(IDirect3DSurface8Vtbl,LockRect,"d3d8.surface",0,0);METHOD(IDirect3DSurface8Vtbl,UnlockRect,"d3d8.surface",0,0);}
 static void device_table(void **table){
     METHOD(IDirect3DDevice8Vtbl,Present,"d3d8.device",KIND_PRESENT,0);
     METHOD(IDirect3DDevice8Vtbl,TestCooperativeLevel,"d3d8.device",0,0);
@@ -463,6 +506,11 @@ static void device_table(void **table){
     METHOD(IDirect3DDevice8Vtbl,CreateImageSurface,"d3d8.device",0,AFTER_SURFACE);
     METHOD(IDirect3DDevice8Vtbl,CopyRects,"d3d8.device",0,0);
     METHOD(IDirect3DDevice8Vtbl,UpdateTexture,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,ApplyStateBlock,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,GetRenderTarget,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,GetDepthStencilSurface,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,ProcessVertices,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,SetGammaRamp,"d3d8.device",0,0);
     METHOD(IDirect3DDevice8Vtbl,GetFrontBuffer,"d3d8.device",0,0);
     METHOD(IDirect3DDevice8Vtbl,SetRenderTarget,"d3d8.device",0,0);
     METHOD(IDirect3DDevice8Vtbl,BeginScene,"d3d8.device",0,0);
@@ -527,9 +575,9 @@ static void object_ready(uint32_t slot,const uint32_t *argument,uint32_t *value)
             switch(after[slot]){
                 case AFTER_DEVICE:device_table(table);report.state|=STATE_DEVICE_HOOKED;break;
                 case AFTER_SURFACE:surface_table(table);break;
-                case AFTER_TEXTURE:METHOD(IDirect3DTexture8Vtbl,LockRect,"d3d8.texture",0,0);break;
-                case AFTER_VERTICES:METHOD(IDirect3DVertexBuffer8Vtbl,Lock,"d3d8.vertices",0,0);break;
-                case AFTER_INDICES:METHOD(IDirect3DIndexBuffer8Vtbl,Lock,"d3d8.indices",0,0);break;
+                case AFTER_TEXTURE:METHOD(IDirect3DTexture8Vtbl,LockRect,"d3d8.texture",0,0);METHOD(IDirect3DTexture8Vtbl,UnlockRect,"d3d8.texture",0,0);break;
+                case AFTER_VERTICES:METHOD(IDirect3DVertexBuffer8Vtbl,Lock,"d3d8.vertices",0,0);METHOD(IDirect3DVertexBuffer8Vtbl,Unlock,"d3d8.vertices",0,0);break;
+                case AFTER_INDICES:METHOD(IDirect3DIndexBuffer8Vtbl,Lock,"d3d8.indices",0,0);METHOD(IDirect3DIndexBuffer8Vtbl,Unlock,"d3d8.indices",0,0);break;
                 case AFTER_INPUT:
                     METHOD(IDirectInput8AVtbl,CreateDevice,"dinput8",0,AFTER_INPUT_DEVICE);
                     METHOD(IDirectInput8AVtbl,EnumDevices,"dinput8",0,0);
@@ -617,7 +665,9 @@ static void begin(HMODULE main,HMODULE core){
     remember(MODULE_MAIN,main);remember(MODULE_CORE,core);
     if(imports(main,MODULE_MAIN,measure_import))report.state|=STATE_MAIN_HOOKED;
     if(imports(core,MODULE_CORE,measure_import))report.state|=STATE_CORE_HOOKED;
-    measure_frame_rate();page_close();publish();
+    measure_frame_rate();page_close();
+    /* After the import slots, so that none of them is taken for a pointer of the game. */
+    looked_up(main,MODULE_MAIN);looked_up(core,MODULE_CORE);page_close();publish();
     reporter=CreateThread(NULL,65536,publish_loop,NULL,0,NULL);
     if(reporter)SetThreadPriority(reporter,THREAD_PRIORITY_LOWEST);else report.errors++;
 }

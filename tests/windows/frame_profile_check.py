@@ -10,7 +10,7 @@ import frame_profile
 
 def test_frame_profile(source, check):
     with tempfile.TemporaryDirectory(prefix='lsb-frames-') as folder:
-        for kind, cause in (('c', 'call'), ('w', 'call'), ('s', 'call'), ('g', 'game_code'), ('n', 'no_stalls')):
+        for kind, cause in (('c', 'call'), ('w', 'call'), ('s', 'call'), ('l', 'call'), ('g', 'game_code'), ('n', 'no_stalls')):
             shared = Path(folder)/(kind+'.bin')
             shared.write_bytes(bytes(frame_profile.SIZE))
             result = subprocess.run([str(source/'frame-profile-check.exe'), str(shared), kind, '8'], capture_output=True, text=True, timeout=90)
@@ -26,6 +26,6 @@ def test_frame_profile(source, check):
             check(finding['cause'] == cause and finding['explains_percent'] >= 70, 'the cause of the stalls is named: '+str(finding))
             if kind == 's':
                 check(finding['worker_call'].endswith('!ReadFile'), 'and the call that its worker was stuck in')
-            if kind in 'cws':
-                expected = '!WaitForSingleObject' if kind == 'c' else '!Sleep'
+            if kind in 'cwsl':
+                expected = {'c': '!WaitForSingleObject', 'l': '!WaitForSingleObjectEx'}.get(kind, '!Sleep')
                 check(finding['call'].endswith(expected) and finding['waits'] and finding['caller'].startswith('FFXiMain+0x'), 'with its caller, relative to the module')

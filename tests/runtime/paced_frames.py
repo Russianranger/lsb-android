@@ -1,13 +1,14 @@
 """The frame rate control inside a translated program: every register is kept, a model
 of the client's pacer runs at an even 60 with its world at real speed, and waits for a
-worker thread are short. A step of a live session, or a session of its own.
+worker thread are short. What the client keeps asking Windows for no longer costs a trip to
+another process each time. A step of a live session, or a session of its own.
 
 PRoot without its syscall filter handles every system call itself. LSB_TEST_PACING=loose
 asks for the same behavior there and leaves more room in the numbers."""
 import contextlib,json,os,re,signal,sys,uuid
 from pathlib import Path
 sys.path.insert(0,'/opt/lsb')
-from frame_rate import FrameRate,analyse,snapshot
+from frame_rate import FrameRate,analyse,chores,snapshot
 
 
 class Ready(Exception):pass
@@ -53,6 +54,25 @@ def check(s):
             waited={int(a):int(b) for a,b in re.findall(r'worker_us=(\d+) waited_us=(\d+)',text)}
             assert waited[50]<(3000 if loose else 900) and 30000<=waited[30000]<(45000 if loose else 34000),waited
     print('PASS: frame rate control keeps every register, an even 60, the speed of the world and short waits'+(' (compatibility mode)' if loose else ''),flush=True)
+    check_chores(s)
+
+
+def check_chores(s):
+    """The real functions under this Wine, as often as the client calls them, alone and with the DLL's help."""
+    for case in ('locks','client'):
+        rate=FrameRate(s.req['session_id'],'30');shared=rate.prepare()['LSB_FRAME_RATE']
+        s.wait(s.spawn(s.wine_command(r'Z:\fixtures\game-chores-check.exe',shared,case),'game-chores-check.log'),200,'Checks of the regular calls');s.logs[-1].thread.join(3)
+        text='\n'.join(re.findall(r'^LSB_CHORES .*$',Path('/logs/game-chores-check.log').read_text(errors='replace'),re.M));print(text,flush=True)
+        report=chores(snapshot(rate.path));rate.finish()
+    print('LSB_CHORES report '+json.dumps(report),flush=True)
+    alone,helped=(dict((k,float(v)) for k,v in re.findall(r'(\w+_ms)=([\d.]+)',line)) for line in re.findall(r' client (.*)$',text,re.M))
+    # Each part found its place in this Wine, and none of them asks as before.
+    assert all(part['active'] for part in report.values()),report
+    assert report['network']['from_memory']>=40 and report['network']['refreshed']>=4 and helped['longest_ms']<max(1.5,alone['network_ms']/2),(alone,helped)
+    assert report['window']['from_memory']>200 and report['input']['left_out']>800 and report['locks']['without_kernel']>3000,report
+    frame=lambda row:row['input_ms']+row['window_ms']+row['locks_ms']
+    assert frame(helped)<frame(alone)/3,(alone,helped)
+    print('PASS: a network look takes %.2f instead of %.2f ms, and the regular calls of a frame %.3f instead of %.3f ms'%(helped['network_ms'],alone['network_ms'],frame(helped),frame(alone)),flush=True)
 
 
 if __name__=='__main__':

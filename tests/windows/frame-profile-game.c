@@ -128,4 +128,4 @@ __declspec(dllexport) unsigned WINAPI game_devices(void){
     DestroyWindow(window);return a>=0x100?a:b>=0x100?b:c>=0x100?c:a|b|c;
 }
 __declspec(dllexport) unsigned WINAPI game_loop(int kind,int seconds){return frame_loop(module,kind,seconds);}
-BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved){(void)reserved;if(reason==DLL_PROCESS_ATTACH)module=instance;return TRUE;}
+BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID reserved){(void)reserved;if(reason==DLL_PROCESS_ATTACH){module=instance;loop_loaded();}return TRUE;}
