@@ -33,14 +33,28 @@ def many(count, thing):
 
 
 def places():
-    found = [('Downloads', HOME / 'Downloads'), ('Home folder', HOME)]
-    for base in (Path('/run/media'), Path('/run/media/deck'), Path('/mnt'), Path('/media')):
+    """Where files may come from. SteamOS shows the same card under two paths, so each folder counts once."""
+    found, seen = [], set()
+
+    def add(name, path):
         try:
-            found += [('Card or drive “' + entry.name + '”', entry) for entry in sorted(base.iterdir()) if entry.is_dir() and entry != Path('/run/media/deck') and any(entry.iterdir())]
+            real = path.resolve()
+            if path.is_dir() and real not in seen:
+                seen.add(real)
+                found.append((name, str(path)))
+        except OSError:   # a card that was just taken out
+            pass
+    add('Downloads', HOME / 'Downloads')
+    add('Home folder', HOME)
+    for base in (Path('/run/media/deck'), Path('/run/media'), Path('/mnt'), Path('/media')):
+        try:
+            entries = sorted(entry for entry in base.iterdir() if entry != Path('/run/media/deck') and any(entry.iterdir()))
         except OSError:
             continue
-    found.append(('LSB backups', store.BACKUPS))
-    return [(name, str(path)) for name, path in found if path.is_dir()]
+        for entry in entries:
+            add(f'Card or drive “{entry.name}”', entry)
+    add('LSB backups', store.BACKUPS)
+    return found
 
 
 class Work(Screen):

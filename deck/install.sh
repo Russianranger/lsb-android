@@ -22,9 +22,11 @@ megabytes() { echo $(( ($1 + 1048575) / 1048576 )); }
 free_megabytes() { df -Pm "$1" | awk 'NR==2{print $4}'; }
 
 choose_folder() {
-    local options=("$HOME/LSB") card answer index=1 existing=''
-    for card in /run/media/deck/* /run/media/*; do
-        [ -d "$card" ] && [ -w "$card" ] && mountpoint -q "$card" && options+=("$card/LSB")
+    local options=("$HOME/LSB") card answer index=1 existing='' seen=' '
+    for card in /run/media/deck/* /run/media/*; do   # SteamOS may show the same card under two paths
+        [ -d "$card" ] && [ -w "$card" ] && mountpoint -q "$card" || continue
+        [[ $seen != *" $(readlink -f "$card") "* ]] || continue
+        seen+="$(readlink -f "$card") "; options+=("$card/LSB")
     done
     for card in "${options[@]}"; do [ -e "$card/app/current" ] && existing=$card; done
     if [ -n "$existing" ]; then folder=$existing; say "Found LSB in $folder"; return; fi
