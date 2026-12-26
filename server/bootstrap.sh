@@ -17,7 +17,8 @@ hashed=bcrypt.hashpw(sample,bcrypt.gensalt(rounds=4,prefix=b'2b'))
 if not hashed.startswith(b'$2b$04$') or not bcrypt.checkpw(sample,hashed):
     raise SystemExit('Server account hashing check failed')
 PY
-python3 "$(dirname "$0")/bfd_compat.py"
+# Programs compiled elsewhere for ARM64 can need the older BFD. An x86-64 server is always compiled right here.
+if [ "$(dpkg --print-architecture)" = arm64 ]; then python3 "$(dirname "$0")/bfd_compat.py"; fi
 apt-get clean
 printf '%s\n' 'Ubuntu 26.04 ARM64 server environment' > /lsb-server-ready
 printf '%s\n' 'Server account tools v2' > /lsb-server-tools-v2
