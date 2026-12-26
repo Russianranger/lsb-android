@@ -38,8 +38,13 @@ static ULONG STDMETHODCALLTYPE release(IUnknown *self){
 }
 /* Frames with the client's own pacer: a second in the lobby, then ten in the
  * world, with one slow Windows call about once a second. The world's speed and
- * the frame rate are measured here, by the program that is being paced. */
+ * the frame rate are measured here, by the program that is being paced. It opens
+ * a window like the game's: until the launcher has seen one, it looks into this
+ * process four times a second and stops its threads for a moment. */
+static LRESULT CALLBACK window_messages(HWND w,UINT m,WPARAM a,LPARAM b){return DefWindowProcW(w,m,a,b);}
 static HRESULT paced_frames(void){
+    WNDCLASSW kind={.lpfnWndProc=window_messages,.hInstance=module,.lpszClassName=L"FFXiClass"};RegisterClassW(&kind);
+    HWND window=CreateWindowW(L"FFXiClass",L"Synthetic game",WS_POPUP|WS_VISIBLE,0,0,640,480,NULL,NULL,module,NULL);if(!window)return E_UNEXPECTED;
     IDirect3D8 *(WINAPI *create)(UINT)=(void*)GetProcAddress(module,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
     IDirect3DDevice8 *device=NULL;D3DPRESENT_PARAMETERS mode={0};HANDLE never=CreateEventA(NULL,TRUE,FALSE,NULL);
     if(!d3d||!never||FAILED(d3d->lpVtbl->CreateDevice(d3d,0,D3DDEVTYPE_HAL,NULL,0,&mode,&device)))return E_UNEXPECTED;
@@ -47,6 +52,7 @@ static HRESULT paced_frames(void){
     for(unsigned part=0;part<2;part++){
         character=part;double moved=0,begun=0,second=now_ms(),last=0,length=part?11000:2000;unsigned frames=0,seen=0;
         for(double entered=now_ms();now_ms()-entered<length;){
+            MSG message;while(PeekMessageW(&message,NULL,0,0,PM_REMOVE))DispatchMessageW(&message);
             burn(4);
             if(part&&now_ms()-second>=1000){second=now_ms();WaitForSingleObject(never,60);}
             device->lpVtbl->Present(device,NULL,NULL,NULL,NULL);
@@ -55,7 +61,7 @@ static HRESULT paced_frames(void){
         }
         fps[part]=frames*1000/(last-begun);world[part]=moved*1000/60/(last-begun);
     }
-    CloseHandle(never);
+    CloseHandle(never);DestroyWindow(window);
     FILE *f=_wfopen(L"Z:\\session\\rate-fixture.json",L"wb");if(!f)return E_ACCESSDENIED;
     fprintf(f,"{\"lobby\":{\"fps\":%.2f,\"world\":%.4f},\"play\":{\"fps\":%.2f,\"world\":%.4f},\"divisor\":%lu,\"seconds\":%.0f}\n",
         fps[0],world[0],fps[1],world[1],(unsigned long)paced.divisor,(now_ms()-start)/1000);fclose(f);

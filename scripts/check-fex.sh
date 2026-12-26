@@ -72,7 +72,7 @@ assert 'LSB_PROOT_PREFLIGHT_V1 PASS' in rows,'Production credential-free preflig
 assert 'LSB_PROOT_PREFLIGHT_V1 FAIL' not in rows
 print('PASS: enabled PRoot filter observed with production file, mmap, socket, thread, fork and shared-memory checks',flush=True)
 PY
-"${filtered_proot[@]}" /bin/sh -ec 'python3 /tests/fex_prefix.py copy; python3 /tests/integration.py; python3 /tests/fex_prefix.py verify' \
+"${filtered_proot[@]}" /bin/sh -ec 'python3 /tests/fex_prefix.py copy; python3 /tests/integration.py; python3 /tests/paced_frames.py; python3 /tests/fex_prefix.py verify' \
  2>&1 | tee out/fex-test/logs/proot-filter/integration.log
 python3 - <<'PY'
 from pathlib import Path
@@ -80,7 +80,8 @@ rows=Path('out/fex-test/logs/proot-filter/integration.log').read_text().splitlin
 assert 'TRASC PRoot: seccomp acceleration observed' in rows,'FEX integration did not activate syscall filtering'
 assert any(row.startswith('PASS: software cycle 2 PE32, registry, COM, D3D8 pixels, keyboard/mouse, PCM and clean exit') for row in rows)
 assert 'PASS: explicit stop closes Wine and its private display' in rows
-print('PASS: enabled PRoot filter preserves real FEX execution, D3D8 pixels, native capture, PCM, input and clean stop',flush=True)
+assert any(row.startswith('PASS: frame rate control keeps every register, an even 60') for row in rows)
+print('PASS: enabled PRoot filter preserves real FEX execution, frame pacing, D3D8 pixels, native capture, PCM, input and clean stop',flush=True)
 PY
 
 # Modern Mesa/DXVK checks are independent of the syscall-filter proof above.
@@ -101,5 +102,5 @@ PROOT_LOADER="$PWD/out/fex-test/proot-src/src/loader/loader" PROOT_NO_SECCOMP=1 
  -b "$PWD/out/fex-test/probe:/probe" -b "$PWD/tests/runtime:/tests" -b "$PWD/out/windows-tests:/fixtures" \
  -b "$PWD/out/fex-test/baseline-prefix:/baseline-prefix" -b "$PWD/out/fex-test/client:/client" \
  -b "$PWD/out/fex-test/session:/session" -b "$short/prefix:/prefix" -b "$short/tmp:/tmp" -b "$PWD/out/fex-test/logs/proot:/logs" \
- -w /probe /usr/bin/env -i HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TMPDIR=/tmp PYTHONUNBUFFERED=1 LSB_TEST_ENGINE=fex \
+ -w /probe /usr/bin/env -i HOME=/root USER=root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TMPDIR=/tmp PYTHONUNBUFFERED=1 LSB_TEST_ENGINE=fex LSB_TEST_PACING=loose \
  /bin/sh -ec 'python3 /tests/fex_prefix.py copy; python3 /tests/integration.py; python3 /tests/initialization.py; python3 /tests/dependency_check.py; python3 /tests/launching.py; python3 /tests/gamepad.py; python3 /tests/fex_prefix.py verify'

@@ -51,13 +51,17 @@ def check_rate(case,request,report):
     assert seen['divisor']==0 and .99<play['world']<1.01 and 99<rate['world_speed_percent']<101,(seen,rate)
     if case=='rate-30':assert 27.5<play['fps']<30.5 and 'at_60' not in rate,(seen,rate)
     else:assert play['fps']>50 and rate['at_60']['fps']>50 and rate['at_30']['seconds']>=1,(seen,rate)
+    # One late frame a second is the stall itself. PRoot without its filter adds a few.
+    if os.environ.get('LSB_TEST_PACING')!='loose':assert rate.get('at_60',rate['at_30'])['late_percent']<5,rate
     assert report['frame_rate']['policy']=='temporary_import_copy',report
     assert not (SESSION/'frame-rate.bin').exists(),'shared settings were not removed'
     if RATE[case][1]:
-        # Its wait has to count as waiting, and the slow call must still be found.
+        # Its wait has to count as waiting, and the slow call must still be found. It need not
+        # come first: without the syscall filter, PRoot wakes some sleepers late as well.
         frames=json.loads((LOGS/'frame-profile.json').read_text())
         assert frames['session_id']==request['session_id'] and not frames['errors'],frames
-        assert frames['finding']['call'].endswith('!WaitForSingleObject'),frames['finding']
+        slow=[c for c in frames['suspects'] if c['call'].endswith('!WaitForSingleObject')]
+        assert slow and 950<=slow[0]['slow_every_ms']<=1500 and slow[0]['max_ms']>=50,frames['suspects']
         assert any(c['call']=='frame-rate.dll!Sleep' and c['waits'] for c in frames['busiest_calls']),frames['busiest_calls']
         assert report['startup_trace']['policy']=='temporary_import_copy',report
         assert frames['normal_frame_ms']['sleep']>5 and frames['normal_frame_ms']['own_code']<8,frames['normal_frame_ms']
@@ -281,7 +285,7 @@ def main():
             assert report['process']['child_exit']==0 and report['failure_reason']==('game_start_returned_without_window' if PROFILE[case] else 'closed_before_game_window'),report
         elif case in RATE:
             check_rate(case,request,report)
-            assert report['process']['child_exit']==0 and report['failure_reason']==('game_start_returned_without_window' if RATE[case][1] else 'closed_before_game_window'),report
+            assert p.returncode==0 and state['phase']=='completed' and report['process']['observation']['ffxi_window_seen'],report
         elif case=='missing-dependency':
             assert p.returncode!=0 and state['phase']=='error' and report['status']=='failed',report
             missing=[d for d in report['dependencies']['dependencies'] if not d['ok']]

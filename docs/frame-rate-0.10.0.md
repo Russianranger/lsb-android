@@ -93,7 +93,7 @@ The first row ran on ARM through the whole launch, the other rows of the client'
 
 ## What only the device can tell
 
-1. Whether the installed client is recognised. `state` says so in the first session.
+1. Whether the client is recognised while it runs. It should be: by its fingerprint, the owner's client is the build of 3 September 2026, and XI on Anything finds the timing code in that build exactly once. `state` confirms it in the first session.
 2. The work per frame in a crowded town. That decides whether 60 can be held there.
 3. The heat at 60 with a working fan.
 4. Whether `frames_in_step_percent` is close to 100 on the Thor's panel.
