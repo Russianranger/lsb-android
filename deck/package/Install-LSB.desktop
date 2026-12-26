@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install LSB
+Comment=Downloads LSB for the Steam Deck and puts it into a folder of your choice. Nothing in SteamOS is changed.
+Exec=bash -c "export LSB_PAUSE=1; curl -fsSL -o /tmp/lsb-install.sh https://github.com/Russianranger/lsb-android/releases/download/steam-deck/install.sh && exec bash /tmp/lsb-install.sh; read -r -p \\"The download did not work. Is the Deck online? Press Enter to close this window. \\" _"
+Icon=folder-download
+Terminal=true
+StartupNotify=false

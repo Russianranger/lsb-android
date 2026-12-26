@@ -13,7 +13,7 @@ folder='' from='' status=''
 say() { printf '%s\n' "$*"; [ -z "$status" ] || printf 'say %s\n' "$*" >> "$status"; }
 fail() {
     printf 'LSB: %s\n' "$*" >&2; [ -z "$status" ] || printf 'error %s\n' "$*" >> "$status"
-    [ -z "${LSB_PAUSE:-}" ] || read -r -p 'Press Enter to close this window. ' _ || true   # started from an icon: the text must stay
+    [ -z "${LSB_PAUSE:-}" ] || read -r -p 'Press Enter to close this window. ' _ < /dev/tty || true   # started from an icon: the text must stay
     exit 1
 }
 trap 'fail "The installation stopped in line $LINENO. The version in use stays as it was."' ERR

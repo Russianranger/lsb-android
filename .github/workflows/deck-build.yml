@@ -12,6 +12,11 @@ on:
       - 'scripts/build-launcher.py'
       - '.github/workflows/deck-build.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the package as the pre-release "steam-deck" when the checks have passed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -162,3 +167,21 @@ jobs:
           name: deck-check-pictures
           path: out/shots
           retention-days: 14
+
+  # Only when somebody starts the workflow by hand and asks for it.
+  publish:
+    needs: [check]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LSB-Deck
+          path: out/deck
+      - run: bash deck/package/publish.sh out/deck
+        env:
+          GH_TOKEN: ${{ github.token }}
