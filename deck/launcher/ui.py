@@ -304,6 +304,8 @@ class Dialog(Screen):
     def __init__(self, title, text, *buttons, icon=None):
         super().__init__()
         self.title, self.text, self.buttons, self.icon = title, text, buttons or (('OK', None, 'primary'),), icon
+        # Never start on a choice that loses something.
+        self.focus = next((f'dialog:{index}' for index, button in enumerate(self.buttons) if button[2:] != ('danger',)), None)
 
     def build(self, ui):
         ui.text(self.text)

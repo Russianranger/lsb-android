@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 
-from . import android, game, host, pace, store, support, world
+from . import android, game, host, pace, store, support, update, world
 from .draw import PanelTheme
 from .mailbox import Mailbox
 from .maps import Map
@@ -428,7 +428,10 @@ class Backups(Screen):
 
 # --- Settings and help ---------------------------------------------------------------------------------------------
 class Settings(Screen):
-    title = 'Settings'
+    title, before = 'Settings', ''
+
+    def opened(self):
+        self.app.start(lambda task: update.previous(), lambda task: setattr(self, 'before', task.result or ''))
 
     def build(self, ui):
         app, settings = self.app, self.app.settings
@@ -436,8 +439,8 @@ class Settings(Screen):
         ui.button('steam', 'Add LSB to Steam', app.add_to_steam, 'For Game Mode. Do this in Desktop Mode.', icon='pad', enabled=not GAME_MODE)
         ui.heading('Version')
         ui.button('update', 'Look for a new version', app.look_for_update, f'This is {app.version}.', icon='update')
-        if app.previous_version():
-            ui.button('previous', 'Go back to the version before', app.use_previous, app.previous_version(), icon='back')
+        if self.before not in ('', 'none', 'no answer'):
+            ui.button('previous', 'Go back to the version before', app.use_previous, self.before, icon='back')
         ui.heading('Space')
         ui.button('space', 'Show what takes space', lambda: app.push(Space()), f'{size(store.free_space())} free', icon='backups')
 
@@ -703,14 +706,24 @@ class Launcher(App):
             self.alert('Steam did not take it', f"Add it by hand: in Steam, choose Games, “Add a Non-Steam Game to My Library”, Browse, and then {os.environ.get('LSB_HOME', '')}/LSB.desktop")
 
     # Versions
-    def previous_version(self):
-        return ''
+    def look_for_update(self):
+        def found(new):
+            if new is None:
+                return self.alert('You have the newest version', f'LSB {self.version}')
+            self.push(Dialog(f"LSB {new['version']}", f"The download is {size(new['bytes'])}. Your world, game and settings stay as they are.", ('Install it', self.install_update, 'primary'), ('Not now', None)))
+
+        def work(task):
+            task.report('Asking GitHub', None)
+            return update.look(self.version)
+        self.push(Work('Looking for a new version', work, found))
+
+    def install_update(self):
+        restart = lambda _: self.push(Dialog('The new version is ready', 'LSB closes and opens again with it.', ('Open the new version', lambda: self.quit(75), 'primary'), ('Later', None)))
+        self.push(Work('Installing the new version', lambda task: update.install(task.report), restart, 'The present version stays in place until the new one is complete.'))
 
     def use_previous(self):
-        pass
-
-    def look_for_update(self):
-        self.alert('Not yet', 'Updates from inside the launcher come with the first published version.')
+        self.push(Dialog('Go back to the version before?', 'LSB opens again with it. Your world, game and settings stay. If your world was updated since, that version may not start it; the backups help then.',
+                         ('Go back', lambda: self.quit(75) if host.ask('use-previous', 10) == 'ok' else self.alert('That did not work', 'The version before is no longer here.'), 'danger'), ('Stay here', None, 'primary')))
 
 
 def main():

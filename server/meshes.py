@@ -340,9 +340,23 @@ def _extract(archive, destination, repository, commit, progress, cancelled):
                 last_report = time.monotonic()
 
 
+def link(first, second):
+    """On a Deck, a second name for a map file instead of a second copy: 735 MB for every generation. The server
+    only reads these files, and the cache is checked by content before each use. Elsewhere copies stay independent."""
+    if os.environ.get('LSB_SHARE_MAPS') != '1':
+        return False
+    try:
+        os.link(first, second)
+        return True
+    except OSError:
+        return False
+
+
 def _copy(source, target, cancelled):
     def copy_file(first, second):
         _cancel(cancelled)
+        if link(first, second):
+            return second
         with open(first, 'rb') as incoming, open(second, 'xb') as outgoing:
             while True:
                 _cancel(cancelled)
@@ -465,6 +479,7 @@ def ensure(root, identity, progress=print, cancelled=None, cache=None, receipt=N
                         _cancel(cancelled)
                         destination = ready / relative / filename
                         destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.unlink(missing_ok=True)  # never write into a file that the cache shares
                         shutil.copyfile(Path(folder) / filename, destination)
             _publish(ready, target, cancelled)
             result[name] = dict(repository=repository, assets=count, **pin)

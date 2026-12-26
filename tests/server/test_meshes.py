@@ -395,6 +395,30 @@ class MeshTests(unittest.TestCase):
         self.assertEqual((self.root / 'navmeshes/test.nav').read_bytes(), NAV)
         self.assertEqual((cache / ('navmeshes-' + PINS['navmeshes']) / 'test.nav').read_bytes(), NAV)
 
+
+    def test_a_deck_shares_map_files_but_never_writes_into_the_cache(self):
+        cache = self.root.parent / 'mesh-cache'
+        with mock.patch.dict(os.environ, LSB_SHARE_MAPS='1'):
+            self.ensure(cache=cache)
+            kept = cache / ('navmeshes-' + PINS['navmeshes']) / 'test.nav'
+            self.assertEqual((self.root / 'navmeshes/test.nav').stat().st_ino, kept.stat().st_ino)
+            second = self.root.parent / 'second-server'
+            (second / 'navmeshes').mkdir(parents=True)
+            (second / '.gitmodules').write_text(MODULES)
+            (second / 'navmeshes/notes.txt').write_text('my notes')
+            m.ensure(second, IDENTITY, self.messages.append, cache=cache)
+        self.assertEqual((second / 'navmeshes/notes.txt').read_text(), 'my notes')
+        self.assertEqual((second / 'navmeshes/test.nav').stat().st_ino, kept.stat().st_ino)
+        self.assertEqual(kept.read_bytes(), NAV)
+        self.assertFalse((kept.parent / 'notes.txt').exists())
+
+    def test_the_gitlinks_of_a_known_commit_need_no_network(self):
+        known = [dict(source='owner/server@' + 'c' * 40, files={}, pins=PINS)]
+        with mock.patch.object(m, 'COMPATIBILITY', known), mock.patch.object(m, '_tree', side_effect=AssertionError('asked GitHub')):
+            result = self.ensure()
+        self.assertEqual({name: result[name]['commit'] for name in result}, PINS)
+        self.assertEqual(result['navmeshes']['provenance'], 'selected-source-gitlink')
+
     def test_modified_or_incomplete_cache_is_redownloaded_before_use(self):
         for mutation in ('modify', 'delete'):
             with self.subTest(mutation=mutation):

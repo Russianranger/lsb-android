@@ -254,8 +254,13 @@ def snapshot_deployment(source,target):
     excluded={'.git','.venv','venv','build','logs','log','node_modules'}
     def ignore(path,names):return {name for name in names if name in excluded or generated_build_path(source,Path(path)/name)}
     validate_snapshot_links(source,excluded)
+    maps=tuple(str(source/name)+os.sep for name in ('navmeshes','ximeshes'))
     def copy(source,target):
-        cancelled();return shutil.copy2(source,target)
+        cancelled()
+        if str(source).startswith(maps):
+            from meshes import link
+            if link(source,target):return target
+        return shutil.copy2(source,target)
     shutil.copytree(source,target,ignore=ignore,copy_function=copy,symlinks=False)
 
 def configure_tools(root):

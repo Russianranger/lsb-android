@@ -139,6 +139,32 @@ class AccountTests(unittest.TestCase):
             manager.start_database=failed_start
             with self.assertRaises(RuntimeError):a.create_account(manager,root,io.BytesIO(b'LSBACCOUNT1\nu\np\n'))
             self.assertEqual(manager.events,['start','children'])
+    def test_players_are_listed_without_their_passwords(self):
+        rows='1000\tfirst\tDecktest\t5\t75\tWindurst_Woods\n1000\tfirst\tMule\t1\t1\tPort_Jeuno\n1001\tsecond\t\t0\t0\t\n'
+        asked=[]
+        def query(manager,creds,database,statement):
+            asked.append(statement)
+            return 'InnoDB\n' if 'ENGINE' in statement else schema_rows() if 'COLUMNS' in statement else rows
+        with tempfile.TemporaryDirectory() as folder,patch.object(a,'private_sql',side_effect=query):
+            manager=Manager();players=a.list_players(manager,self.generation(folder))
+        self.assertEqual(players,[dict(login='first',characters=[dict(name='Decktest',job=5,level=75,zone='Windurst Woods'),dict(name='Mule',job=1,level=1,zone='Port Jeuno')]),
+                                  dict(login='second',characters=[])])
+        self.assertNotIn('password',asked[-1]);self.assertEqual(manager.events,['start','stop','children'])
+
+    def test_a_new_password_needs_exactly_one_account(self):
+        for answer,problem in (('LSB_PASSWORD1\t1\t1\n',None),('LSB_PASSWORD1\t0\t0\n','no account'),('garbage','no account')):
+            asked=[]
+            def query(manager,creds,database,statement):
+                asked.append(statement)
+                return 'InnoDB\n' if 'ENGINE' in statement else schema_rows() if 'COLUMNS' in statement else answer
+            with self.subTest(answer=answer),tempfile.TemporaryDirectory() as folder,patch.object(a,'private_sql',side_effect=query),patch.object(a,'password_hash',return_value=b'$2b$12$'+b'x'*53):
+                manager,generation=Manager(),self.generation(folder)
+                stream=io.BytesIO(b'LSBACCOUNT1\nfirst\nnew secret\n')
+                if problem:
+                    with self.assertRaisesRegex(ValueError,problem):a.set_password(manager,generation,stream)
+                else:a.set_password(manager,generation,stream)
+                self.assertNotIn('new secret',''.join(asked));self.assertEqual(manager.events[-2:],['stop','children'])
+
     def test_sql_errors_cannot_quote_password_hash_or_query(self):
         manager=Manager();secret='query-containing-a-private-hash'
         with patch.object(a.subprocess,'run',return_value=subprocess.CompletedProcess([],1,b'',b'ERROR '+secret.encode())) as run:

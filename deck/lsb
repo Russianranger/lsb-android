@@ -34,7 +34,7 @@ if [ -r "${SSL_CERT_FILE:-}" ]; then common+=(--ro-bind "$SSL_CERT_FILE" /run/ce
 for name in HTTPS_PROXY https_proxy NO_PROXY no_proxy; do [ -n "${!name:-}" ] && common+=(--setenv "$name" "${!name}"); done
 
 world_sandbox() {
-    "$bwrap" --ro-bind "$runtime" / "${common[@]}" --unshare-ipc --bind "$world/tmp" /tmp \
+    "$bwrap" --ro-bind "$runtime" / "${common[@]}" --unshare-ipc --setenv LSB_SHARE_MAPS 1 --bind "$world/tmp" /tmp \
         --bind "$world/state" /state --ro-bind "$build" /state/source-build/server --bind "$world/run" /server-run --bind "$world/logs" /server-logs \
         --ro-bind "$app/server" /opt/lsb-server --chdir /state "$@"
 }
@@ -62,7 +62,7 @@ launcher_sandbox() {
     local path places=(--tmpfs /home)
     for path in "$HOME" /run/media /mnt /media; do [ -d "$path" ] && places+=(--bind "$path" "$path"); done
     "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" --bind "$data/launcher/tmp" /tmp "${desktop[@]}" "${places[@]}" \
-        --bind "$data" /data --ro-bind "$app" /opt/lsb-deck --ro-bind "$build" /opt/lsb-world --setenv LSB_HOME "$home" --setenv LSB_USER_HOME "$HOME" --chdir /opt/lsb-deck/deck "$@"
+        --bind "$data" /data --ro-bind "$app" /opt/lsb-deck --ro-bind "$build" /opt/lsb-world --setenv LSB_HOME "$home" --setenv LSB_USER_HOME "$HOME" ${LSB_RELEASE:+--setenv LSB_RELEASE "$LSB_RELEASE"} --chdir /opt/lsb-deck/deck "$@"
 }
 
 # --- The world, outside of Steam's reach --------------------------------------------------------------------------
@@ -103,8 +103,19 @@ obey() {   # one line from the launcher
     add-to-steam)
         if command -v steamos-add-to-steam > /dev/null && steamos-add-to-steam "$home/LSB.desktop" > "$logs/add-to-steam.log" 2>&1 8>&- 9>&-; then answer add-to-steam ok; else answer add-to-steam failed; fi;;
     update)      ( bash "$app/deck/install.sh" --folder "$home" --status "$run/update.txt" "$@" > "$logs/update.log" 2>&1 < /dev/null; echo "exit $?" >> "$run/update.txt" ) 8>&- 9>&- & jobs_running+=($!);;
+    previous)    answer previous "$(previous_version || echo none)";;
+    use-previous) if use_previous; then answer use-previous ok; else answer use-previous failed; fi;;
     *)           echo "Unknown request: $verb" >&2;;
     esac
+}
+
+previous_version() {
+    local before; before=$(cat "$home/app/previous" 2>/dev/null) && [ -n "$before" ] && [ "$before" != "$(basename "$app")" ] && [ -e "$home/app/$before/.complete" ] && echo "$before"
+}
+
+use_previous() {
+    local before; before=$(previous_version) || return 1
+    ln -sfn "$before" "$home/app/current.new" && mv -Tf "$home/app/current.new" "$home/app/current" && basename "$app" > "$home/app/previous"
 }
 
 finish() {   # also after Steam's "Exit game", so nothing here may wait for long
