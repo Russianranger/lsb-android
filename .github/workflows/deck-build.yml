@@ -1,0 +1,84 @@
+name: Steam Deck package
+
+on:
+  push:
+    branches: [Steam-deck]
+    paths:
+      - 'deck/**'
+      - 'server/**'
+      - 'runtime/**'
+      - 'windows/**'
+      - 'scripts/build-launcher.py'
+      - '.github/workflows/deck-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deck-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The compiled world. Its key holds everything that can change the programs, so most pushes reuse it
+  # byte for byte, and a Deck that already has it does not download it again.
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: world
+        with:
+          path: out/world
+          key: deck-world-v1-${{ hashFiles('deck/package/server.sh', 'server/bootstrap.sh', 'server/bfd_compat.py', 'server/android-build.cmake', 'server/source-patches.json', 'server/incremental.py', 'server/solo_world/**') }}
+      - uses: actions/cache/restore@v4
+        if: steps.world.outputs.cache-hit != 'true'
+        with:
+          path: out/ccache
+          key: deck-ccache-v1-${{ github.sha }}
+          restore-keys: deck-ccache-v1-
+      - name: Compile the server for x86-64
+        if: steps.world.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p out/world out/ccache
+          docker run --rm --init -e CCACHE_DIR=/ccache -v "$PWD:/src:ro" -v "$PWD/out/world:/out" -v "$PWD/out/ccache:/ccache" \
+            ubuntu:26.04 bash /src/deck/package/server.sh /src /out
+          sudo chown -R "$(id -u):$(id -g)" out
+      - uses: actions/cache/save@v4
+        if: steps.world.outputs.cache-hit != 'true'
+        with:
+          path: out/ccache
+          key: deck-ccache-v1-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deck-world
+          path: out/world
+          compression-level: 0
+          retention-days: 14
+
+  # The small Ubuntu system that everything runs in.
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: runtime
+        with:
+          path: out/runtime
+          key: deck-runtime-v1-${{ hashFiles('deck/package/runtime.sh', 'server/hosts') }}
+      - name: Assemble the runtime from Ubuntu 26.04
+        if: steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mmdebstrap zstd
+          sudo bash deck/package/runtime.sh out/runtime
+          sudo rm -rf out/runtime/root
+          sudo chown -R "$(id -u):$(id -g)" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deck-runtime
+          path: out/runtime
+          compression-level: 0
+          retention-days: 14

@@ -580,10 +580,18 @@ def initialize_database(generation,name):
     sql("CREATE DATABASE `"+name+"` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; CREATE USER 'lsb'@'localhost' IDENTIFIED BY '"+creds['game']+"'; CREATE USER 'lsb'@'127.0.0.1' IDENTIFIED BY '"+creds['game']+"'; GRANT ALL ON `"+name+"`.* TO 'lsb'@'localhost'; GRANT ALL ON `"+name+"`.* TO 'lsb'@'127.0.0.1';",creds['root'])
     return creds
 
+DATABASE_TOOL_MODULES=('mariadb','git','yaml','colorama','zmq')
+
+def prepare_python(root):
+    if (root/'.venv/bin/python').exists():return
+    if all(importlib.util.find_spec(name) for name in DATABASE_TOOL_MODULES):
+        # This runtime already has what dbtool imports: neither pip nor a network is needed.
+        command(['/usr/bin/python3','-m','venv','--system-site-packages','--without-pip',root/'.venv']);return
+    command(['/usr/bin/python3','-m','venv',root/'.venv'])
+    command([root/'.venv/bin/pip','install','-r',root/'tools/requirements.txt'],cwd=root,timeout=1800)
+
 def prepare_database(root,name,creds,mode):
-    if not (root/'.venv/bin/python').exists():
-        command(['/usr/bin/python3','-m','venv',root/'.venv'])
-        command([root/'.venv/bin/pip','install','-r',root/'tools/requirements.txt'],cwd=root,timeout=1800)
+    prepare_python(root)
     configure_tools(root)
     config=RUN/'update-credentials.json'
     atomic(config,dict(database=name,password=creds['game'],mode=mode));os.chmod(config,0o600)
@@ -1049,9 +1057,7 @@ def deploy(req):
         if req.get('local_zones',True):sql("UPDATE zone_settings SET zoneip='127.0.0.1',zoneport=54230;",creds['game'],'lsb',name)
         if updating:
             status('updating_database','Applying this source revision’s database updates to the staged copy…')
-            if not (root/'.venv/bin/python').exists():
-                command(['/usr/bin/python3','-m','venv',root/'.venv'])
-                command([root/'.venv/bin/pip','install','-r',root/'tools/requirements.txt'],cwd=root)
+            prepare_python(root)
             configure_tools(root)
             # dbtool uses TCP credentials, while this staging database has no TCP listener.
             # Inject the private socket using a small process-local connector wrapper.
