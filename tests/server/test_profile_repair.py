@@ -13,7 +13,7 @@ spec=importlib.util.spec_from_file_location('profile_repair_manager',Path(__file
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 def elf(name):
-    header=bytearray(64);header[:6]=b'\x7fELF\x02\x01';header[18:20]=(183).to_bytes(2,'little')
+    header=bytearray(64);header[:6]=b'\x7fELF\x02\x01';header[18:20]=m.ELF_MACHINE.to_bytes(2,'little')
     return bytes(header)+name.encode()
 
 class ProfileRepairTests(unittest.TestCase):

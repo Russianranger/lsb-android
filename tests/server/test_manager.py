@@ -1,3 +1,4 @@
+import os
 import importlib.util
 from pathlib import Path
 import tempfile, unittest
@@ -199,13 +200,35 @@ class ServerTests(unittest.TestCase):
                 self.assertTrue(committed.exists());self.assertIn('Check whether the account exists before retrying',message)
                 self.assertNotIn('kept',message);self.assertNotIn('rolled back',message)
 
+class OwnerTests(unittest.TestCase):
+    """A Steam Deck launcher can be killed with no chance to ask for a clean stop."""
+    def test_world_closes_only_after_the_launcher_lock_stays_free(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as folder:
+            now=[100.0];path=Path(folder)/'owner.lock';owner=m.Owner(path,grace=15,clock=lambda:now[0])
+            now[0]+=60;self.assertFalse(owner.gone())  # Android never creates the file.
+            holder=path.open('w');fcntl.flock(holder,fcntl.LOCK_EX)
+            now[0]+=60;self.assertFalse(owner.gone())
+            holder.close();self.assertFalse(owner.gone())
+            now[0]+=14;self.assertFalse(owner.gone())
+            with path.open('w') as again:  # A quick restart keeps the world open.
+                fcntl.flock(again,fcntl.LOCK_EX);self.assertFalse(owner.gone())
+            self.assertFalse(owner.gone());now[0]+=15;self.assertTrue(owner.gone())
+            self.assertTrue(path.exists())
+
+class ServerEnvironmentTests(unittest.TestCase):
+    def test_map_server_survives_a_slow_wake(self):
+        # The default lets the map server end itself after two missed seconds.
+        self.assertGreaterEqual(int(m.server_env()['XI_MAIN_INACTIVITY_WATCHDOG_PERIOD']),30000)
+        self.assertEqual(m.server_env()['PATH'],os.environ['PATH'])
+
 class DependencyTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.logs=self.root/'logs'
         patch=mock.patch.multiple(m,RUN=self.root/'run',LOGS=self.logs)
         patch.start();self.addCleanup(patch.stop)
-        header=bytearray(64);header[:6]=b'\x7fELF\x02\x01';header[18:20]=(183).to_bytes(2,'little')
+        header=bytearray(64);header[:6]=b'\x7fELF\x02\x01';header[18:20]=m.ELF_MACHINE.to_bytes(2,'little')
         for name in m.PROCESSES:(self.root/name).write_bytes(header)
     def check(self,outcome):
         with mock.patch.object(m.subprocess,'run',side_effect=outcome):m.validate_binaries(self.root)
@@ -251,11 +274,11 @@ class DependencyTests(unittest.TestCase):
                     with self.assertRaises(ValueError):self.check(run)
                 else:self.check(run)
     def test_wrong_architecture_is_recorded_and_not_sent_to_loader(self):
-        (self.root/'xi_world').write_bytes(b'not an ARM64 binary')
+        (self.root/'xi_world').write_bytes(b'not a server binary')
         def run(args,**kw):
             self.assertNotEqual(Path(args[-1]).name,'xi_world')
             return subprocess.CompletedProcess(args,0,'libc.so.6 => /lib/libc.so.6\n','')
-        with self.assertRaisesRegex(ValueError,'Linux ARM64'):self.check(run)
+        with self.assertRaisesRegex(ValueError,'Linux '+m.ARCH_LABEL):self.check(run)
         self.assertIn('xi_world',(self.logs/'dependencies.log').read_text())
 
 class PortTests(unittest.TestCase):

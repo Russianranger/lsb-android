@@ -1,4 +1,5 @@
 """Isolated, generation-based LSB deployment. Never touches Termux or client files."""
+import fcntl
 import gzip
 import hashlib
 import importlib.util
@@ -28,6 +29,9 @@ INPUT=Path('/input')
 PROCESSES=('xi_world','xi_search','xi_map','xi_connect')
 ALL_PROCESSES=PROCESSES+('xi_profile',)
 DB_PORT=13306
+# The host decides which ELF machine a managed build must have.
+ELF_MACHINE={'aarch64':183,'x86_64':62}[os.uname().machine]
+ARCH_LABEL={'aarch64':'ARM64','x86_64':'x86-64'}[os.uname().machine]
 STARTUP_TIMEOUT_SECONDS=30*60
 PAYLOAD_FINGERPRINT_VERSION=2
 # The map saves characters and zone state on SIGTERM. MariaDB then flushes its
@@ -393,7 +397,7 @@ def build(root, jobs, targets=None, report_path=None, solo_world=False, incremen
                 if len(found)!=1:raise RuntimeError('Build did not produce '+name)
                 binary=found[0]
             if binary!=root/name:shutil.copy2(binary,root/name)
-        status('building','Checking ARM64 binaries and jemalloc linkage…')
+        status('building','Checking '+ARCH_LABEL+' binaries and jemalloc linkage…')
         validate_binaries(root,programs)
         report['binaries']=validate_jemalloc(root,programs)
         cache['after']=cache_stats(cache_env)
@@ -728,7 +732,7 @@ def validate_binaries(root, programs=None):
     LOGS.mkdir(parents=True,exist_ok=True)
     failures=[]
     report=LOGS/'dependencies.log'
-    report.write_text('Server dependency check (Linux ARM64)\n')
+    report.write_text('Server dependency check (Linux '+ARCH_LABEL+')\n')
     def record(name, detail):
         with report.open('a') as out:out.write('\n'+name+'\n'+detail[-16384:]+'\n')
     programs=required_programs(root) if programs is None else tuple(programs)
@@ -739,8 +743,8 @@ def validate_binaries(root, programs=None):
             reason=('Missing xi_profile. Use Repair missing profile service for this deployment.' if name=='xi_profile' else 'Missing '+name+'. Choose Build imported revision and deploy.')
             record(name,reason);failures.append(reason);continue
         with file.open('rb') as f:header=f.read(64)
-        if len(header)<20 or header[:5]!=b'\x7fELF\x02' or header[5]!=1 or int.from_bytes(header[18:20],'little')!=183:
-            reason=name+' must be a Linux ARM64 executable. Rebuild the imported source in this app.'
+        if len(header)<20 or header[:5]!=b'\x7fELF\x02' or header[5]!=1 or int.from_bytes(header[18:20],'little')!=ELF_MACHINE:
+            reason=name+' must be a Linux '+ARCH_LABEL+' executable. Rebuild the imported source in this app.'
             record(name,reason);failures.append(reason);continue
         os.chmod(file,0o755)
         try:
@@ -772,7 +776,7 @@ def validate_binaries(root, programs=None):
     if failures:
         record('Summary','\n'.join(failures))
         raise ValueError('Server dependency check failed: '+'; '.join(failures)+'. Update server runtime and build tools, then retry deployment. If unavailable library versions remain, rebuild the same imported revision. See Server operation log for dependency details.')
-    record('Summary','PASS: all '+('four' if len(programs)==4 else str(len(programs)))+' Linux ARM64 server executables passed dependency validation')
+    record('Summary','PASS: all '+('four' if len(programs)==4 else str(len(programs)))+' Linux '+ARCH_LABEL+' server executables passed dependency validation')
 
 def credentials(generation):
     file=generation/'database-credentials.json'
@@ -855,6 +859,11 @@ def account_counts(name,creds):
     tables=set(sql('SHOW TABLES;',creds['game'],'lsb',name).splitlines())
     if not {'accounts','chars','zone_settings'}.issubset(tables):raise ValueError('The database is missing accounts, chars or zone_settings')
     return {t:int(sql('SELECT COUNT(*) FROM `'+t+'`;',creds['game'],'lsb',name)) for t in ('accounts','chars')}
+
+def server_env():
+    # The map server ends itself when its main loop misses two seconds. A handheld waking from sleep, a busy
+    # processor or a slow memory card can take longer than that, and nothing is wrong with the world.
+    return dict(os.environ,XI_MAIN_INACTIVITY_WATCHDOG_PERIOD='60000')
 
 def write_network(root,name,creds):
     folder=root/'settings';folder.mkdir(exist_ok=True)
@@ -1191,6 +1200,27 @@ def ensure_ports(programs=PROCESSES):
             try:s.bind(('127.0.0.1',port))
             except OSError:raise RuntimeError('Port '+str(port)+' is in use. Stop the other server app or Termux server before starting this server.')
 
+class Owner:
+    """Notice that the launcher is gone, even when it was killed without warning.
+
+    A Steam Deck launcher holds an exclusive lock on this file for as long as it lives.
+    Steam ends a game by killing its whole process tree, so the server runs outside that
+    tree and closes the world by itself. Android never creates the file.
+    """
+    def __init__(self,path,grace=15,clock=time.monotonic):
+        self.path=path;self.grace=grace;self.clock=clock;self.since=None
+    def gone(self):
+        try:descriptor=os.open(self.path,os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC)
+        except OSError:return False
+        try:
+            fcntl.flock(descriptor,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            self.since=None;return False
+        finally:os.close(descriptor)
+        # Allow a quick restart of the launcher without closing the world.
+        if self.since is None:self.since=self.clock()
+        return self.clock()-self.since>=self.grace
+
 class StartupProgress:
     """Read only this start's log bytes; an open login socket is not world readiness."""
     def __init__(self, logs, programs=PROCESSES):
@@ -1353,12 +1383,14 @@ def serve(game_first=True):
         progress=StartupProgress(LOGS,programs)
         for name in programs:
             log=(LOGS/(name+'.log')).open('ab')
-            p=subprocess.Popen([str(root/name)],cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+            p=subprocess.Popen([str(root/name)],cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=log,env=server_env(),start_new_session=True)
             log.close();children.append(p);workers.append((name,p))
         timing.step('Start server processes')
+        owner=Owner(RUN/'owner.lock')
         ready=False;port_ready=False;profile_ready='xi_profile' not in programs;profile_ports=set();started=time.monotonic();last_report=None;last_report_at=0
         while True:
             cancelled()
+            if owner.gone():raise InterruptedError('The launcher closed; the world was saved')
             for name,p in workers:
                 if p.poll() is not None:raise RuntimeError(name+' exited with code '+str(p.returncode)+'. See Server logs.')
             if not ready:

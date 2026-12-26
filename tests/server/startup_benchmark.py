@@ -15,7 +15,6 @@ empties the cache and removes the file.
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
@@ -26,18 +25,12 @@ from solo_upgrade_rehearsal import LOGS, RUN, STATE
 
 CHOICES = {'default': {}, 'receipt': dict(mesh_receipt=1), 'read-ahead-2': dict(read_ahead=2), 'read-ahead-4': dict(read_ahead=4)}
 WORKER = '''
-import sys, types
+import sys
 from pathlib import Path
 sys.dont_write_bytecode = True
-tools, machine = Path(sys.argv[1]), sys.argv[2]
+tools = Path(sys.argv[1])
 sys.path.insert(0, str(tools))
-text = (tools / 'manager.py').read_text()
-assert text.count("'little')!=183") == 1
-manager = types.ModuleType('manager')
-manager.__file__ = str(tools / 'manager.py')
-sys.modules['manager'] = manager
-# The same checks, for the processor of this machine.
-exec(compile(text.replace("'little')!=183", "'little')!=" + machine), manager.__file__, 'exec'), manager.__dict__)
+import manager
 try:
     manager.main()
 finally:
@@ -64,7 +57,7 @@ def start(tools, cold):
     (RUN / 'request.json').write_text(json.dumps(dict(action='start')))
     with (LOGS / 'benchmark.log').open('ab') as output:
         begun = time.monotonic()
-        process = subprocess.Popen([sys.executable, '-c', WORKER, str(tools), {'x86_64': '62', 'aarch64': '183'}[platform.machine()]], stdout=output, stderr=output)
+        process = subprocess.Popen([sys.executable, '-c', WORKER, str(tools)], stdout=output, stderr=output)
     while True:
         time.sleep(.1)
         assert process.poll() is None, (LOGS / 'benchmark.log').read_text(errors='replace')[-3000:]

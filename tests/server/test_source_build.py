@@ -17,10 +17,10 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 
-def arm64_elf(name):
+def server_elf(name):
     header = bytearray(64)
     header[:6] = b'\x7fELF\x02\x01'
-    header[18:20] = (183).to_bytes(2, 'little')
+    header[18:20] = m.ELF_MACHINE.to_bytes(2, 'little')
     return bytes(header) + name.encode()
 
 
@@ -54,7 +54,7 @@ class SourceBuildTests(unittest.TestCase):
 
     def make_binaries(self, root):
         for name in m.PROCESSES:
-            (root / name).write_bytes(arm64_elf(name))
+            (root / name).write_bytes(server_elf(name))
 
     def loader(self, args, **kwargs):
         if args==['ccache','--print-stats']:return subprocess.CompletedProcess(args,0,'direct_cache_hit 0\ncache_miss 1\n','')
