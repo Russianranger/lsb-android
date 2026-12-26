@@ -1,3 +1,4 @@
 #!/bin/bash
 # Starts the current version. This small file never changes, so that a Steam shortcut keeps working after updates.
+unset LD_PRELOAD LD_LIBRARY_PATH   # Steam's own, for the games it knows
 exec "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/app/current/deck/lsb" "$@"

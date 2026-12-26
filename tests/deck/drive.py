@@ -1,6 +1,6 @@
 """Plays through the real launcher, window and all, instead of a person. smoke.sh starts it in the launcher's place:
 
-    drive.py <fresh | party | android | again | loader | newer | older | leave> ...
+    drive.py <fresh | party | android | again | loader | upgrade | newer | back | older | leave> ...
 """
 import json
 import os
@@ -17,7 +17,8 @@ from pad import Pad  # noqa: E402
 from player import Player, database  # noqa: E402
 
 ACCOUNT, PASSWORD = 'tester', 'My Pass_1'
-SHOTS = Path(__file__).resolve().parent / 'shots'
+HERE = Path(__file__).resolve().parent
+SHOTS = HERE / 'shots'
 BEGAN = time.monotonic()
 
 
@@ -176,6 +177,37 @@ class Driver:
         self.expect('the account moved along', [player['login'] for player in world.players()] == [ACCOUNT], world.players())
         self.expect('there is nothing newer left', not world.update_available())
         self.play()
+
+    def upgrade(self):
+        """Look for a new version, install it, and come back as that version. This runs in both of them."""
+        app = self.app
+        self.tab('Settings')
+        self.press('Look for a new version')
+        self.until('an answer', lambda: isinstance(app.screen, ui.Dialog), 60)
+        say(app.version, 'hears:', app.screen.title)
+        if app.screen.title == 'You have the newest version':
+            return self.press('OK')
+        self.shot('offer')
+        self.press('Install it')
+        self.until('the new version', lambda: isinstance(app.screen, ui.Dialog) and app.screen.title == 'The new version is ready', 300)
+        self.press('Open the new version')
+        self.change_over()
+
+    def back(self):
+        """Go back to the version before. This, too, runs in both."""
+        marker = HERE / 'went-back'
+        if marker.exists():
+            marker.unlink()
+            return say('ok: back in', self.app.version)
+        self.tab('Settings')
+        self.press('Go back to the version before')
+        marker.touch()
+        self.press('Go back')
+        self.change_over()
+
+    def change_over(self):
+        self.until('the end of this version', lambda: not self.app.running, 60)
+        raise SystemExit   # the other version goes on
 
     def older(self):
         self.expect('an older version does not offer its older world', not world.update_available())
@@ -355,15 +387,18 @@ def main():
                 say('==', name)
                 getattr(driver, name)()
             code[0] = 0
+        except SystemExit:
+            code[0] = 0
         except BaseException:
             traceback.print_exc()
             print('labels', driver.labels(), flush=True)
             app.later(lambda: app.quit(0))
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
-    app.run()
+    end = app.run()
     thread.join(10)
-    (Path(__file__).resolve().parent / 'result').write_text(str(code[0]))
+    (HERE / 'result').write_text(str(code[0]))
+    sys.exit(end)
 
 
 main()

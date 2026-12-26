@@ -10,12 +10,12 @@
 # whole process tree. The launcher and the game stay inside that tree, because that is how Game Mode decides
 # which windows belong to the running game.
 set -u
+unset LD_PRELOAD LD_LIBRARY_PATH   # Steam's overlay and old runtime libraries
 app=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); home=$(cd "$app/../.." && pwd); data=$home/data
 component() { sed -n "s/^$1 \([A-Za-z0-9._-]*\) .*/\1/p" "$app/components.txt"; }
 runtime=$home/lib/$(component runtime); wine=$home/lib/$(component wine); build=$home/lib/$(component world)
 world=$data/world; game=$data/game; run=$data/launcher/run; logs=$data/launcher/logs
 unit=lsb-world
-unset LD_PRELOAD LD_LIBRARY_PATH   # Steam's overlay and old runtime libraries
 umask 077
 
 die() { echo "LSB: $*" >&2; exit 1; }
@@ -146,11 +146,11 @@ shortcuts() {   # one entry in the desktop's menu; its file beside this one is a
     chmod +x "$home/LSB.desktop"; mkdir -p "$menu" && cp -f "$home/LSB.desktop" "$menu/lsb-deck.desktop"
 }
 
-complain() {   # the launcher cannot start, so another program has to say it
-    local text; text="LSB could not open its window. The reason is at the end of $1:"$'\n\n'"$(tail -n 6 "$1" | cut -c1-300)"
-    printf '%s\n' "$text" >&2
-    if command -v kdialog > /dev/null; then timeout 120 kdialog --title LSB --error "$text"
-    elif command -v zenity > /dev/null; then timeout 120 zenity --error --no-markup --title=LSB --text="$text"; fi 2> /dev/null
+complain() {   # there is no launcher to say it, so another program has to
+    printf '%s\n' "$1" >&2
+    [ -z "${LSB_NO_START:-}" ] || return 0
+    if command -v kdialog > /dev/null; then timeout 120 kdialog --title LSB --error "$1"
+    elif command -v zenity > /dev/null; then timeout 120 zenity --error --no-markup --title=LSB --text="$1"; fi 2> /dev/null
 }
 
 system_facts() {   # for reports: which system this is. Names of accounts and other people's programs stay out.
@@ -168,7 +168,7 @@ system_facts() {   # for reports: which system this is. Names of accounts and ot
 launcher() {
     grep -qF "Path=$home" "$home/LSB.desktop" 2>/dev/null || shortcuts   # the folder has moved
     # The lock is the world's proof that somebody is still here. The kernel drops it with this process.
-    exec 9>"$world/run/owner.lock"; flock -w 3 9 || die 'already running'
+    exec 9>"$world/run/owner.lock"; flock -w 5 9 || { complain 'LSB is already running. In Desktop Mode, look in the task bar.'; exit 1; }
     rm -f "${run:?}"/{control,secret} "${run:?}"/*.{exit,answer,new}; mkfifo "$run/control" "$run/secret"; exec 8<>"$run/control"
     system_facts > "$run/system.txt" 2>&1
     desktop_access; jobs_running=(); ui=''
@@ -189,7 +189,8 @@ launcher() {
         esac
         cp -f "$logs/launcher.log" "$logs/launcher-crash.log"
         [ $((SECONDS - started)) -gt 60 ] && crashes=0
-        crashes=$((crashes + 1)); [ $crashes -lt 3 ] || { complain "$logs/launcher-crash.log"; finish 1; }
+        crashes=$((crashes + 1)); [ $crashes -lt 3 ] || {
+            complain "LSB could not open its window. The reason is at the end of $logs/launcher-crash.log:"$'\n\n'"$(tail -n 6 "$logs/launcher-crash.log" | cut -c1-300)"; finish 1; }
     done
 }
 
