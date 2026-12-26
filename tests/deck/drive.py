@@ -30,6 +30,12 @@ class Driver:
         try:
             self.pad = Pad()
             time.sleep(1.5)
+            for node in sorted(Path('/dev/input').glob('event*')):
+                try:
+                    os.close(os.open(node, os.O_RDONLY))
+                    say(node.name, 'can be read')
+                except OSError as error:
+                    say(node.name, error.strerror)
         except OSError as error:
             self.pad = None
             say('no virtual controller here:', error)
@@ -161,7 +167,8 @@ class Driver:
 
     def controller(self):
         """Every kind of input that the launcher takes from a controller, through the kernel."""
-        app = self.app
+        app, sdl = self.app, self.app.sdl.lib
+        say('SDL counts', self.do(lambda: sdl.SDL_NumJoysticks()) or 'no', 'controllers')
         self.do(lambda: app.show_tab(0) or True)
         self.pad.tap('rb')
         self.until('RB to change the section', lambda: app.tab == 1, 3)

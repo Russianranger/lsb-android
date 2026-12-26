@@ -147,7 +147,8 @@ jobs:
           openbox > /tmp/openbox.log 2>&1 &
           mkdir -p "$XDG_RUNTIME_DIR/pulse"
           pulseaudio -n --daemonize=no --exit-idle-time=-1 --use-pid-file=no -L "module-null-sink sink_name=deck" -L "module-native-protocol-unix socket=$XDG_RUNTIME_DIR/pulse/native" > /tmp/pulse.log 2>&1 & sleep 1
-          bash tests/deck/smoke.sh out/deck "$RUNNER_TEMP/smoke"
+          (sleep 1; udevadm monitor --udev --property --subsystem-match=input > /tmp/udev.log 2>&1) &
+          bash tests/deck/smoke.sh out/deck "$RUNNER_TEMP/smoke" || { ls -l /dev/input; head -60 /tmp/udev.log; exit 1; }
       - name: Pictures
         if: always()
         run: |
