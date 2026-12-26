@@ -18,8 +18,9 @@
  * milliseconds is enough.
  *
  * Locks: PlayOnline's library guards its data with about ten pairs of lock and
- * unlock per frame. They are kernel objects, but only the main thread uses them.
- * It takes them without asking, until another thread wants one of them.
+ * unlock per frame. They are kernel objects with names, so that several programs
+ * could share them, but here only the game's main thread uses them. It takes them
+ * without asking, until another thread wants one or another program opens it.
  *
  * Only import slots change, in memory. If a part does not find its slot, it stays
  * off. Included by frame-rate.c; what leaves the process are counts and times. */
@@ -190,17 +191,20 @@ static Lock *lock_of(HANDLE handle){
     for(unsigned n=0;handle&&n<LOCKS;n++)if(lock_table[n].handle==handle)return &lock_table[n];
     return NULL;
 }
-/* A mutex without a name: nobody outside this process can use it. */
-static BOOL private_mutex(HANDLE handle){
-    union {UNICODE_STRING text;BYTE room[512];} info;ULONG size=0;
-    memset(&info,0,sizeof(info));
-    if(NtQueryObject(handle,(OBJECT_INFORMATION_CLASS)2,&info,sizeof(info),&size)<0||info.text.Length!=12||!info.text.Buffer||memcmp(info.text.Buffer,L"Mutant",12))return FALSE;
-    memset(&info,0,sizeof(info));
-    return NtQueryObject(handle,(OBJECT_INFORMATION_CLASS)1,&info,sizeof(info),&size)>=0&&!info.text.Length;
+/* The library's locks have names, but a name alone lets nobody in: whoever wants to
+ * use the lock needs a handle, and the kernel knows how many exist. */
+static BOOL one_handle(HANDLE handle){
+    struct {ULONG attributes,access,handles,pointers,reserved[10];} info;ULONG size=0;
+    return NtQueryObject(handle,(OBJECT_INFORMATION_CLASS)0,&info,sizeof(info),&size)>=0&&info.handles==1;
+}
+static BOOL own_mutex(HANDLE handle){
+    union {UNICODE_STRING text;BYTE room[512];} info;ULONG size=0;memset(&info,0,sizeof(info));
+    return NtQueryObject(handle,(OBJECT_INFORMATION_CLASS)2,&info,sizeof(info),&size)>=0&&info.text.Length==12&&info.text.Buffer&&
+        !memcmp(info.text.Buffer,L"Mutant",12)&&one_handle(handle);
 }
 static Lock *lock_add(HANDLE handle){
     for(unsigned n=0;handle&&n<LOCKS;n++)if(!lock_table[n].handle){
-        Lock *l=&lock_table[n];l->held=l->real=0;l->alone=0;l->state=private_mutex(handle)?LOCK_WATCHED:LOCK_OTHER;
+        Lock *l=&lock_table[n];l->held=l->real=0;l->alone=0;l->state=own_mutex(handle)?LOCK_WATCHED:LOCK_OTHER;
         if(l->state==LOCK_WATCHED)report.chores.locks++;
         InterlockedExchangePointer((PVOID volatile*)&l->handle,handle);return l;
     }
@@ -250,6 +254,17 @@ static BOOL quick_locks(HMODULE core){
         take_import(core,"WaitForSingleObject",(void*)quick_wait,(void**)&ask_wait);
 }
 
+/* One lock per call, once a second, between two frames: has another program opened it? */
+static void check_lock(void){
+    static unsigned turn;
+    for(unsigned n=0;n<LOCKS;n++){
+        Lock *l=&lock_table[turn++%LOCKS];
+        if(!l->handle||l->state!=LOCK_QUICK||l->held)continue;
+        if(!one_handle(l->handle)){InterlockedExchange(&l->state,LOCK_SHARED);report.chores.lock_shared++;}
+        return;
+    }
+}
+
 /* Called on the game's main thread, before its first frame. */
 static void chores_ready(HMODULE main,HMODULE core,HMODULE input,HMODULE net){
     if(!chore_thread){chore_thread=GetCurrentThreadId();InitializeCriticalSection(&net_lock);}
@@ -258,6 +273,16 @@ static void chores_ready(HMODULE main,HMODULE core,HMODULE input,HMODULE net){
     if(main&&input&&import_slot(input,"MsgWaitForMultipleObjectsEx")&&take_import(main,"PeekMessageA",(void*)seen_message,(void**)&ask_message)&&
         take_import(input,"MsgWaitForMultipleObjectsEx",(void*)quick_events,(void**)&ask_events))report.chores.state|=CHORE_INPUT;
     if(core&&quick_locks(core))report.chores.state|=CHORE_LOCKS;
+}
+/* Called on the game's main thread once a second, between two frames. */
+static void chores_second(void){
+    static unsigned tries;
+    if(!chore_thread)return;
+    /* The library may look at the network for the first time only after the game has started. */
+    if(!(report.chores.state&CHORE_NETWORK)&&tries<600){
+        HMODULE net=GetModuleHandleW(L"nsi.dll");tries++;if(net)chores_ready(NULL,NULL,NULL,net);
+    }
+    if(report.chores.state&CHORE_LOCKS)check_lock();
 }
 /* Wine's own parts of Windows are the ones that this is made for. */
 static BOOL under_wine(void){return GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=NULL;}

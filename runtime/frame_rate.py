@@ -27,6 +27,8 @@ HISTOGRAMS = struct.Struct('<%dI' % (4*BUCKETS))
 WINDOW = struct.Struct('<3H6B')
 EVENT = struct.Struct('<I2B3H')
 CHORES = struct.Struct('<16I')
+CHORE_FIELDS = ('state net_asked net_kept net_slowest_us net_refreshed metric_asked metric_kept metric_slowest_us '
+                'input_asked input_kept locks lock_kernel lock_quick lock_shared').split()
 CHORES_AT = HEADER.size + TOTALS.size + HISTOGRAMS.size + WINDOW.size*WINDOWS + EVENT.size*EVENTS
 SIZE = CHORES_AT + CHORES.size
 CONTROL = struct.Struct('<3Ii')  # mode, heat, frame_ns, steer_ns
@@ -71,13 +73,13 @@ def percentile(buckets, share, width):
 
 def chores(data):
     """What the client asked Windows for, and what it got without asking: windows/game-chores.h."""
-    (active, net_asked, net_kept, net_slowest, net_refreshed, metric_asked, metric_kept, metric_slowest,
-     input_asked, input_kept, locks, kernel, quick, shared, _, _) = CHORES.unpack_from(data, CHORES_AT)
+    c = dict(zip(CHORE_FIELDS, CHORES.unpack_from(data, CHORES_AT)))
+    active = [bool(c['state'] >> n & 1) for n in range(4)]
     return dict(
-        network=dict(active=bool(active & 1), asked=net_asked, from_memory=net_kept, slowest_ms=net_slowest/1000, refreshed=net_refreshed),
-        window=dict(active=bool(active & 2), asked=metric_asked, from_memory=metric_kept, slowest_ms=metric_slowest/1000),
-        input=dict(active=bool(active & 4), asked=input_asked, left_out=input_kept),
-        locks=dict(active=bool(active & 8), found=locks, through_kernel=kernel, without_kernel=quick, shared=shared))
+        network=dict(active=active[0], asked=c['net_asked'], from_memory=c['net_kept'], slowest_ms=c['net_slowest_us']/1000, refreshed=c['net_refreshed']),
+        window=dict(active=active[1], asked=c['metric_asked'], from_memory=c['metric_kept'], slowest_ms=c['metric_slowest_us']/1000),
+        input=dict(active=active[2], asked=c['input_asked'], left_out=c['input_kept']),
+        locks=dict(active=active[3], found=c['locks'], through_kernel=c['lock_kernel'], without_kernel=c['lock_quick'], shared=c['lock_shared']))
 
 
 def analyse(data):

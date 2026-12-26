@@ -129,8 +129,8 @@ final class ClientSettingsEditors {
                 CompanionDisplay.enabled(activity), true, enabled -> CompanionDisplay.saveEnabled(activity, enabled)));
         e.choice("frame-rate", "Game frame rate", "FPS 30 60 frame rate unlock steady automatic smooth speed", FrameRateControl.KEY,
             FrameRateControl.CHOICES.toArray(new String[0]), FrameRateControl.LABELS,
-            "Applies at the next game launch, and can be changed in the game menu. The new timings hold the frame rate and keep the world at its real speed. "
-            + "They have not been tested on a device yet. 60 FPS creates more heat.");
+            "Applies at the next game launch, and can be changed in the game menu. The new timings hold the frame rate, keep the world at its real speed "
+            + "and remove the short stop once a second. They have not been tested on a device yet. 60 FPS creates more heat.");
         e.add("refresh-rate", "Display refresh cap", "Hz FPS 30 60 display rate", (p, id, title) ->
             SettingsRows.choice(p, id, title, "Limits display updates for the next session. Only used with the game's own timing; the other frame rates use 60 Hz.",
                 new String[]{"30 Hz", "60 Hz"}, e.prefs.getInt("display_fps", 30) == 60 ? 1 : 0, true,

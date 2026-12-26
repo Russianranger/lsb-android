@@ -159,14 +159,23 @@ static int locks(void){
     HANDLE event=CreateEventW(NULL,TRUE,FALSE,NULL);DWORD empty=WaitForSingleObject(event,5);SetEvent(event);DWORD set=WaitForSingleObject(event,5);
     if(empty!=WAIT_TIMEOUT||set!=WAIT_OBJECT_0||ReleaseMutex(event))wrong++;
     CloseHandle(event);
-    /* One with a name may belong to other processes as well, and stays with the kernel. */
-    HANDLE named=CreateMutexW(NULL,FALSE,L"LsbChoresNamed");for(unsigned n=0;n<700;n++){if(WaitForSingleObject(named,100))wrong++;if(!ReleaseMutex(named))wrong++;}
-    WaitForSingleObject(named,100);DWORD held=from_outside(named);ReleaseMutex(named);
-    if(ReleaseMutex(named)||GetLastError()!=ERROR_NOT_OWNER)wrong++;
-    CloseHandle(named);
-    printf("LSB_CHORES locks rounds=%u overlaps=%ld wrong=%ld left_out=%lu shared=%lu named=%lu kernel_us=%.3f alone_us=%.3f\n",rounds,(long)overlaps,(long)wrong,
-        (unsigned long)quick,(unsigned long)shared,(unsigned long)held,kernel*1000/400,alone*1000/(rounds*2000.0));
-    return overlaps||wrong||quick!=WAIT_OBJECT_0||shared!=WAIT_TIMEOUT||held!=WAIT_TIMEOUT;
+    /* The library's locks have names. While there is one handle, nobody else can use them. */
+    DWORD named=0,opened=0,open=0;
+    for(unsigned two=0;two<2;two++){
+        HANDLE own=CreateMutexW(NULL,FALSE,two?L"LsbChoresOpen":L"LsbChoresNamed"),other=two?OpenMutexW(SYNCHRONIZE,FALSE,L"LsbChoresOpen"):NULL;
+        for(unsigned n=0;n<700;n++){if(WaitForSingleObject(own,100))wrong++;if(!ReleaseMutex(own))wrong++;}
+        WaitForSingleObject(own,100);DWORD seen=from_outside(own);ReleaseMutex(own);
+        if(two)open=seen;
+        else{ /* somebody opens it later: from the next second on, the kernel has it again */
+            named=seen;other=OpenMutexW(SYNCHRONIZE,FALSE,L"LsbChoresNamed");publish();
+            WaitForSingleObject(own,100);opened=from_outside(own);ReleaseMutex(own);
+        }
+        if(ReleaseMutex(own)||GetLastError()!=ERROR_NOT_OWNER||!other)wrong++;
+        CloseHandle(other);CloseHandle(own);
+    }
+    printf("LSB_CHORES locks rounds=%u overlaps=%ld wrong=%ld left_out=%lu shared=%lu named=%lu opened=%lu open=%lu kernel_us=%.3f alone_us=%.3f\n",rounds,(long)overlaps,(long)wrong,
+        (unsigned long)quick,(unsigned long)shared,(unsigned long)named,(unsigned long)opened,(unsigned long)open,kernel*1000/400,alone*1000/(rounds*2000.0));
+    return overlaps||wrong||quick!=WAIT_OBJECT_0||shared!=WAIT_TIMEOUT||named!=WAIT_OBJECT_0||opened!=WAIT_TIMEOUT||open!=WAIT_TIMEOUT;
 }
 
 /* ---- Client ---- */

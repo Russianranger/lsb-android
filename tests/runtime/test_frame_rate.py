@@ -36,6 +36,7 @@ class Report:
             self.frames[fast]+=count;self.times[fast]+=SECOND;self.works[fast]+=count*work*SECOND//100_000
             self.work[fast][min(63,work//50)]+=count;self.whole[fast][16 if fast else 33]+=count
         self.fields.update(played=seconds*SECOND,moved=seconds*SECOND,**fields)
+        self.chores=dict.fromkeys(fr.CHORE_FIELDS,0)
     def change(self,window,to,hold):self.events.append((window,to,hold,432,2150,0));self.fields['events']+=1
     def bytes(self):
         data=fr.HEADER.pack(*self.fields.values())+fr.TOTALS.pack(*self.frames,*self.times,*self.works)
@@ -44,7 +45,7 @@ class Report:
         for n,row in enumerate(self.rows):rows[n%fr.WINDOWS]=row
         events=[(0,)*6]*fr.EVENTS
         for n,event in enumerate(self.events):events[n%fr.EVENTS]=event
-        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)
+        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)+fr.CHORES.pack(*self.chores.values(),0,0)
 
 
 class Reading(unittest.TestCase):
@@ -54,6 +55,11 @@ class Reading(unittest.TestCase):
         self.assertEqual((fr.MAGIC,fr.VERSION,fr.WINDOWS,fr.EVENTS,fr.BUCKETS),tuple(value('FR_'+n) for n in ('MAGIC','VERSION','WINDOWS','EVENTS','BUCKETS')))
         self.assertIn('sizeof(Report)==%d'%fr.SIZE,source);self.assertIn('offsetof(Report,mode)==%d'%fr.CONTROL_AT,source)
         self.assertIn('offsetof(Report,work_half_ms)==%d'%(fr.HEADER.size+fr.TOTALS.size),source)
+        self.assertIn('offsetof(Report,chores)==%d'%fr.CHORES_AT,source)
+        fields=re.search(r'typedef struct \{([^}]*)\} Chores;',source)[1].replace('uint32_t','').replace(';',',')
+        self.assertEqual([f.strip() for f in fields.split(',') if f.strip()],[*fr.CHORE_FIELDS,'unused[2]'])
+        parts=re.search(r'enum \{(CHORE_NETWORK[^}]*)\}',(ROOT/'windows/game-chores.h').read_text())[1]
+        self.assertEqual(parts,'CHORE_NETWORK=1,CHORE_WINDOW=2,CHORE_INPUT=4,CHORE_LOCKS=8')
         self.assertIn('enum {MODE_30,MODE_60,MODE_AUTO,MODES}',source);self.assertEqual(fr.MODES,{'30':0,'60':1,'auto':2})
         names=re.search(r'enum \{(STATE_LOADED[^}]*)\}',source)[1].split(',')
         self.assertEqual([int(n.split('=')[1]) for n in names],[fr.LOADED,fr.ATTACHED,fr.WORLD_KNOWN,fr.SHORT_WAITS,fr.PACING,fr.FINISHED])
@@ -79,13 +85,24 @@ class Reading(unittest.TestCase):
         self.assertEqual((r['now']['target'],r['now']['hold'],r['now']['fps'],r['hot']),(30,'heat',30.0,True))
         self.assertEqual(sum(step[0] for step in r['timeline']),fr.WINDOWS)
 
+    def test_what_the_client_no_longer_asks_for_is_counted(self):
+        # Also with a client whose pacing is not known: this part does not depend on it.
+        for report in (Report(),Report(seconds=0,state=1,unavailable=2)):
+            report.chores.update(state=1|2|8,net_asked=9,net_kept=640,net_slowest_us=47250,net_refreshed=55,metric_asked=3,metric_kept=900,metric_slowest_us=3050,
+                                 locks=5,lock_kernel=1500,lock_quick=90000,lock_shared=1)
+            r=fr.analyse(report.bytes())['chores']
+            self.assertEqual(r['network'],dict(active=True,asked=9,from_memory=640,slowest_ms=47.25,refreshed=55))
+            self.assertEqual(r['window'],dict(active=True,asked=3,from_memory=900,slowest_ms=3.05));self.assertEqual(r['input'],dict(active=False,asked=0,left_out=0))
+            self.assertEqual(r['locks'],dict(active=True,found=5,through_kernel=1500,without_kernel=90000,shared=1))
+
     def test_an_unknown_client_has_a_reason_and_no_numbers(self):
         for code in range(1,len(fr.UNAVAILABLE)):
             r=fr.analyse(Report(seconds=0,state=1,unavailable=code).bytes());self.assertEqual(r['state'],'unavailable');self.assertTrue(r['reason'].endswith('.'))
             self.assertNotIn('at_60',r)
         self.assertEqual(fr.analyse(Report(seconds=0,state=1,unavailable=99).bytes())['reason'],'Unknown reason 99.')
         # Loaded, but the game has not reached its frames yet.
-        self.assertEqual(fr.analyse(Report(seconds=0,state=3).bytes()),dict(state='attached',mode='auto',hot=False))
+        report=fr.analyse(Report(seconds=0,state=3).bytes());idle=report.pop('chores')
+        self.assertEqual(report,dict(state='attached',mode='auto',hot=False));self.assertFalse(any(part['active'] for part in idle.values()))
 
 
 class Lifecycle(unittest.TestCase):

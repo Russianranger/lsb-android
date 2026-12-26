@@ -197,10 +197,7 @@ static INTEGER void close_window(uint64_t now,uint32_t mode,BOOL world){
     w->target=(uint8_t)(report.target==AT_60?60:30);w->hold=(uint8_t)report.hold;
     w->steps=current.steps>255?255:(uint8_t)current.steps;w->loading=(uint8_t)(current.loading!=0);
     decide(mode,shared->heat,fps10,work,world&&!current.loading);
-    /* The library may look at the network for the first time only after the game has started. */
-    if(chore_thread&&!(report.chores.state&CHORE_NETWORK)&&report.windows<600){
-        HMODULE net=GetModuleHandleW(L"nsi.dll");if(net)chores_ready(NULL,NULL,NULL,net);
-    }
+    chores_second();
     memset(&current,0,sizeof(current));current.start=now;
 }
 
@@ -363,7 +360,7 @@ __declspec(dllexport) void WINAPI LsbFrameRateChores(HMODULE main,HMODULE core,H
     if(fresh_ms)net_fresh_ms=fresh_ms;
     chores_ready(main,core,input,net);
 }
-__declspec(dllexport) void WINAPI LsbFrameRatePublish(void){if(shared&&second)publish(clock_now());}
+__declspec(dllexport) void WINAPI LsbFrameRatePublish(void){if(shared&&second){chores_second();publish(clock_now());}}
 BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID reserved){
     (void)reserved;
     if(reason==DLL_PROCESS_ATTACH){

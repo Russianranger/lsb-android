@@ -93,8 +93,8 @@ def test_game_chores(source, check):
 
         code, rows, report = run_chores(source, folder, 'locks')
         check(code == 0 and rows[0]['overlaps'] == 0 and rows[0]['wrong'] == 0, 'locks of one thread stay locks when a second thread wants them')
-        check(rows[0]['left_out'] == 0 and rows[0]['shared'] == rows[0]['named'] == 258 and report['locks']['shared'] == rows[0]['rounds'],
-              'and the kernel holds them from then on, as it does for named ones')
+        check(rows[0]['left_out'] == 0 and rows[0]['shared'] == 258 and report['locks']['shared'] == rows[0]['rounds']+1, 'and the kernel holds them from then on')
+        check(rows[0]['named'] == 0 and rows[0]['opened'] == rows[0]['open'] == 258, 'the same goes for one with a name, until somebody else opens it')
 
         code, _, _ = run_chores(source, folder, 'client')
         check(code == 0, 'the same calls work on this system')
