@@ -4,10 +4,36 @@ worker thread are short. A step of a live session, or a session of its own.
 
 PRoot without its syscall filter handles every system call itself. LSB_TEST_PACING=loose
 asks for the same behavior there and leaves more room in the numbers."""
-import json,os,re,sys,uuid
+import contextlib,json,os,re,signal,sys,uuid
 from pathlib import Path
 sys.path.insert(0,'/opt/lsb')
 from frame_rate import FrameRate,analyse,snapshot
+
+
+class Ready(Exception):pass
+
+
+@contextlib.contextmanager
+def session(frame_rate=None,**request):
+    """A live session: X server, Windows prefix, graphics and capture, up to the point where
+    the launcher's own check opens its window. That one has no time limit, because on the
+    device a person closes it. Here, nothing may wait for longer than five minutes."""
+    from supervisor import Supervisor
+    Path('/session/stop').unlink(missing_ok=True)
+    s=Supervisor(dict(request,format=1,engine=os.environ.get('LSB_TEST_ENGINE','box64'),session_id=str(uuid.uuid4()),audio=False,action='probe',fex_x87=True))
+    if frame_rate:s.req['frame_rate']=frame_rate  # only a game launch may ask for it; here it sets up the display path
+    spawn=s.spawn
+    def until_the_check(args,*rest,**options):
+        if any('runtime-probe.exe' in str(part) for part in args):raise Ready()
+        return spawn(args,*rest,**options)
+    def late(*unused):raise TimeoutError('No end after five minutes, in phase '+str(s.state.get('phase')))
+    signal.signal(signal.SIGALRM,late);signal.alarm(300)
+    s.spawn,s.check_graphics_pixels=until_the_check,lambda:None
+    try:
+        try:s.start()
+        except Ready:pass
+        s.spawn=spawn;yield s
+    finally:signal.alarm(0);s.stop()
 
 
 def check(s):
@@ -29,12 +55,5 @@ def check(s):
     print('PASS: frame rate control keeps every register, an even 60, the speed of the world and short waits'+(' (compatibility mode)' if loose else ''),flush=True)
 
 
-def main():
-    from supervisor import Supervisor
-    Path('/session/stop').unlink(missing_ok=True);os.environ['LSB_TEST_AUTOCLOSE']='1'
-    s=Supervisor(dict(format=1,engine=os.environ.get('LSB_TEST_ENGINE','box64'),session_id=str(uuid.uuid4()),renderer='software',audio=False,action='probe',fex_x87=True))
-    try:s.start();check(s)
-    finally:s.stop();os.environ.pop('LSB_TEST_AUTOCLOSE',None)
-
-
-if __name__=='__main__':main()
+if __name__=='__main__':
+    with session(renderer='software') as live:check(live)

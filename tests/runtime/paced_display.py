@@ -4,11 +4,9 @@ A small Windows program with a model of the client's pacer runs under the frame
 rate control on the real display path: DXVK, X server, capture. Each frame has a
 colour of its own, so the reader knows which ones arrived. No game files.
 """
-import json,mmap,os,re,socket,statistics,struct,sys,threading,time,uuid
+import json,mmap,os,re,socket,statistics,struct,threading,time
 from pathlib import Path
-sys.path.insert(0,'/opt/lsb')
-from frame_rate import FrameRate
-from supervisor import Supervisor
+from paced_frames import FrameRate,session
 
 SESSION,LOGS=Path('/session'),Path('/logs')
 # Milliseconds and shares that a shared CI machine can be held to; the numbers are in the log.
@@ -30,21 +28,13 @@ def reader(seen,stop):
 
 
 def main():
-    (SESSION/'stop').unlink(missing_ok=True)
-    s=Supervisor(dict(format=1,engine=os.environ.get('LSB_TEST_ENGINE','box64'),session_id=str(uuid.uuid4()),action='probe',audio=False,
-        renderer=os.environ.get('LSB_TEST_RENDERER','software'),dxvk_version=os.environ.get('LSB_TEST_DXVK','2.5.3'),fex_x87=True,
-        native_surface=True,shm_upload=True,dxvk_hud=False))
-    s.req['frame_rate']='60'  # only a game launch may ask for it; here it sets up the display path
-    os.environ['LSB_TEST_AUTOCLOSE']='1'
     seen,stop={},threading.Event()
-    try:
-        s.start()
+    with session(frame_rate='60',renderer=os.environ.get('LSB_TEST_RENDERER','software'),dxvk_version=os.environ.get('LSB_TEST_DXVK','2.5.3'),
+                 native_surface=True,shm_upload=True,dxvk_hud=False) as s:
         rate=FrameRate(s.req['session_id'],'60');shared=rate.prepare()['LSB_FRAME_RATE']
         worker=threading.Thread(target=reader,args=(seen,stop),daemon=True);worker.start()
-        s.wait(s.spawn(s.wine_command(r'Z:\fixtures\frame-rate-check.exe',shared,'screen'),'paced-display.log'),120,'Paced frames')
-        s.logs[-1].thread.join(3);stop.set();worker.join(6);rate.finish()
-    finally:
-        stop.set();s.stop();os.environ.pop('LSB_TEST_AUTOCLOSE',None)
+        try:s.wait(s.spawn(s.wine_command(r'Z:\fixtures\frame-rate-check.exe',shared,'screen'),'paced-display.log'),120,'Paced frames');s.logs[-1].thread.join(3)
+        finally:stop.set();worker.join(6);rate.finish()
     text=(LOGS/'paced-display.log').read_text(errors='replace');result=re.search(r'^LSB_RATE screen frames=(\d+) fps=([\d.]+) longest=([\d.]+) late=(\d+)',text,re.M)
     assert result,text[-3000:]
     total,fps=int(result[1]),float(result[2]);played=sorted(n for n in seen if n>=60)
