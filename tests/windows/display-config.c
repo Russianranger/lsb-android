@@ -46,6 +46,11 @@ int wmain(void){
         const DWORD lite_expected[]={1280,720,960,540,1};verify(key,lite_expected,TRUE);
         assert(!setting_changed[0]&&!setting_changed[1]&&setting_changed[2]&&setting_changed[3]&&!setting_changed[4]);
         assert(display_config(languages[region],L"windowed720")==0);verify(key,windowed_values,TRUE);
+        /* The Steam Deck panel is 1280x800; the same backup covers it. */
+        assert(display_config(languages[region],L"windowed800")==0&&config_checked);
+        const DWORD deck_expected[]={1280,800,1280,800,1};verify(key,deck_expected,TRUE);
+        assert(!setting_changed[0]&&setting_changed[1]&&!setting_changed[2]&&setting_changed[3]&&!setting_changed[4]);
+        assert(display_config(languages[region],L"windowed720")==0);verify(key,windowed_values,TRUE);
         /* Reapplying must not replace the original fullscreen backup. */
         assert(display_config(languages[region],L"restore")==0);verify(key,device_values,TRUE);
         fail_next_display_write=TRUE;

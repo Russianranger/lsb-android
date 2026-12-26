@@ -34,8 +34,21 @@ def pe32(path):
         f.seek(offset);return f.read(6)==b'PE\0\0\x4c\x01'
 
 
-def verify_bundle(folder):
+NATIVE_FILES={'dxvk-d3d8.dll','dxvk-d3d9.dll','dxvk-2.7.1-d3d8.dll','dxvk-2.7.1-d3d9.dll'}
+
+class HostDisplay:
+    """The Deck's own X display. Nothing to start or stop, only to notice when it goes away."""
+    def poll(self):
+        name=os.environ.get('DISPLAY',':0').split(':')[-1].split('.')[0]
+        return None if Path('/tmp/.X11-unix/X'+name).exists() else 1
+
+def verify_bundle(folder,native=False):
     m=json.loads((folder/'bundle.json').read_text())
+    if native:
+        if m.get('format')!=1 or m.get('candidate')!='wine11-native-x86_64' or set(m.get('files',{}))!=NATIVE_FILES:raise ValueError('Unsupported runtime component bundle')
+        for n,digest in m['files'].items():
+            if hashlib.sha256((folder/n).read_bytes()).hexdigest()!=digest or not pe32(folder/n):raise ValueError('Component checksum failed: '+n)
+        return m
     if m.get('format')!=1 or m.get('candidate')!='wine10-box64-0.4.4' or m.get('dxvk')!='2.5.3':raise ValueError('Unsupported runtime component bundle')
     required={'turnip.so','turnip-26.0.0.so','vulkan-probe','dxvk-d3d8.dll','dxvk-d3d9.dll','dxvk-2.7.1-d3d8.dll','dxvk-2.7.1-d3d9.dll','libasound_module_pcm_trasc.so','audio-bundle.json','wineserver','wineserver-patch.json'}
     if set(m.get('files',{}))!=required:raise ValueError('Runtime component inventory does not match')
@@ -48,13 +61,13 @@ def verify_bundle(folder):
 
 
 def validate_request(req):
-    if req.get('format')!=1 or req.get('renderer') not in ('turnip26','turnip24','software'):raise ValueError('Unsupported runtime request')
+    if req.get('format')!=1 or req.get('renderer') not in ('turnip26','turnip24','software','host'):raise ValueError('Unsupported runtime request')
     if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
     if 'network_preflight' in req and (req.get('action')!='update-client' or type(req['network_preflight']) is not bool):raise ValueError('Unsupported network check request')
     if 'repair_diagnostics' in req and (req.get('action')!='update-client' or type(req['repair_diagnostics']) is not bool):raise ValueError('Unsupported repair diagnostics request')
     if 'updater_hardware_graphics' in req and (req.get('action')!='update-client' or type(req['updater_hardware_graphics']) is not bool):raise ValueError('Unsupported updater graphics request')
     if req.get('performance_trial','none') not in ('none','one_compiler','cached_dynamic','gpl_fast','syscall_filter','retain_pipelines','lighter_scene'):raise ValueError('Unsupported performance trial')
-    if req.get('engine','box64') not in ('box64','fex'):raise ValueError('Unsupported runtime engine')
+    if req.get('engine','box64') not in ('box64','fex','native'):raise ValueError('Unsupported runtime engine')
     if req.get('display_fps',30) not in (30,60):raise ValueError('Unsupported display frame rate')
     if 'frame_rate' in req and (req.get('action')!='launch' or req['frame_rate'] not in ('client','30','60','auto')):raise ValueError('Unsupported frame rate setting')
     if req.get('dxvk_version','2.5.3') not in ('2.5.3','2.7.1'):raise ValueError('Unsupported DXVK version')
@@ -62,7 +75,7 @@ def validate_request(req):
         if key in req and not isinstance(req[key],bool):raise ValueError('Unsupported '+key+' setting')
     for key,label in (('startup_trace','startup trace'),('frame_profile','frame profile')):
         if key in req and (req.get('action')!='launch' or not isinstance(req[key],bool)):raise ValueError('Unsupported '+label+' setting')
-    if 'display_profile' in req and (req.get('action')!='launch' or req['display_profile'] not in ('windowed720','windowed540','preserve','restore')):raise ValueError('Unsupported FFXI display setting')
+    if 'display_profile' in req and (req.get('action')!='launch' or req['display_profile'] not in ('windowed800','windowed720','windowed540','preserve','restore')):raise ValueError('Unsupported FFXI display setting')
     if req.get('action','probe') not in ('probe','initialize','installer','launch','check-launcher','repair-launcher','gamepad-config','update-client','verify-client-update'):raise ValueError('Unsupported runtime action')
     if not isinstance(req.get('audio'),bool):raise ValueError('Invalid audio setting')
     if not isinstance(req.get('session_id'),str) or len(req['session_id'])!=36:raise ValueError('Missing session identity')
@@ -219,6 +232,14 @@ class Supervisor:
             LIBGL_ALWAYS_SOFTWARE='1',GALLIUM_DRIVER='llvmpipe',LP_NUM_THREADS='4',WINE_D3D_CONFIG='csmt=1')
         self.engine=self.req.get('engine','box64')
         self.state['runtime_engine']=self.engine
+        if self.engine=='native':
+            # x86-64 host: no translator, no private X server, no software GL default.
+            self.env={k:v for k,v in self.env.items() if not k.startswith('BOX64_') and k not in ('LIBGL_ALWAYS_SOFTWARE','GALLIUM_DRIVER','LP_NUM_THREADS')}
+            self.env['DISPLAY']=os.environ.get('DISPLAY',':0')
+            if os.environ.get('XAUTHORITY'):self.env['XAUTHORITY']=os.environ['XAUTHORITY']
+            else:self.env.pop('XAUTHORITY',None)
+            self.env['WINEDLLOVERRIDES']+=';winedbg.exe='
+            self.state['runtime_candidate']='Wine 11 WoW64 / native x86-64'
         if self.engine=='fex':
             self.env={k:v for k,v in self.env.items() if not k.startswith('BOX64_')}
             # Wine strips .dll but retains .exe when matching load overrides.
@@ -231,9 +252,9 @@ class Supervisor:
             self.env.update(FEX_X87REDUCEDPRECISION=reduced,FEX_X87STRICTREDUCEDPRECISION=reduced)
             self.state['runtime_candidate']='Wine 10 native ARM64 / FEX 2510 WoW64'
     def wine_command(self,*args):
-        return ([] if self.engine=='fex' else ['/usr/local/bin/box64'])+['/opt/wine/bin/wine',*args]
+        return ([] if self.engine!='box64' else ['/usr/local/bin/box64'])+['/opt/wine/bin/wine',*args]
     def server_command(self,*args):
-        return ([] if self.engine=='fex' else ['/usr/local/bin/box64'])+['/opt/wine/bin/wineserver',*args]
+        return ([] if self.engine!='box64' else ['/usr/local/bin/box64'])+['/opt/wine/bin/wineserver',*args]
     def status(self,phase=None,**fields):
         if phase:self.state['phase']=phase
         self.state.update(fields);atomic(SESSION/'status.json',self.state);atomic(LOGS/'runtime-state.json',self.state)
@@ -299,6 +320,18 @@ class Supervisor:
         if self.req['renderer']=='software':
             self.env['WINEDLLOVERRIDES']+=';d3d8,d3d9=b'
             self.status(graphics='WineD3D / software diagnostic',hardware_verified=False);return
+        if self.engine=='native':
+            (PREFIX/'lsb-cache').mkdir(exist_ok=True)
+            self.env.update(DXVK_LOG_LEVEL='info',DXVK_LOG_PATH=str(LOGS),DXVK_HUD=graphics_hud(self.req),DXVK_STATE_CACHE_PATH=str(PREFIX/'lsb-cache'),MESA_SHADER_CACHE_DIR=str(PREFIX/'lsb-cache'))
+            p=self.spawn(['vulkaninfo','--summary'],'vulkan.log',env={k:v for k,v in self.env.items() if k!='DISPLAY'});self.wait(p,35,'Vulkan device check');self.logs[-1].thread.join(3)
+            text=(LOGS/'vulkan.log').read_text(errors='replace')
+            device=re.search(r'deviceName\s*=\s*(.+)',text);driver=re.search(r'driverName\s*=\s*(.+)',text);kind=re.search(r'deviceType\s*=\s*(\S+)',text)
+            if not device:raise RuntimeError('No Vulkan device was found; export Diagnostics')
+            software=bool(kind and kind[1]=='PHYSICAL_DEVICE_TYPE_CPU')
+            if software and os.environ.get('LSB_TEST_ALLOW_SOFTWARE')!='1':raise RuntimeError('Only a software Vulkan device was found')
+            self.state['vulkan']={'device':device[1].strip(),'driver':driver[1].strip() if driver else 'unknown','software':software}
+            self.status(graphics='DXVK / '+device[1].strip(),hardware_verified=not software)
+            self.env['WINEDLLOVERRIDES']+=';d3d8,d3d9=n';return
         driver='turnip-26.0.0.so' if self.req['renderer']=='turnip26' else 'turnip.so'
         atomic(SESSION/'turnip-icd.json',{'file_format_version':'1.0.0','ICD':{'library_path':str(BUNDLE/driver),'api_version':'1.3.0'}})
         self.env.update(VK_ICD_FILENAMES=str(SESSION/'turnip-icd.json'),VK_DRIVER_FILES=str(SESSION/'turnip-icd.json'),MESA_VK_WSI_DEBUG='sw',
@@ -628,29 +661,35 @@ class Supervisor:
 
     def start(self):
         for p in (SESSION,PREFIX,LOGS):p.mkdir(parents=True,exist_ok=True)
-        self.status();bundle=verify_bundle(BUNDLE)
+        self.status();bundle=verify_bundle(BUNDLE,self.engine=='native')
         if self.req.get('network_preflight',False):
             self.check_update_network()
         if self.engine=='fex':
             from fex_runtime import verify,select_translator
             self.state['fex_runtime']=verify(Path('/opt/wine'),BUNDLE,PREFIX)
             select_translator(PREFIX)
-        (SESSION/'box64.rc').write_text('[wine]\nBOX64_MAXCPU=0\n[wine64]\nBOX64_MAXCPU=0\n[explorer.exe]\nBOX64_DYNAREC_BIGBLOCK=0\n')
-        if self.req['audio']:
+        if self.engine=='box64':(SESSION/'box64.rc').write_text('[wine]\nBOX64_MAXCPU=0\n[wine64]\nBOX64_MAXCPU=0\n[explorer.exe]\nBOX64_DYNAREC_BIGBLOCK=0\n')
+        if self.engine=='native':
+            if not self.req['audio']:self.env['WINEDLLOVERRIDES']+=';winepulse.drv,winealsa.drv=d'
+        elif self.req['audio']:
             if not (SESSION/'audio.sock').is_socket():raise RuntimeError('Android audio bridge is unavailable')
             (SESSION/'asound.conf').write_text('</usr/share/alsa/alsa.conf>\npcm_type.trasc { lib "/opt/lsb/libasound_module_pcm_trasc.so" }\npcm.trasc { type trasc }\npcm.!default { type plug slave { pcm "trasc" format S16_LE rate 48000 channels 2 } }\n')
             self.env.update(ALSA_CONFIG_PATH=str(SESSION/'asound.conf'),TRASC_AUDIO_SOCKET=str(SESSION/'audio.sock'))
             self.env['WINEDLLOVERRIDES']+=';winepulse.drv=d'
         else:self.env['WINEDLLOVERRIDES']+=';winepulse.drv,winealsa.drv=d'
-        (SESSION/'Xauthority').touch(mode=0o600)
-        self.wait(self.spawn(['xauth','-f',str(SESSION/'Xauthority'),'add',':7','.',secrets.token_hex(16)],'xauth.log'),10,'X authentication')
-        x=self.spawn(['Xtigervnc',':7','-geometry','960x540' if self.req.get('display_profile')=='windowed540' else '1280x720','-depth','24','-rfbport','-1','-rfbunixpath',str(SESSION/'display.sock'),'-rfbunixmode','0600','-SecurityTypes','None','-nolisten','tcp','-auth',str(SESSION/'Xauthority'),'-AlwaysShared','-ZlibLevel','1','-FrameRate',str(display_rates(self.req)[0]),'-desktop','LSB runtime probe'],'display.log')
-        for _ in range(200):
-            self.stopped()
-            if x.poll() is not None:raise RuntimeError('Display startup failed; see display.log')
-            if (SESSION/'display.sock').exists():break
-            time.sleep(.1)
-        else:raise RuntimeError('Display socket did not appear')
+        if self.engine=='native':
+            x=HostDisplay()
+            if x.poll() is not None:raise RuntimeError('The display is unavailable')
+        else:
+            (SESSION/'Xauthority').touch(mode=0o600)
+            self.wait(self.spawn(['xauth','-f',str(SESSION/'Xauthority'),'add',':7','.',secrets.token_hex(16)],'xauth.log'),10,'X authentication')
+            x=self.spawn(['Xtigervnc',':7','-geometry','960x540' if self.req.get('display_profile')=='windowed540' else '1280x720','-depth','24','-rfbport','-1','-rfbunixpath',str(SESSION/'display.sock'),'-rfbunixmode','0600','-SecurityTypes','None','-nolisten','tcp','-auth',str(SESSION/'Xauthority'),'-AlwaysShared','-ZlibLevel','1','-FrameRate',str(display_rates(self.req)[0]),'-desktop','LSB runtime probe'],'display.log')
+            for _ in range(200):
+                self.stopped()
+                if x.poll() is not None:raise RuntimeError('Display startup failed; see display.log')
+                if (SESSION/'display.sock').exists():break
+                time.sleep(.1)
+            else:raise RuntimeError('Display socket did not appear')
         self.start_native_surface()
         if self.req.get('gamepad',False):
             self.env.update(LD_PRELOAD=str(BUNDLE/'liblsb-gamepad.so'),LSB_GAMEPAD_STATE=str(SESSION/'gamepad.bin'))
@@ -659,6 +698,7 @@ class Supervisor:
         marker=PREFIX/'lsb-prefix-ready.json'
         signature={'format':1,'runtime':'08c639c26506dc6fbd15464bec475337087bb23cb7c0c5ace2db5240ee36424f'}
         if self.engine=='fex':signature={'format':1,'runtime':self.state['fex_runtime']['sha256']}
+        if self.engine=='native':signature={'format':1,'runtime':'wine-11.0-amd64-wow64'}
         ready=False
         try:ready=json.loads(marker.read_text())==signature
         except (OSError,ValueError):pass
@@ -682,7 +722,7 @@ class Supervisor:
             if not ready:atomic(marker,signature)
         self.status('checking_graphics');self.graphics(bundle)
         if self.req['renderer']!='software':
-            self.configure_upload()
+            if self.engine!='native':self.configure_upload()
             self.select_dxvk(bundle)
         self.configure_graphics_tuning()
         self.configure_runtime_acceleration()
