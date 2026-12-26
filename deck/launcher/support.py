@@ -111,6 +111,41 @@ def report(app, progress):
     return os.path.join(os.environ.get('LSB_HOME', ''), 'data/reports', target.name)
 
 
+# --- Keys for the game -----------------------------------------------------------------------------------------------
+KEYSYMS = {'Escape': 0xff1b, 'Return': 0xff0d, 'Control_L': 0xffe3, **{f'F{number}': 0xffbd + number for number in range(1, 13)}}
+
+
+def press_keys(kind, value):
+    """One shortcut, as if typed: kind is control, key or text. Goes to the window that has the keyboard."""
+    x11, test = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XKeysymToKeycode.argtypes, x11.XKeysymToKeycode.restype = [ctypes.c_void_p, ctypes.c_ulong], ctypes.c_ubyte
+    x11.XFlush.argtypes = x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    test.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+    display = x11.XOpenDisplay(None)
+    if not display:
+        return
+
+    def key(name, down):
+        test.XTestFakeKeyEvent(display, x11.XKeysymToKeycode(display, KEYSYMS.get(name) or ord(name)), down, 0)
+        x11.XFlush(display)
+    # Escape closes an open chat line first. The game looks at the keyboard once per frame, so each key stays down a moment.
+    taps = ['Escape', *value, 'Return'] if kind == 'text' else [value]
+    try:
+        if kind == 'control':
+            key('Control_L', 1)
+            time.sleep(.04)
+        for tap in taps:
+            key(tap, 1)
+            time.sleep(.05)
+            key(tap, 0)
+            time.sleep(.05)
+    finally:
+        if kind == 'control':
+            key('Control_L', 0)
+        x11.XCloseDisplay(display)
+
+
 # --- F12 anywhere ----------------------------------------------------------------------------------------------------
 def watch_hotkey(app):
     """Hear F12 also while the game's window has the keyboard. Without it, the controller button still works."""

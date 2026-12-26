@@ -274,6 +274,7 @@ class Rows:
 # --- Screens -----------------------------------------------------------------------------------------------------
 class Screen:
     title, kicker, modal, busy, hints = '', 'LAUNCHER', False, False, ()
+    leaves = False   # going back from the first page ends the occasion instead of moving to the sections
 
     def __init__(self):
         self.focus, self.scroll, self.app = None, 0, None
@@ -496,8 +497,8 @@ class App:
         self.rail_focus, self.dirty, self.running, self.code = False, True, True, 0
         self.toast_text, self.toast_until = '', 0
         self.held, self.stick, self.scroll_speed = None, {}, 0
-        self.rects, self.press_at, self.dragged, self.mouse = {}, None, False, None
-        self.pad_seen, self.visible, self.overflow = False, True, 0
+        self.rects, self.press_at, self.dragged, self.mouse, self.drawings, self.drawing = {}, None, False, (0, 0), [], None
+        self.pad_seen, self.visible, self.overflow, self.gliding = False, True, 0, False
         self.brand, self.version, self.status = 'LSB', '', None
         if self.tabs:
             self.show_tab(0)
@@ -568,6 +569,10 @@ class App:
         return None
 
     def axis(self, name, value):
+        taker = getattr(self.screen, 'axis', None)
+        if self.visible and taker and taker(name, value):
+            self.dirty = True
+            return
         if name == 'ry':
             self.scroll_speed = value if abs(value) > .25 else 0
         if name not in ('lx', 'ly'):
@@ -595,13 +600,15 @@ class App:
                     self.show_tab(index, keep_rail=True)
             elif action in ('right', 'accept', 'next'):
                 self.rail_focus = False
+            elif action == 'back' and screen.leaves:
+                screen.back()
             return
         cell = self.rects.get(screen.focus, (None,))[0]
         if action == 'accept':
             if cell:
                 cell.press()
         elif action == 'back':
-            if len(self.stack) > 1 or screen.modal or getattr(screen, 'folder', None):
+            if len(self.stack) > 1 or screen.modal or screen.leaves or getattr(screen, 'folder', None):
                 screen.back()
             elif self.tabs:
                 self.rail_focus = True
@@ -663,10 +670,18 @@ class App:
         x, y = (event[-2] / scale, event[-1] / scale) if kind != 'wheel' else (0, 0)
         screen = self.screen
         if kind == 'wheel':
-            screen.scroll = max(0, min(self.overflow, screen.scroll - event[1] * 90))
+            under = self.drawing_at(*self.mouse) if self.mouse else None
+            if under:
+                under.wheel(event[1])
+            else:
+                screen.scroll = max(0, min(self.overflow, screen.scroll - event[1] * 90))
         elif kind == 'press' and event[1] == 1:
             self.press_at, self.dragged = (x, y, screen.scroll), False
+            self.drawing = self.drawing_at(x, y)
             self.hover(x, y)
+        elif kind == 'move' and self.press_at and self.drawing:
+            self.drawing.drag(x - self.mouse[0], y - self.mouse[1])
+            self.mouse = (x, y)
         elif kind == 'move':
             if self.press_at and abs(y - self.press_at[1]) > 14:
                 self.dragged = True
@@ -692,6 +707,9 @@ class App:
                 self.rects[key][0].press()
         elif kind == 'press' and event[1] == 3:
             self.act('back')
+
+    def drawing_at(self, x, y):
+        return next((cell for cell, cx, cy, cw, ch in self.drawings if cx <= x < cx + cw and cy <= y < cy + ch), None)
 
     def hover(self, x, y):
         for key, (_, cx, cy, cw, ch) in self.rects.items():
@@ -720,6 +738,7 @@ class App:
         full = place - gap - (y - screen.scroll)
         self.rects = {cell.key: (cell, cx, cy, cw, ch) for cell, cx, cy, cw, ch in placed if cell.focusable and cell.key is not None}
         self.view, self.overflow = (y, bottom), max(0, full - (bottom - y))
+        self.drawings = [entry for entry in placed if getattr(entry[0], 'drag', None)]
         if screen.focus not in self.rects:
             screen.focus = next((key for key, found in self.rects.items() if found[0].enabled), next(iter(self.rects), None))
         canvas.clip(x - 10, y - 8, w + 20, bottom - y + 8)
@@ -835,9 +854,11 @@ class App:
         animated = self.visible and any(screen.busy for screen in self.stack)
         if self.held:
             wait = min(wait, max(1, (self.held[1] - now) * 1000))
-        if self.scroll_speed or animated:
-            wait = min(wait, 33 if self.scroll_speed else 80)
+        if self.scroll_speed or animated or self.gliding:
+            wait = min(wait, 80 if animated and not self.scroll_speed and not self.gliding else 16)
         for event in self.sdl.events(1 if self.dirty and self.visible else wait):
+            if self.watch(event):
+                continue
             if event[0] == 'quit':
                 self.closing()
             elif event[0] == 'window':
@@ -854,6 +875,11 @@ class App:
                 action = self.actions(event)
                 if action and self.visible:
                     self.act(action)
+        moving = getattr(self.screen, 'moving', None)
+        if moving and self.visible and moving():
+            self.dirty = self.gliding = True
+        else:
+            self.gliding = False
         now = time.monotonic()
         if self.held and now >= self.held[1] and self.visible:
             self.act(self.held[0])
@@ -880,8 +906,22 @@ class App:
         if (self.dirty or animated) and self.visible:
             self.draw()
 
+    def watch(self, event):
+        """A first look at every event, also while the window is hidden. True keeps it from the screens."""
+        return False
+
     def tick(self):
         pass
+
+    def occasion(self, tabs, theme, brand):
+        """Put other sections into the window. Returns what return_to() needs to bring the present ones back."""
+        before = (self.tabs, self.tab, self.stack, self.theme, self.brand, self.rail_focus)
+        self.tabs, self.theme, self.brand = list(tabs), theme, brand
+        return before
+
+    def return_to(self, before):
+        self.tabs, self.tab, self.stack, self.theme, self.brand, self.rail_focus = before
+        self.dirty = True
 
     def closing(self):
         self.quit()

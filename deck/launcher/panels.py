@@ -34,7 +34,7 @@ def words(source, key):
 
 class Panel(Screen):
     """A page that is filled by calls and keeps what it shows until the next ones."""
-    kicker, name = 'COMPANION', ''
+    kicker, name, leaves = 'COMPANION', '', True
 
     def __init__(self):
         super().__init__()
@@ -234,10 +234,12 @@ class Squad(Panel):
         for slot in range(1, 7):
             mate = self.mate(slot)
             if mate is None:
-                self.line(Text(f'Slot {slot}  ·  Empty', 'body', 'muted', 'center'))
                 continue
             self.line(self.button(f"{slot}  {mate['name']}", lambda slot=slot: self.details(slot), f"{mate.get('mainJob')} Lv. {mate.get('level')} · {self.describe(mate)}",
                                   'selected' if self.called(mate) else 'normal', weight=3, align='left'), self.party_action(mate) or Gap(0))
+        empty = [str(slot) for slot in range(1, 7) if self.mate(slot) is None]
+        if empty:
+            self.note(('Empty slots: ' if len(empty) > 1 else 'Empty slot: ') + ', '.join(empty), 'muted')
         if not self.advanced():
             self.note('For jobs, equipment and ventures, update your world.', 'muted')
         self.due = time.monotonic() + 5

@@ -438,7 +438,8 @@ class Map(Panel):
         canvas.color(theme.gold)
         c.fill()
         c.restore()
-        canvas.text(x + w - 44, y + 10, 'N ↑', 'small', theme.gold)
+        canvas.text(x + w - 46, y + 9, 'N', 'small', theme.gold)
+        canvas.icon('north', x + w - 32, y + 9, 22, theme.gold)
         state = 'Loading the ground…' if self.loading else 'Your trail only; this zone has no map file' if not self.zone else ''
         canvas.text(x + 12, y + h - 30, state or f'X {px:.1f}   Z {-py:.1f}', 'small', theme.text)
         canvas.unclip()

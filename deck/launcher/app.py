@@ -2,9 +2,14 @@
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 
-from . import android, game, host, store, support, world
+from . import android, game, host, pace, store, support, world
+from .draw import PanelTheme
+from .mailbox import Mailbox
+from .maps import Map
+from .panels import Actions, Guilds, Inventory, Squad
 from .ui import App, Button, Dialog, Files, Keyboard, Screen, Text, size
 
 HOME = Path(os.environ.get('LSB_USER_HOME', '/home'))
@@ -152,6 +157,9 @@ class Starting(Work):
     def launch(self, task):
         world.wait_ready(task.report)
         task.report('Signing in', None)
+        # The world ties this launch to the character that enters, so it has to know of it first.
+        self.app.mailbox = Mailbox(self.app.settings['account'])
+        self.app.mailbox.begin()
         self.job = job = game.launch(self.app.settings)
         while job.code() is None:
             status = job.status()
@@ -502,10 +510,11 @@ class Launcher(App):
     def __init__(self):
         self.settings = store.Settings()
         self.failure, self.job, self.leaving = '', None, False
+        self.mailbox, self.before, self.panel, self.down = None, None, 0, set()
         super().__init__('LSB', [('Play', 'play', Play), ('World', 'world', World), ('Game', 'game', Game), ('Backups', 'backups', Backups), ('Settings', 'settings', Settings), ('Help', 'tools', Help), ('Leave', 'moon', Leave)],
                          fullscreen=GAME_MODE)
         self.version = (store.APP / 'VERSION').read_text().strip()
-        self.status = lambda: [world.summary(world.status())]
+        self.status = lambda: [world.summary(world.status())] if self.before is None else [('B: back to the game', 'muted')]
         self.pad_seen = GAME_MODE
         support.watch_hotkey(self)
 
@@ -601,18 +610,21 @@ class Launcher(App):
         self.push(Starting())
 
     def game_started(self, job):
+        """The game's window is there. The launcher's own window steps aside and listens for the companion button."""
         self.job = job
         self.push(Playing())
-        if GAME_MODE:
-            self.window.hide()
-            self.visible = False
+        self.window.hide()
+        self.visible = False
 
     def game_ended(self):
         code, self.job = self.job.code(), None
-        if not self.visible:
-            self.visible = True
-            self.window.show()
+        self.close_panels(show_game=False)
+        if self.mailbox:
+            self.mailbox.close()
+            self.mailbox = None
         self.show_tab(0)
+        self.visible = True
+        self.window.show()
         last = store.read(store.GAME / 'logs/client-launch.json')
         if code and last.get('status') == 'failed':
             self.failure = 'The game ended with an error: ' + (last.get('message') or f'code {code}')
@@ -623,8 +635,45 @@ class Launcher(App):
         if self.job is not None and self.job.code() is not None:
             self.game_ended()
 
+    # The companion panels
+    def watch(self, event):
+        """The companion button works while the game has the screen."""
+        if event[0] in ('pad', 'pad-up'):
+            (self.down.add if event[0] == 'pad' else self.down.discard)(event[1])
+            chord = support.chord_buttons(self.settings['chord'])
+            if event[0] == 'pad' and self.job is not None and chord and event[1] in chord and chord <= self.down:
+                if self.before is None:
+                    self.open_panels()
+                    return True
+                if len(chord) > 1:   # a single button has another use inside the panels; there, B goes back
+                    self.close_panels()
+                    return True
+        return not self.visible and event[0] not in ('quit', 'window')
+
     def toggle_panels(self):
-        """The companion button. The panels arrive with the next step of this port."""
+        if self.job is not None:
+            self.open_panels() if self.before is None else self.close_panels()
+
+    def open_panels(self):
+        self.before = self.occasion([('Squad', 'people', Squad), ('Map', 'map', Map), ('Inventory', 'bag', Inventory), ('Guilds', 'guild', Guilds), ('Actions', 'pad', Actions), ('Game', 'game', Session)],
+                                    PanelTheme, 'LSB')
+        self.show_tab(self.panel)
+        self.visible = True
+        self.window.show()
+
+    def close_panels(self, show_game=True):
+        if self.before is None:
+            return
+        self.panel = self.tab
+        self.return_to(self.before)
+        self.before = None
+        if show_game:
+            self.window.hide()
+            self.visible = False
+
+    def press_in_game(self, kind, value):
+        self.close_panels()
+        threading.Thread(target=lambda: (time.sleep(.35), support.press_keys(kind, value)), daemon=True).start()   # once the game has the keyboard again
 
     # Leaving
     def closing(self):
@@ -669,6 +718,33 @@ def main():
     if app.settings['autoplay'] and world.active() and game.prepared() and app.settings['account'] and '--menu' not in sys.argv:
         app.play()
     sys.exit(app.run())
+
+
+class Session(Screen):
+    """The companion's page about the running game itself."""
+    title, kicker, leaves = 'This session', 'COMPANION', True
+
+    def back(self):
+        self.app.close_panels()
+
+    def poll(self):
+        self.count = (getattr(self, 'count', 0) + 1) % 4
+        return self.count == 0
+
+    def build(self, ui):
+        ui.button('return', 'Back to the game', self.app.close_panels, icon='play', style='primary', height=84)
+        data = pace.read()
+        ui.text(pace.describe(data), 'body', 'accent')
+        if pace.live(data):
+            ui.choice('rate', 'Frame rate', [('auto', 'Automatic'), ('60', '60, steady'), ('30', '30, steady')], pace.current(data), self.rate, 'Changes at once.')
+        rules = world.Rules()
+        ui.button('rules', 'Solo rules', lambda: self.app.push(Rules()), 'Many of them take effect at once.', icon='settings', enabled=bool(rules.rules))
+        ui.button('end', 'End the game', lambda: self.app.push(Dialog('End the game?', 'Use /logout or /shutdown in the game when you can. This closes it from outside; the world still saves your character.',
+                  ('End it', lambda: self.app.job and self.app.job.stop(), 'danger'), ('Keep playing', None, 'primary'))), icon='cross', style='danger')
+
+    def rate(self, choice):
+        if pace.choose(choice):
+            self.app.settings['frame_rate'] = choice
 
 
 class Playing(Screen):
