@@ -90,6 +90,7 @@ world_start() {
 start_job() {   # start_job <id> <world|game> <secret|plain>
     local id=$1 kind=$2 input=/dev/null
     [ "$3" = secret ] && input=$run/secret
+    : > "$run/job-$id.started"
     (
         trap - TERM INT HUP
         if [ "$kind" = world ]; then rm -f "${world:?}/run/stop"; world_sandbox /usr/bin/python3 /opt/lsb-server/manager.py
@@ -169,20 +170,24 @@ launcher() {
     grep -qF "Path=$home" "$home/LSB.desktop" 2>/dev/null || shortcuts   # the folder has moved
     # The lock is the world's proof that somebody is still here. The kernel drops it with this process.
     exec 9>"$world/run/owner.lock"; flock -w 5 9 || { complain 'LSB is already running. In Desktop Mode, look in the task bar.'; exit 1; }
-    rm -f "${run:?}"/{control,secret} "${run:?}"/*.{exit,answer,new}; mkfifo "$run/control" "$run/secret"; exec 8<>"$run/control"
+    rm -f "${run:?}"/{control,secret} "${run:?}"/*.{started,exit,answer,new}; mkfifo "$run/control" "$run/secret"; exec 8<>"$run/control"
     system_facts > "$run/system.txt" 2>&1
     desktop_access; jobs_running=(); ui=''
     trap 'finish 0' TERM INT HUP
     local line code crashes=0 started
     while :; do
-        started=$SECONDS
-        launcher_sandbox /usr/bin/python3 ${LSB_TEST_DRIVER:--m launcher} "$@" > "$logs/launcher.log" 2>&1 < /dev/null 8>&- 9>&- & ui=$!
-        while kill -0 "$ui" 2>/dev/null; do
-            if IFS= read -r -t 0.5 -u 8 line; then
-                set -f; obey $line; set +f   # the launcher sends plain words
-            fi
+        started=$SECONDS code=''
+        # The launcher's end comes through the same pipe as its requests, so that this can simply wait. With a timeout,
+        # `read` would lose a request now and then: when the time is over, it drops what it has of the line.
+        ( launcher_sandbox /usr/bin/python3 ${LSB_TEST_DRIVER:--m launcher} "$@" > "$logs/launcher.log" 2>&1 < /dev/null 8>&- 9>&-; echo "ended $?" >&8 ) 9>&- & ui=$!
+        while [ -z "$code" ]; do
+            IFS= read -r -u 8 line || { sleep 1; continue; }
+            case $line in
+            'ended '*) code=${line#ended };;
+            *) set -f; obey $line; set +f;;   # the launcher sends plain words
+            esac
         done
-        wait "$ui"; code=$?; ui=''
+        wait "$ui"; ui=''
         case $code in
         0)  finish 0;;
         75) trap - TERM INT HUP; exec "$home/lsb" "$@";;   # an update is ready

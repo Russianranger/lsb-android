@@ -110,9 +110,11 @@ def stop(report=None, timeout=900):
     """Save and stop. Everything a player did is in the database when this returns."""
     if not alive():
         return
-    host.send('world-stop')
-    end = time.monotonic() + timeout
+    end, again = time.monotonic() + timeout, 0
     while alive() and time.monotonic() < end:
+        if time.monotonic() > again:   # asking twice does no harm
+            host.send('world-stop')
+            again = time.monotonic() + 10
         if report:
             report('Saving the world', None)
         time.sleep(.1)

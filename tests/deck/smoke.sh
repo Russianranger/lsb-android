@@ -23,7 +23,7 @@ quiet() {   # nothing may be left behind after leaving
 play() {   # play <name> <steps of drive.py>
     local name=$1 code before; shift; section "$name: $*"; before=$(running)
     mkdir -p "$data/tests"; cp "$here"/*.py "$data/tests/"; rm -f "$data/tests/result"
-    code=0; LSB_TEST_DRIVER="/data/tests/drive.py $*" LSB_TEST_NAME=$name timeout 3000 "$folder/lsb" || code=$?
+    code=0; LSB_TEST_DRIVER="/data/tests/drive.py $*" LSB_TEST_NAME=$name timeout 1500 "$folder/lsb" || code=$?
     cat "$data/launcher/logs/launcher.log"
     mkdir -p "$work/shots"; cp "$data"/tests/shots/*.png "$work/shots/" 2>/dev/null || true
     if [ "$code" != 0 ] || [ "$(cat "$data/tests/result" 2>/dev/null)" != 0 ]; then

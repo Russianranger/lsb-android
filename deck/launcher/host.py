@@ -63,6 +63,11 @@ class Job:
         store.write(self.folder / 'request.json', request)
         Job.current = self
         send('job', self.id, kind, 'plain' if secret is None else 'secret')
+        end = time.monotonic() + 20
+        while not (RUN / f'job-{self.id}.started').exists():
+            if time.monotonic() > end:
+                raise RuntimeError('LSB’s other half does not answer. Close LSB and open it again.')
+            time.sleep(.02)
         if secret is not None:
             self.hand_over(secret)
 

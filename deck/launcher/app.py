@@ -536,7 +536,7 @@ class Leave(Screen):
 class Launcher(App):
     def __init__(self):
         self.settings = store.Settings()
-        self.failure, self.job, self.leaving, self.played = '', None, False, False
+        self.failure, self.job, self.leaving, self.played, self.ticks = '', None, False, False, 0
         self.mailbox, self.before, self.panel, self.down = None, None, 0, set()
         super().__init__('LSB', [('Play', 'play', Play), ('World', 'world', World), ('Game', 'game', Game), ('Backups', 'backups', Backups), ('Settings', 'settings', Settings), ('Help', 'tools', Help), ('Leave', 'moon', Leave)],
                          fullscreen=GAME_MODE)
@@ -663,6 +663,13 @@ class Launcher(App):
     def tick(self):
         if self.job is not None and self.job.code() is not None:
             self.game_ended()
+        self.ticks += 1
+        if self.ticks % 8 == 0 and not host.locked(world.RUN / 'owner.lock'):
+            # The script that started this is gone, and the world is about to save and stop because of that.
+            print('The host script has ended', flush=True)
+            if self.job is not None:
+                self.job.stop()
+            self.quit()
 
     # The companion panels
     def watch(self, event):
