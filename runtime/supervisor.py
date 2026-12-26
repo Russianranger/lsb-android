@@ -62,7 +62,11 @@ def verify_bundle(folder,native=False):
 
 def validate_request(req):
     if req.get('format')!=1 or req.get('renderer') not in ('turnip26','turnip24','software','host'):raise ValueError('Unsupported runtime request')
-    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
+    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics','game_settings'}:raise ValueError('Unexpected runtime request field')
+    if 'game_settings' in req:
+        if req.get('action')!='launch' or req.get('engine')!='native':raise ValueError('Unsupported game settings request')
+        from game_settings import validate
+        validate(req['game_settings'])
     if 'network_preflight' in req and (req.get('action')!='update-client' or type(req['network_preflight']) is not bool):raise ValueError('Unsupported network check request')
     if 'repair_diagnostics' in req and (req.get('action')!='update-client' or type(req['repair_diagnostics']) is not bool):raise ValueError('Unsupported repair diagnostics request')
     if 'updater_hardware_graphics' in req and (req.get('action')!='update-client' or type(req['updater_hardware_graphics']) is not bool):raise ValueError('Unsupported updater graphics request')
@@ -75,7 +79,7 @@ def validate_request(req):
         if key in req and not isinstance(req[key],bool):raise ValueError('Unsupported '+key+' setting')
     for key,label in (('startup_trace','startup trace'),('frame_profile','frame profile')):
         if key in req and (req.get('action')!='launch' or not isinstance(req[key],bool)):raise ValueError('Unsupported '+label+' setting')
-    if 'display_profile' in req and (req.get('action')!='launch' or req['display_profile'] not in ('windowed800','windowed720','windowed540','preserve','restore')):raise ValueError('Unsupported FFXI display setting')
+    if 'display_profile' in req and (req.get('action')!='launch' or req['display_profile'] not in ('windowed800','windowed800sharp','windowed720','windowed540','preserve','restore')):raise ValueError('Unsupported FFXI display setting')
     if req.get('action','probe') not in ('probe','initialize','installer','launch','check-launcher','repair-launcher','gamepad-config','update-client','verify-client-update'):raise ValueError('Unsupported runtime action')
     if not isinstance(req.get('audio'),bool):raise ValueError('Invalid audio setting')
     if not isinstance(req.get('session_id'),str) or len(req['session_id'])!=36:raise ValueError('Missing session identity')
@@ -745,7 +749,11 @@ class Supervisor:
         if self.req.get('action') in ('launch','check-launcher'):
             from client_launch import check, run
             self.status(prefix_system_files_verified=True)
-            if self.req['action']=='launch':run(self,x)
+            if self.req['action']=='launch':
+                if 'game_settings' in self.req:
+                    from game_settings import apply
+                    apply(self,json.loads((SESSION/'client-manifest.json').read_text())['region'])
+                run(self,x)
             else:check(self);self.status('completed')
             return
         if self.req.get('action','probe')!='probe':

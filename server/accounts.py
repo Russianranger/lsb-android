@@ -151,3 +151,45 @@ def create_account(manager,generation,input_stream):
         try:
             if creds is not None:manager.stop_database(creds)
         finally:manager.stop_children()
+
+
+def with_accounts(manager,generation,work):
+    """Run work(query) on the stopped world's account table, then close the database again."""
+    meta=json.loads((generation/'deployment.json').read_text());database=manager.checked_name(meta['database']);creds=None
+    try:
+        creds=manager.start_database(generation)
+        query=lambda statement:private_sql(manager,creds,database,statement)
+        validate_schema(query)
+        return work(query)
+    finally:
+        try:
+            if creds is not None:manager.stop_database(creds)
+        finally:manager.stop_children()
+
+
+def list_players(manager,generation):
+    """Sign-in names with their characters, so that a launcher can offer them. No password or hash is read."""
+    def work(query):
+        players={}
+        for line in query('SELECT a.id,a.login,IFNULL(c.charname,\'\'),IFNULL(s.mjob,0),IFNULL(s.mlvl,0),IFNULL(z.name,\'\') FROM accounts a '
+                          'LEFT JOIN chars c ON c.accid=a.id LEFT JOIN char_stats s ON s.charid=c.charid '
+                          'LEFT JOIN zone_settings z ON z.zoneid=c.pos_zone ORDER BY a.id,c.charid;').splitlines():
+            account,login,name,job,level,zone=line.split('\t')
+            entry=players.setdefault(int(account),dict(login=login,characters=[]))
+            if name:entry['characters'].append(dict(name=name,job=int(job),level=int(level),zone=zone.replace('_',' ')))
+        return list(players.values())
+    return with_accounts(manager,generation,work)
+
+
+def set_password(manager,generation,input_stream):
+    """Give an existing local account a new password, for a world that came from another device."""
+    login,password=read_credentials(input_stream)
+    validate_source(generation/'server');hashed=password_hash(password);password=None
+    def work(query):
+        name="CONVERT(X'"+login.hex()+"' USING utf8mb4)"
+        response=query("UPDATE accounts SET password=CONVERT(X'"+hashed.hex()+"' USING ascii) WHERE login="+name+";\n"
+                       "SELECT 'LSB_PASSWORD1',ROW_COUNT(),(SELECT COUNT(*) FROM accounts WHERE login="+name+");\n")
+        match=re.fullmatch(r'LSB_PASSWORD1\t([0-9]+)\t([0-9]+)\n?',response)
+        if not match or match[2]!='1':raise ValueError('There is no account with that login')
+        if match[1]!='1':raise RuntimeError('The password change could not be verified')
+    with_accounts(manager,generation,work)

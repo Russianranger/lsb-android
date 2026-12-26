@@ -62,7 +62,7 @@ launcher_sandbox() {
     local path places=(--tmpfs /home)
     for path in "$HOME" /run/media /mnt /media; do [ -d "$path" ] && places+=(--bind "$path" "$path"); done
     "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" --bind "$data/launcher/tmp" /tmp "${desktop[@]}" "${places[@]}" \
-        --bind "$data" /data --ro-bind "$app" /opt/lsb-deck --setenv LSB_HOME "$home" --setenv LSB_USER_HOME "$HOME" --chdir /opt/lsb-deck/deck "$@"
+        --bind "$data" /data --ro-bind "$app" /opt/lsb-deck --ro-bind "$build" /opt/lsb-world --setenv LSB_HOME "$home" --setenv LSB_USER_HOME "$HOME" --chdir /opt/lsb-deck/deck "$@"
 }
 
 # --- The world, outside of Steam's reach --------------------------------------------------------------------------

@@ -1457,7 +1457,7 @@ def serve(game_first=True):
 def main():
     for p in (STATE,RUN,LOGS):p.mkdir(parents=True,exist_ok=True)
     req=json.loads((RUN/'request.json').read_text());action=req.get('action')
-    if action not in ('deploy','update','start','backup','rollback','inspect','restore-db','create-account','build-source','adopt-build','stage-build','check-staged','deploy-staged','repair-profile','install-build-cache','create-checkpoint','restore-checkpoint'):raise ValueError('Unknown server action')
+    if action not in ('deploy','update','start','backup','rollback','inspect','restore-db','create-account','list-players','set-password','build-source','adopt-build','stage-build','check-staged','deploy-staged','repair-profile','install-build-cache','create-checkpoint','restore-checkpoint'):raise ValueError('Unknown server action')
     checked_jobs(req.get('jobs',2))
     def stop_requested(*_):(RUN/'stop').touch()
     signal.signal(signal.SIGTERM,stop_requested)
@@ -1489,6 +1489,14 @@ def main():
             # fails. The caller must not mistake this error for an SQL rollback.
             raise RuntimeError(str(error)+' Check whether the account exists before retrying.') from None
         status('ready','Account created. Use it to sign in to the managed server.',**result)
+    elif action=='list-players':
+        from accounts import list_players
+        status('ready','Accounts and characters read.',players=list_players(sys.modules[__name__],current()))
+    elif action=='set-password':
+        invalidate_database_stage('An account operation changed the active database. Stage its database again.')
+        from accounts import set_password
+        set_password(sys.modules[__name__],current(),sys.stdin.buffer)
+        status('ready','Password changed.')
     elif action=='start':serve(req.get('game_first') is not False)
     elif action=='backup':
         dump_database(current(),STATE/'export.sql')

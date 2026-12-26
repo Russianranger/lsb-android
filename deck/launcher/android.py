@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Read a complete session backup made by LSB Android and keep what a Steam Deck can use.
 
 The archive is one ZIP with a binary record stream (core/SessionArchive.java). It also
@@ -7,8 +6,14 @@ are skipped. Kept: the game files with their USER settings, the database dump th
 export made after a clean shutdown, the deployment receipt, solo rules and app settings.
 Nothing is written outside the destination, and nothing is kept until every checksum passed.
 """
-import argparse, hashlib, io, json, re, shutil, struct, sys, zipfile
+import hashlib
+import io
+import json
 from pathlib import Path
+import re
+import shutil
+import struct
+import zipfile
 
 HEADER = 'lsb-complete-session-v1/header.bin'
 DATA = 'lsb-complete-session-v1/files.bin'
@@ -59,14 +64,15 @@ def header(raw):
     return json.loads(reader.take(reader.number('>i')))
 
 
-def walk(archive, select):
-    """Yield nothing. Call select(name, size) for each file; it returns a writer or None."""
+def walk(archive, select, progress=lambda done, total: None):
+    """Call select(name, size) for each file; it returns a writer or None. progress() counts the archive's bytes."""
     with zipfile.ZipFile(archive) as z:
         if z.namelist() != [HEADER, DATA, FOOTER]:
             raise ValueError('This is not a complete session backup from LSB Android')
         raw = z.read(HEADER)
         meta = header(raw)
-        entries = total = 0
+        entries = total = moved = 0
+        whole = z.getinfo(DATA).file_size
         with z.open(DATA) as stream:
             reader = Reader(stream)
             while (kind := reader.take(1)[0]) != 0:
@@ -83,6 +89,8 @@ def walk(archive, select):
                             block = reader.take(min(BLOCK, left))
                             checksum.update(block)
                             left -= len(block)
+                            moved += len(block)
+                            progress(moved, whole)
                             if out:
                                 out.write(block)
                     finally:
@@ -112,7 +120,7 @@ class Keep(io.BytesIO):
         super().close()
 
 
-def plan(archive):
+def plan(archive, progress=lambda done, total: None):
     """First pass: verify everything and learn which world and client are active."""
     small, sizes = {}, {}
 
@@ -122,7 +130,7 @@ def plan(archive):
             or re.fullmatch('files/rt/clients/' + UUID + '/metadata.properties', name)
         return Keep(small, name) if wanted and size < 1 << 20 else None
 
-    meta = walk(archive, select)
+    meta = walk(archive, select, progress)
     properties = lambda name: dict(re.findall(r'^([\w.]+)=(.*)$', small.get(name, b'').decode('latin-1'), re.M))
     world = json.loads(small.get(STATE + 'active.json', b'{}')).get('current')
     client = properties('files/rt/clients/state.properties').get('current')
@@ -134,17 +142,17 @@ def plan(archive):
                 client_info=properties(f'files/rt/clients/{client}/metadata.properties') if client else {})
 
 
-def extract(archive, target):
+def extract(archive, target, report=lambda text, fraction: None, game_files=True):
     target = Path(target)
     if target.exists() and any(target.iterdir()):
         raise ValueError('Choose an empty destination')
-    found = plan(archive)
-    prefix = f"files/rt/clients/{found['client']}/client/" if found['client'] else None
+    found = plan(archive, lambda done, total: report('Checking the backup', done / max(1, total)))
+    prefix = f"files/rt/clients/{found['client']}/client/" if found['client'] and game_files else None
     dump = STATE + 'export.sql'
     keep = {n: s for n, s in found['sizes'].items() if n == dump or (prefix and n.startswith(prefix))}
     target.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(target).free < sum(keep.values()) + (1 << 30):
-        raise ValueError('Not enough free space for the game files and the world')
+        raise ValueError(f"Not enough free space. The game files and the world need {(sum(keep.values()) >> 30) + 2} GB.")
 
     def select(name, size):
         if name not in keep:
@@ -154,7 +162,7 @@ def extract(archive, target):
         return path.open('xb')
 
     try:
-        walk(archive, select)
+        walk(archive, select, lambda done, total: report('Copying the game files and the world' if game_files else 'Copying the world', done / max(1, total)))
     except BaseException:
         shutil.rmtree(target)
         raise
@@ -170,13 +178,3 @@ def extract(archive, target):
     (target / 'import.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt
 
-
-if __name__ == '__main__':
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('backup', type=Path)
-    cli.add_argument('destination', type=Path)
-    options = cli.parse_args()
-    try:
-        print(json.dumps(extract(options.backup, options.destination), indent=2))
-    except (ValueError, OSError, zipfile.BadZipFile) as error:
-        sys.exit('Import stopped: ' + str(error))

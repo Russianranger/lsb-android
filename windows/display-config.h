@@ -6,11 +6,14 @@ static const DWORD windowed_small[]={960,540,960,540,1};
 static const DWORD windowed_lite[]={1280,720,960,540,1};
 /* A Steam Deck's own screen, without borders above and below. */
 static const DWORD windowed_deck[]={1280,800,1280,800,1};
+/* The same with the 3D picture drawn at twice the size, which smooths its edges. */
+static const DWORD windowed_deck_sharp[]={1280,800,2560,1600,1};
 static const DWORD *windowed_profile(const WCHAR *policy){
     if(!wcscmp(policy,L"windowed720"))return windowed_values;
     if(!wcscmp(policy,L"windowed540"))return windowed_small;
     if(!wcscmp(policy,L"windowed720lite"))return windowed_lite;
     if(!wcscmp(policy,L"windowed800"))return windowed_deck;
+    if(!wcscmp(policy,L"windowed800sharp"))return windowed_deck_sharp;
     return NULL;
 }
 static DWORD setting_values[5],setting_before[5],config_rollback_error;

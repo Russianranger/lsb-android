@@ -34,7 +34,7 @@ mmdebstrap --variant=minbase --format=directory --components=main,universe \
     "deb $mirror resolute main universe" "deb $mirror resolute-updates main universe" "deb $mirror resolute-security main universe"
 
 # Folders that the launcher mounts into this read-only system.
-for path in state server-run server-logs input data prefix session client logs probe opt/{wine,lsb,lsb-server,lsb-python,lsb-deck}; do
+for path in state server-run server-logs input data prefix session client logs probe opt/{wine,lsb,lsb-server,lsb-deck,lsb-world}; do
     mkdir -p "$root/$path"
 done
 install -m 644 "$here/../../server/hosts" "$root/etc/hosts"
