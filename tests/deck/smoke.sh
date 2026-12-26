@@ -45,8 +45,8 @@ for step in "$@"; do
         "$folder/lsb" shell launcher python3 -m unittest discover -s /data/tests
         python3 "$here/stand_in.py" client "$HOME/Downloads/stand-in"
         play fresh fresh leave;;
-    again)
-        play again again leave;;
+    again)   # with what Steam tells a game when Steam Input is on
+        SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x1205,0x28de/0x1142 SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1 SteamDeck=1 play again again leave;;
     android)
         section 'A backup as LSB Android writes it, from the world that was just made'
         newest=$(ls -t "$data"/world/state/checkpoints/*/database.sql.gz | head -n 1); gunzip -c "$newest" > "$work/world.sql"

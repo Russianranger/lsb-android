@@ -51,6 +51,7 @@ desktop_access() {
     # turns the Deck's buttons into keys, so SDL must not read the same buttons a second time.
     desktop+=(--setenv SDL_JOYSTICK_DISABLE_UDEV 1)
     [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || desktop+=(--setenv SDL_JOYSTICK_HIDAPI_STEAM 0 --setenv SDL_JOYSTICK_HIDAPI_STEAMDECK 0)
+    desktop+=(--setenv SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD 1)   # Steam's own controller; SDL ignores it otherwise
     for name in $(compgen -e | grep -E '^(SDL_|SteamVirtualGamepad|Steam(App|Game)Id$|SteamDeck$|SteamGamepadUI$|STEAM_|GAMESCOPE_|ENABLE_GAMESCOPE_WSI$|XDG_CURRENT_DESKTOP$|LSB_TEST_|LP_NUM_THREADS$)'); do
         desktop+=(--setenv "$name" "${!name}")
     done
