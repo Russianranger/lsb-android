@@ -46,8 +46,9 @@ def resolve(settings):
         process.wait()
         return False
 
-google = work/'google-mirror.xml'
-google.write_text('<settings><mirrors><mirror><id>google</id><mirrorOf>central</mirrorOf><url>'+mirrors[1]+'</url></mirror></mirrors></settings>\n')
+# Not named google: that is the repository for androidx in the project file, and one name stands for one server.
+google = work/'central-mirror.xml'
+google.write_text('<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>central</mirrorOf><url>'+mirrors[1]+'</url></mirror></mirrors></settings>\n')
 for attempt in range(4):
     if resolve(args.maven_settings or (google if attempt % 2 else None)): break
     print(f'Downloading the test dependencies failed (attempt {attempt+1} of 4).', flush=True)
