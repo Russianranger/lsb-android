@@ -42,11 +42,11 @@ jobs:
         if: steps.world.outputs.cache-hit != 'true'
         run: |
           mkdir -p out/world out/ccache
+          trap 'sudo chown -R "$(id -u):$(id -g)" out' EXIT
           docker run --rm --init -e CCACHE_DIR=/ccache -v "$PWD:/src:ro" -v "$PWD/out/world:/out" -v "$PWD/out/ccache:/ccache" \
             ubuntu:26.04 bash /src/deck/package/server.sh /src /out
-          sudo chown -R "$(id -u):$(id -g)" out
       - uses: actions/cache/save@v4
-        if: steps.world.outputs.cache-hit != 'true'
+        if: always() && steps.world.outputs.cache-hit != 'true'   # a late failure must not cost the compiled objects
         with:
           path: out/ccache
           key: deck-ccache-v1-${{ github.sha }}

@@ -7,6 +7,7 @@ revision=6d5a5137024e21602e37032f6e55a682971329be   # the same "supported solo s
 mkdir -p "$out" /state /server-run /server-logs /input /opt/lsb-server
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d
 bash "$src/server/bootstrap.sh"
+apt-get install -y --no-install-recommends zstd
 cp -a "$src/server/." /opt/lsb-server/
 
 python3 - "$revision" <<'PY'
