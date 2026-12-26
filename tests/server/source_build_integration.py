@@ -212,6 +212,14 @@ FROM_088_TO_090 = {
     'src/map/CMakeFiles/xi_map_lua.dir/lua/lua_battlefield.cpp.o',
     'src/map/CMakeFiles/xi_map_lua.dir/lua/luautils.cpp.o',
 }
+# Listening on this device only, and staying in the world while the device sleeps.
+FOR_THE_DECK = {
+    'src/login/CMakeFiles/xi_connect_lib.dir/connect_application.cpp.o', 'src/login/CMakeFiles/xi_connect_lib.dir/connect_engine.cpp.o',
+    'src/search/CMakeFiles/xi_search.dir/main.cpp.o', 'src/search/CMakeFiles/xi_search_lib.dir/search_application.cpp.o',
+    'src/search/CMakeFiles/xi_search_lib.dir/search_engine.cpp.o', 'src/profile/CMakeFiles/xi_profile_lib.dir/profile_engine.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/map_socket.cpp.o', 'src/map/CMakeFiles/xi_map_core.dir/map_session_container.cpp.o',
+    'src/map/CMakeFiles/xi_map_core.dir/time_server.cpp.o', 'src/world/CMakeFiles/xi_world_lib.dir/time_server.cpp.o',
+}
 NEW_IN_090 = {MODULE + 'handheld_items.cpp.o', MODULE + 'handheld_plans.cpp.o', MODULE + 'handheld_tactics.cpp.o',
               MODULE.replace('handheld_squad', 'handheld_pit') + 'handheld_pit.cpp.o'}
 
@@ -229,7 +237,7 @@ def build_with_installed_tools():
     return json.loads((SOURCE_BUILD / 'server/android-build.json').read_text())
 
 
-def compare_outputs(before, after, programs, changed, added):
+def compare_outputs(before, after, programs, changed, added, linked_again=('xi_map',)):
     objects, links = after
     known, linked = before
     assert objects.keys() - known.keys() == added, sorted(objects.keys() ^ known.keys())
@@ -237,7 +245,7 @@ def compare_outputs(before, after, programs, changed, added):
     rebuilt = {name for name in known if objects[name] != known[name]}
     relinked = sorted(name for name in links if links[name] != linked[name])
     assert rebuilt == changed, sorted(rebuilt ^ changed)
-    assert relinked == ['xi_map'], relinked
+    assert relinked == sorted(linked_again), relinked
     return dict(native_objects_reused=len(known) - len(rebuilt), native_objects_rebuilt=sorted(rebuilt),
                 native_objects_added=sorted(added), native_targets_relinked=relinked)
 
@@ -287,11 +295,11 @@ def incremental_solo_build(backend, programs, previous):
     assert after['workspace']['state'] == 'reusable' and after['selected']['expected_client'] == EXPECTED_CLIENT, after
     assert native_outputs(programs) == original
     (ARTIFACTS / 'logs/update-preview.json').write_text(json.dumps({'before_build': before, 'after_build': after}, indent=2))
-    upgrade = compare_outputs(baseline, original, programs, FROM_088_TO_090, NEW_IN_090)
+    upgrade = compare_outputs(baseline, original, programs, FROM_088_TO_090 | FOR_THE_DECK, NEW_IN_090, programs)
     upgrade.update(previous_solo_format=6, updated_solo_format=7, elapsed_seconds=updated['elapsed_seconds'], older_release=older_step)
     print('0.8.8 → 0.9.0 Step 2: ' + json.dumps(upgrade), flush=True)
     relinked = upgrade['native_targets_relinked']
-    assert updated['incremental']['rebuilt_programs'] == relinked
+    assert sorted(updated['incremental']['rebuilt_programs']) == relinked
     for name in programs:
         if name not in relinked:
             assert updated['binaries'][name] == previous['binaries'][name], name

@@ -15,7 +15,7 @@ packages=(
     # game: Wine's own dependencies and the graphics driver
     mesa-vulkan-drivers libvulkan1 vulkan-tools libx11-6 libxext6 libxrandr2 libxi6 libxcursor1 libxcomposite1
     libxinerama1 libxxf86vm1 libxrender1 libxfixes3 libgl1 libegl1 libfreetype6 libfontconfig1 libpulse0
-    libasound2t64 libsdl2-2.0-0 libudev1 libgnutls30t64 x11-utils xauth
+    libasound2t64 libsdl2-2.0-0 libxtst6 libudev1 libgnutls30t64 x11-utils xauth
     # launcher
     python3-cairo fonts-dejavu-core fonts-noto-core
     # used when the host has no bubblewrap of its own
