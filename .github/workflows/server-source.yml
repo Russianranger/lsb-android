@@ -2,6 +2,8 @@ name: Server source compilation
 
 on:
   push:
+    # The Steam Deck branch builds its own x86-64 server. Start this one by hand there.
+    branches-ignore: [Steam-deck]
     paths:
       - 'server/**'
       - 'tests/server/**'

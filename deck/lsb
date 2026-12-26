@@ -1,0 +1,170 @@
+#!/bin/bash
+# LSB on SteamOS. Everything lives in one folder that can move. No root, no pacman, nothing outside the folder.
+#
+#   <folder>/lsb                    starts this file of the current version
+#   <folder>/app/<version>/         launcher, server tools and client tools; `current` points to one of them
+#   <folder>/lib/                   the shared Ubuntu runtime, Wine and the compiled world, each unpacked once
+#   <folder>/data/                  the world, the game, backups and settings; updates never touch it
+#
+# Steam starts this script. The world gets its own systemd user unit, because Steam ends a game by killing its
+# whole process tree. The launcher and the game stay inside that tree, because that is how Game Mode decides
+# which windows belong to the running game.
+set -u
+app=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); home=$(cd "$app/../.." && pwd); data=$home/data
+component() { sed -n "s/^$1 \([A-Za-z0-9._-]*\) .*/\1/p" "$app/components.txt"; }
+runtime=$home/lib/$(component runtime); wine=$home/lib/$(component wine); build=$home/lib/$(component world)
+world=$data/world; game=$data/game; run=$data/launcher/run; logs=$data/launcher/logs
+unit=lsb-world
+unset LD_PRELOAD LD_LIBRARY_PATH   # Steam's overlay and old runtime libraries
+umask 077
+
+die() { echo "LSB: $*" >&2; exit 1; }
+[ -x "$runtime/usr/bin/python3" ] || die "the folder is incomplete. Run install.sh again; your world and game files stay as they are."
+bwrap=$(command -v bwrap || true); [ -n "$bwrap" ] || bwrap=$app/deck/bwrap-from-runtime
+mkdir -p "$world"/{state/source-build/server,run,logs,tmp} "$game"/{prefix,session,logs,tmp,client} "$run" "$logs" "$data"/{launcher/tmp,backups}
+
+# --- Sandboxes: the same constant folders that the app's PRoot mounts on Android ---------------------------------
+common=(--unshare-user --uid 0 --gid 0 --unshare-pid --unshare-uts --hostname lsb-deck --dev /dev --proc /proc --ro-bind /sys /sys --tmpfs /run
+        --clearenv --setenv HOME /tmp --setenv USER root --setenv LANG C.UTF-8 --setenv TMPDIR /tmp --setenv PYTHONUNBUFFERED 1 --setenv PYTHONDONTWRITEBYTECODE 1
+        --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+for file in /etc/resolv.conf /etc/localtime; do
+    real=$(readlink -f "$file") && [ -r "$real" ] && common+=(--ro-bind "$real" "$file")
+done
+if [ -r "${SSL_CERT_FILE:-}" ]; then common+=(--ro-bind "$SSL_CERT_FILE" /run/certificates.pem --setenv SSL_CERT_FILE /run/certificates.pem); fi
+for name in HTTPS_PROXY https_proxy NO_PROXY no_proxy; do [ -n "${!name:-}" ] && common+=(--setenv "$name" "${!name}"); done
+
+world_sandbox() {
+    "$bwrap" --ro-bind "$runtime" / "${common[@]}" --unshare-ipc --bind "$world/tmp" /tmp \
+        --bind "$world/state" /state --ro-bind "$build" /state/source-build/server --bind "$world/run" /server-run --bind "$world/logs" /server-logs \
+        --ro-bind "$app/server" /opt/lsb-server --chdir /state "$@"
+}
+
+desktop=()   # screen, sound and controller, and what Steam and Game Mode tell a game
+desktop_access() {
+    local path name
+    desktop=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix --setenv DISPLAY "${DISPLAY:-:0}" --ro-bind-try /run/udev /run/udev)
+    for path in /dev/dri /dev/input /dev/uinput /dev/ntsync /dev/shm; do desktop+=(--dev-bind-try "$path" "$path"); done
+    for path in /dev/hidraw*; do [ -e "$path" ] && desktop+=(--dev-bind-try "$path" "$path"); done
+    if [ -S "${XDG_RUNTIME_DIR:-}/pulse/native" ]; then desktop+=(--bind "$XDG_RUNTIME_DIR/pulse/native" /run/pulse.sock --setenv PULSE_SERVER unix:/run/pulse.sock); fi
+    if [ -r "${XAUTHORITY:-}" ]; then desktop+=(--ro-bind "$XAUTHORITY" /run/xauthority --setenv XAUTHORITY /run/xauthority); fi
+    for name in $(compgen -e | grep -E '^(SDL_|SteamVirtualGamepad|Steam(App|Game)Id$|SteamDeck$|SteamGamepadUI$|STEAM_|GAMESCOPE_|ENABLE_GAMESCOPE_WSI$|XDG_CURRENT_DESKTOP$|LSB_TEST_|LP_NUM_THREADS$)'); do
+        desktop+=(--setenv "$name" "${!name}")
+    done
+}
+
+game_sandbox() {
+    "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" --bind "$game/tmp" /tmp "${desktop[@]}" \
+        --bind "$game/prefix" /prefix --bind "$game/session" /session --bind "$game/logs" /logs --bind "$game/client" /client \
+        --ro-bind "$app/runtime" /opt/lsb --ro-bind "$app/probe" /probe --ro-bind "$wine" /opt/wine --chdir /probe "$@"
+}
+
+launcher_sandbox() {
+    local path places=(--tmpfs /home)
+    for path in "$HOME" /run/media /mnt /media; do [ -d "$path" ] && places+=(--bind "$path" "$path"); done
+    "$bwrap" --die-with-parent --ro-bind "$runtime" / "${common[@]}" --bind "$data/launcher/tmp" /tmp "${desktop[@]}" "${places[@]}" \
+        --bind "$data" /data --ro-bind "$app" /opt/lsb-deck --setenv LSB_HOME "$home" --setenv LSB_USER_HOME "$HOME" --chdir /opt/lsb-deck/deck "$@"
+}
+
+# --- The world, outside of Steam's reach --------------------------------------------------------------------------
+world_active() { systemctl --user is-active -q "$unit"; }
+
+world_start() {
+    world_active && return 0
+    systemctl --user reset-failed "$unit" 2>/dev/null
+    printf '{"action":"start"}\n' > "$world/run/request.json"; rm -f "${world:?}/run/stop" "${world:?}/run/status.json"
+    # Stop through the file that manager.py watches, then wait. A signal would end the sandbox before the world is saved.
+    systemd-run --user --quiet --collect --unit="$unit" --description='LSB world' \
+        --property=KillMode=mixed --property=TimeoutStopSec=900 --property=StandardOutput="truncate:$world/logs/supervisor.log" --property=StandardError=inherit \
+        --property=ExecStop="/bin/bash -c 'touch \"$world/run/stop\"; while kill -0 \$MAINPID 2>/dev/null; do sleep .2; done'" \
+        "$app/deck/lsb" _world
+}
+
+# --- Work for the launcher: one long job at a time, with its exit code in run/job-<id>.exit -----------------------
+start_job() {   # start_job <id> <world|game> <secret|plain>
+    local id=$1 kind=$2 input=/dev/null
+    [ "$3" = secret ] && input=$run/secret
+    (
+        trap - TERM INT HUP
+        if [ "$kind" = world ]; then rm -f "${world:?}/run/stop"; world_sandbox /usr/bin/python3 /opt/lsb-server/manager.py
+        else rm -f "${game:?}/session/stop"; game_sandbox /usr/bin/python3 /opt/lsb/supervisor.py; fi < "$input" > "$logs/job-$kind.log" 2>&1
+        code=$?; echo "$code" > "$run/job-$id.new"; mv -f "$run/job-$id.new" "$run/job-$id.exit"
+    ) 8>&- 9>&- &
+    jobs_running+=($!)
+}
+
+answer() { printf '%s\n' "$2" > "$run/$1.new"; mv -f "$run/$1.new" "$run/$1.answer"; }
+
+obey() {   # one line from the launcher
+    local verb=$1; shift
+    case $verb in
+    world-start) if world_start > "$logs/world-start.log" 2>&1; then answer world-start ok; else answer world-start failed; fi;;
+    world-stop)  systemctl --user stop --no-block "$unit" 2>/dev/null;;
+    job)         start_job "$1" "$2" "$3";;
+    add-to-steam)
+        if command -v steamos-add-to-steam > /dev/null && steamos-add-to-steam "$home/LSB.desktop" > "$logs/add-to-steam.log" 2>&1 8>&- 9>&-; then answer add-to-steam ok; else answer add-to-steam failed; fi;;
+    update)      ( bash "$app/deck/install.sh" --folder "$home" --status "$run/update.txt" "$@" > "$logs/update.log" 2>&1 < /dev/null; echo "exit $?" >> "$run/update.txt" ) 8>&- 9>&- & jobs_running+=($!);;
+    *)           echo "Unknown request: $verb" >&2;;
+    esac
+}
+
+finish() {   # also after Steam's "Exit game", so nothing here may wait for long
+    trap '' TERM INT HUP
+    touch "$game/session/stop"
+    if ! world_active; then touch "$world/run/stop"; fi   # a preparation job, if there is one
+    [ -n "${ui:-}" ] && kill -TERM "$ui" 2>/dev/null
+    systemctl --user stop --no-block "$unit" 2>/dev/null
+    local pid try; for pid in ${jobs_running[@]+"${jobs_running[@]}"}; do
+        for try in {1..25}; do kill -0 "$pid" 2>/dev/null || continue 2; sleep .2; done
+        pkill -TERM -P "$pid" 2>/dev/null
+    done
+    exit "${1:-0}"
+}
+
+shortcuts() {   # one entry in the desktop's menu; its file beside this one is also what Steam gets
+    local safe=$home menu=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+    safe=${safe//\\/\\\\}; safe=${safe//\"/\\\"}; safe=${safe//\$/\\\$}; safe=${safe//\`/\\\`}
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=LSB' 'GenericName=Final Fantasy XI on your own world' "Exec=\"$safe/lsb\"" "Path=$home" \
+        "Icon=$home/app/current/deck/icon.png" 'Categories=Game;' 'Terminal=false' > "$home/LSB.desktop"
+    chmod +x "$home/LSB.desktop"; mkdir -p "$menu" && cp -f "$home/LSB.desktop" "$menu/lsb-deck.desktop"
+}
+
+launcher() {
+    grep -qF "Path=$home" "$home/LSB.desktop" 2>/dev/null || shortcuts   # the folder has moved
+    # The lock is the world's proof that somebody is still here. The kernel drops it with this process.
+    exec 9>"$world/run/owner.lock"; flock -w 3 9 || die 'already running'
+    rm -f "${run:?}"/{control,secret} "${run:?}"/*.{exit,answer,new}; mkfifo "$run/control" "$run/secret"; exec 8<>"$run/control"
+    desktop_access; jobs_running=(); ui=''
+    trap 'finish 0' TERM INT HUP
+    local line code crashes=0 started
+    while :; do
+        started=$SECONDS
+        launcher_sandbox /usr/bin/python3 -m launcher "$@" > "$logs/launcher.log" 2>&1 < /dev/null 8>&- 9>&- & ui=$!
+        while kill -0 "$ui" 2>/dev/null; do
+            if IFS= read -r -t 0.5 -u 8 line; then
+                set -f; obey $line; set +f   # the launcher sends plain words
+            fi
+        done
+        wait "$ui"; code=$?; ui=''
+        case $code in
+        0)  finish 0;;
+        75) trap - TERM INT HUP; exec "$home/lsb" "$@";;   # an update is ready
+        esac
+        cp -f "$logs/launcher.log" "$logs/launcher-crash.log"
+        [ $((SECONDS - started)) -gt 60 ] && crashes=0
+        crashes=$((crashes + 1)); [ $crashes -lt 4 ] || { tail -n 20 "$logs/launcher-crash.log" >&2; finish 1; }
+    done
+}
+
+case "${1:-launcher}" in
+_world)      exec 7>"$world/run/world.lock"; flock -n 7 || die 'the world is already running'; world_sandbox /usr/bin/python3 /opt/lsb-server/manager.py;;
+launcher)    [ $# = 0 ] || shift; launcher "$@";;
+world-start) rm -f "${world:?}/run/owner.lock"; world_start;;   # no launcher to watch: runs until world-stop
+world-stop)  systemctl --user stop "$unit";;
+status)      systemctl --user is-active "$unit"; cat "$world/run/status.json" 2>/dev/null;;
+world)       shift; world_active && die 'stop the world first'; printf '%s\n' "$1" > "$world/run/request.json"; rm -f "${world:?}/run/stop" "${world:?}/run/status.json"; world_sandbox /usr/bin/python3 /opt/lsb-server/manager.py;;
+game)        shift; desktop_access; rm -f "${game:?}/session/stop"; printf '%s\n' "$1" > "$game/session/request.json"; game_sandbox /usr/bin/python3 /opt/lsb/supervisor.py;;
+shell)       shift; kind=$1; shift; desktop_access; "${kind}_sandbox" "$@";;
+shortcuts)   shortcuts;;
+version)     cat "$app/VERSION";;
+*)           echo 'usage: lsb [launcher | world-start | world-stop | status | version]' >&2; exit 2;;
+esac

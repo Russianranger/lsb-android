@@ -65,7 +65,7 @@ for folder, folders, files in os.walk(root):
             os.unlink(path)
             os.symlink(os.path.relpath(inside, folder), path)
 PY
-tar -C "$root" --sort=name --mtime='2026-01-01 00:00Z' --owner=0 --group=0 --numeric-owner --no-acls --no-xattrs -cf - . \
+tar -C "$out" --sort=name --mtime='2026-01-01 00:00Z' --owner=0 --group=0 --numeric-owner --no-acls --no-xattrs -cf - root \
     | zstd -q -T0 "-${LSB_ZSTD_LEVEL:-19}" -o "$out/runtime.tar.zst" -f
 du -sm "$root" | cut -f1 > "$out/runtime.mb"
 ls -l "$out/runtime.tar.zst"

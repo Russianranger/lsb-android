@@ -234,6 +234,10 @@ def _pins(root, identity, declared, cancelled):
     identity = identity if isinstance(identity, dict) else {}
     repository, commit = identity.get('repository', ''), identity.get('commit', '')
     if isinstance(repository, str) and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository) and isinstance(commit, str) and re.fullmatch(r'[0-9a-fA-F]{40}', commit):
+        for catalog in COMPATIBILITY:
+            # The gitlinks of this exact commit are known: a cached map set then needs no network at all.
+            if catalog['source'] == repository + '@' + commit.lower() and all(name in catalog['pins'] for name in declared):
+                return {name: dict(commit=catalog['pins'][name], provenance='selected-source-gitlink') for name in declared}
         entries = _tree(repository, commit, cancelled)
         result = {}
         for name in declared:

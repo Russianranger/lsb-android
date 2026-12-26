@@ -82,3 +82,31 @@ jobs:
           path: out/runtime
           compression-level: 0
           retention-days: 14
+
+  # Everything that a Deck needs, as the files that install.sh unpacks.
+  package:
+    needs: [world, runtime]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: deck-world
+          path: out/world
+      - uses: actions/download-artifact@v4
+        with:
+          name: deck-runtime
+          path: out/runtime
+      - name: Compile the Windows helpers and put the package together
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686-posix zstd
+          python3 scripts/build-launcher.py
+          python3 deck/package/assemble.py --world out/world --runtime out/runtime --out out/deck --build ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LSB-Deck
+          path: out/deck
+          compression-level: 0
+          retention-days: 30
