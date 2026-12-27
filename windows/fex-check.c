@@ -55,6 +55,24 @@ static int arithmetic(int mode) {
         (unsigned long long)((sleep_after.QuadPart-sleep_before.QuadPart)*1000000/frequency.QuadPart));
     return 0;
 }
+/* A wake-up can get lost under FEX, and the thread would sleep on for good. The app's library
+ * ends such a wait (native/wine-wakeups.c). Nobody wakes this one. A helper does after two
+ * seconds, so that the check itself cannot stop here without the library. */
+static LONG (WINAPI *wake)(HANDLE);
+static HANDLE awake;
+static DWORD WINAPI helper(void *thread){if(WaitForSingleObject(awake,2000)==WAIT_TIMEOUT)wake(thread);return 0;}
+static void lost_wakeup(void) {
+    HMODULE ntdll=GetModuleHandleW(L"ntdll.dll");
+    LONG (WINAPI *wait)(const void*,const LARGE_INTEGER*)=(void*)GetProcAddress(ntdll,"NtWaitForAlertByThreadId");
+    wake=(void*)GetProcAddress(ntdll,"NtAlertThreadByThreadId");awake=CreateEventW(NULL,TRUE,FALSE,NULL);
+    HANDLE thread=wait&&wake&&awake?CreateThread(NULL,0,helper,(void*)(uintptr_t)GetCurrentThreadId(),0,NULL):NULL;
+    if(!thread)return;
+    LARGE_INTEGER frequency,before,after;unsigned ms=0;QueryPerformanceFrequency(&frequency);
+    /* An old wake-up can still be there. It ends the wait at once and says nothing. */
+    for(int i=0;i<3&&ms<20;i++){QueryPerformanceCounter(&before);wait(NULL,NULL);QueryPerformanceCounter(&after);ms=(unsigned)((after.QuadPart-before.QuadPart)*1000/frequency.QuadPart);}
+    SetEvent(awake);WaitForSingleObject(thread,3000);CloseHandle(thread);
+    printf("LSB_FEX_WAKE ended_ms=%u\n",ms);
+}
 int wmain(int argc,wchar_t **argv) {
     if(argc!=3&&argc!=4)return 26;
     int mode=!wcscmp(argv[1],L"1");
@@ -80,6 +98,7 @@ int wmain(int argc,wchar_t **argv) {
         printf("LSB_FEX_ENV child=1 hash=%016llx PASS\n",(unsigned long long)actual);
         return arithmetic(mode);
     }
+    lost_wakeup();
     /* Exercise the same CreateProcess/inherited environment boundary as the loader. */
     wchar_t command[160];swprintf(command,160,L"\"P:\\fex-check.exe\" %d %016llx --child",mode,(unsigned long long)expected);
     STARTUPINFOW startup={0};PROCESS_INFORMATION child={0};startup.cb=sizeof(startup);

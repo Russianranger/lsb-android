@@ -29,7 +29,7 @@ def fetch(name):
  raise RuntimeError('Cannot retrieve pinned '+name+': '+str(last))
 def main():
  import subprocess
- subprocess.run(["python3",str(ROOT/"scripts/build-gamepad.py")],check=True)
+ subprocess.run(["python3",str(ROOT/"scripts/build-preloads.py")],check=True)
  p=argparse.ArgumentParser();p.add_argument('--release',action='store_true');a=p.parse_args()
  OUT.mkdir(parents=True,exist_ok=True)
  names=['turnip.so','turnip-26.0.0.so','vulkan-probe','libasound_module_pcm_trasc.so','audio-bundle.json','wineserver','wineserver-patch.json']

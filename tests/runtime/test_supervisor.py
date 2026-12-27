@@ -1,4 +1,4 @@
-import importlib.util,json,pathlib,tempfile,unittest,uuid,io,time,hashlib
+import importlib.util,json,pathlib,sys,tempfile,unittest,uuid,io,time,hashlib
 from unittest.mock import patch,Mock
 spec=importlib.util.spec_from_file_location('supervisor',pathlib.Path(__file__).resolve().parents[2]/'runtime/supervisor.py');module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
 class Contracts(unittest.TestCase):
@@ -408,6 +408,38 @@ class Contracts(unittest.TestCase):
     self.assertEqual((dest/'d3d8.dll').read_bytes(),b'd3d8');self.assertEqual((dest/'d3d9.dll').read_bytes(),b'd3d9')
     self.assertEqual(s.status.call_args.kwargs['dxvk_selected'],'2.5.3');self.assertIn('dxvk_fallback',s.state)
     self.assertEqual(s.env['DXVK_STATE_CACHE_PATH'],str(prefix/'lsb-cache'))
+ def graphics_check_fixture(self,folder,script):
+  """The real spawn, wait and log code with a small program in place of the graphics test."""
+  s=object.__new__(module.Supervisor);s.engine='fex';s.req={'dxvk_version':'2.7.1'};s.env=dict(module.os.environ);s.state={'vulkan':{'device':'fixture'}};s.children=[];s.logs=[];s.private_output=False
+  s.status=Mock(side_effect=lambda phase=None,**fields:s.state.update(fields));s.stopped=Mock();s.install_dxvk=Mock()
+  s.wine_command=Mock(side_effect=lambda *a:[sys.executable,'-c','import pathlib,sys,time;runs=pathlib.Path(sys.argv[1]);runs.write_text(runs.read_text()+"x");run=len(runs.read_text());'
+   'print("LSB_GRAPHICS_STAGE mode=warmup stage=present frame=2 edge=before",flush=True);'+script,str(folder/'runs')])
+  (folder/'runs').write_text('');return s
+ def test_stuck_graphics_test_is_repeated_and_a_failed_one_is_not(self):
+  bundle={'files':{n:'0' for n in ('dxvk-2.7.1-d3d8.dll','dxvk-2.7.1-d3d9.dll','dxvk-d3d8.dll','dxvk-d3d9.dll')}}
+  with tempfile.TemporaryDirectory() as t,patch.object(module,'LOGS',pathlib.Path(t)),patch.object(module,'PROBE',pathlib.Path(t)):
+   folder=pathlib.Path(t);runs=lambda:len((folder/'runs').read_text())
+   s=self.graphics_check_fixture(folder,'time.sleep(60 if run==1 else 0)');real=s.graphics_check
+   s.graphics_check=lambda log,label,limit,*a,**k:real(log,label,3,*a,**k) # 1, 1 and 3 seconds
+   s.select_dxvk(bundle)
+   self.assertEqual((s.state['dxvk_selected'],runs()),('2.7.1',2));self.assertNotIn('dxvk_fallback',s.state)
+   self.assertEqual(s.state['graphics_check_stuck'],[{'log':'dxvk-compatibility.log','seconds':1,'stage':'mode=warmup stage=present frame=2 edge=before'}])
+   self.assertIn('Trying it again',s.status.call_args_list[0].kwargs['message']);self.assertNotIn('message',s.state)
+   self.assertTrue(all(p.poll() is not None for p in s.children))
+   s=self.graphics_check_fixture(folder,'time.sleep(60)');real2=s.graphics_check;s.graphics_check=lambda log,label,limit,*a,**k:real2(log,label,3,*a,**k)
+   s.select_dxvk(bundle)
+   self.assertEqual((s.state['dxvk_selected'],runs(),len(s.state['graphics_check_stuck'])),('2.5.3',3,3));self.assertIn('timed out',s.state['dxvk_fallback']);self.assertNotIn('message',s.state)
+   self.assertTrue(all(p.poll() is not None for p in s.children))
+   s=self.graphics_check_fixture(folder,'sys.exit(7)');s.select_dxvk(bundle)
+   self.assertEqual((s.state['dxvk_selected'],runs(),s.state['graphics_check_stuck']),('2.5.3',1,[]));self.assertIn('exited with code 7',s.state['dxvk_fallback'])
+ def test_failed_graphics_test_does_not_blame_the_syscall_filter(self):
+  with tempfile.TemporaryDirectory() as t,patch.object(module,'LOGS',pathlib.Path(t)):
+   for cause in ('dxvk','tuning'):
+    s,_=self.syscall_trial_fixture(pathlib.Path(t))
+    if cause=='dxvk':s.state.update(dxvk_selected='2.5.3',dxvk_fallback='DXVK 2.7.1 draw and presentation check timed out')
+    else:s.state['graphics_tuning']={'active':{'dxvk_two_compilers':False},'fallback':'Graphics tuning draw and presentation check timed out'}
+    with self.assertRaises(RuntimeError) as failed:s.configure_performance_trial()
+    self.assertRegex(str(failed.exception),'^The graphics test did not pass, so the game was not started. Start it again.');self.assertTrue(s.status.call_args.kwargs['performance_trial']['launch_blocked'])
  def test_upload_failure_preserves_gamepad_preload(self):
   with tempfile.TemporaryDirectory() as t,patch.object(module,'BUNDLE',pathlib.Path(t)):
    s=object.__new__(module.Supervisor);s.engine="box64";s.env={'LD_PRELOAD':'/opt/lsb/liblsb-gamepad.so'};s.req={'shm_upload':True};s.state={};s.status=Mock();s.spawn=Mock()

@@ -249,6 +249,22 @@ class Supervisor:
             if deadline is not None and time.monotonic()>deadline:raise RuntimeError(label+' timed out; export Diagnostics')
             time.sleep(.15)
         if proc.returncode not in accepted:raise RuntimeError(label+' exited with code '+str(proc.returncode)+'; export Diagnostics')
+    def graphics_check(self,log,label,limit,*arguments,**output):
+        """The app's own graphics test. A test that gets stuck says little about the driver, so it
+        is stopped and started again, up to three times. A test that fails is not repeated."""
+        stuck=self.state.setdefault('graphics_check_stuck',[])
+        for seconds in (limit//3,limit//2,limit):
+            proc=self.spawn(self.wine_command('P:\\graphics-check.exe',*arguments),log,**output)
+            try:
+                self.wait(proc,seconds,label);self.state.pop('message',None);return
+            except RuntimeError:
+                self.state.pop('message',None)
+                if proc.poll() is not None:raise
+                os.killpg(proc.pid,signal.SIGKILL);proc.wait();self.logs[-1].thread.join(3)
+                stage=re.findall(r'^LSB_GRAPHICS_STAGE (mode=\w+ stage=\w+ frame=\d+ edge=\w+)',(LOGS/log).read_text(errors='replace'),re.M)
+                stuck.append({'log':log,'seconds':seconds,'stage':stage[-1] if stage else 'none'})
+                if seconds==limit:raise
+                self.status(message='The graphics test got stuck. Trying it again.')
     def wine(self,args,timeout=180,label='Wine setup'):
         self.wait(self.spawn(self.wine_command(*args),'wine-setup.log'),timeout,label)
     def prepare_prefix(self,ready):
@@ -359,14 +375,10 @@ class Supervisor:
         requested=self.req.get('dxvk_version','2.5.3');version=requested
         self.install_dxvk(version)
         if version=='2.7.1':
-            proc=None
             try:
-                proc=self.spawn(self.wine_command('P:\\graphics-check.exe'),'dxvk-compatibility.log')
-                self.wait(proc,45,'DXVK 2.7.1 draw and presentation check')
+                self.graphics_check('dxvk-compatibility.log','DXVK 2.7.1 draw and presentation check',45)
                 self.state['dxvk_compatibility']='eight D3D8 draw/present frames passed'
             except RuntimeError as error:
-                if proc is not None and proc.poll() is None:
-                    os.killpg(proc.pid,signal.SIGKILL);proc.wait()
                 version='2.5.3';self.install_dxvk(version)
                 self.state['dxvk_fallback']=str(error)
         self.status(dxvk_requested=requested,dxvk_selected=version,
@@ -388,7 +400,6 @@ class Supervisor:
         if not any(active.values()):
             self.status(graphics_tuning=report);return
         previous={key:self.env.get(key) for key in ('TU_DEBUG','DXVK_CONFIG')}
-        proc=None
         try:
             # No noconform/nosync/relaxed-memory flags. Sysmem still renders on
             # Adreno; it bypasses Turnip's tile-memory render-pass selection.
@@ -397,8 +408,7 @@ class Supervisor:
             if active['dxvk_two_compilers']:options.append('dxvk.numCompilerThreads = 2')
             if active['dxvk_staged_buffers']:options.append('d3d9.allowDirectBufferMapping = False')
             if any(options):self.env['DXVK_CONFIG']=';'.join(filter(None,options))
-            proc=self.spawn(self.wine_command('P:\\graphics-check.exe',*(['--pixels'] if active['dxvk_staged_buffers'] else [])),'graphics-tuning.log',fixed_output=True)
-            self.wait(proc,45,'Graphics tuning draw and presentation check')
+            self.graphics_check('graphics-tuning.log','Graphics tuning draw and presentation check',45,*(['--pixels'] if active['dxvk_staged_buffers'] else []),fixed_output=True)
             self.logs[-1].thread.join(3)
             log=(LOGS/'graphics-tuning.log').read_text(errors='replace')
             if active['dxvk_staged_buffers']:
@@ -415,8 +425,6 @@ class Supervisor:
                               and 'DXVK: Graphics pipeline libraries supported' in log,
                           buffer_upload='staged' if active['dxvk_staged_buffers'] else 'default')
         except (OSError,ValueError,RuntimeError) as error:
-            if proc is not None and proc.poll() is None:
-                os.killpg(proc.pid,signal.SIGKILL);proc.wait()
             for key,value in previous.items():
                 if value is None:self.env.pop(key,None)
                 else:self.env[key]=value
@@ -468,11 +476,10 @@ class Supervisor:
             'gpl_fast':'dxvk.enableGraphicsPipelineLibrary = True',
         }[trial]
         workers=1 if trial=='one_compiler' else 2
-        previous=self.env.get('DXVK_CONFIG');proc=None
+        previous=self.env.get('DXVK_CONFIG')
         try:
             self.env['DXVK_CONFIG']=';'.join(filter(None,(previous,option)))
-            proc=self.spawn(self.wine_command(r'P:\graphics-check.exe','--pixels'),'performance-trial.log',fixed_output=True)
-            self.wait(proc,60,'Performance trial pixel check')
+            self.graphics_check('performance-trial.log','Performance trial pixel check',60,'--pixels',fixed_output=True)
             self.logs[-1].thread.join(3)
             log=(LOGS/'performance-trial.log').read_text(errors='replace')
             modes=re.findall(r'^LSB_D3D8_PIXELS mode=(swvp|hwvp) frames=4 samples=64 PASS\s*$',log,re.M)
@@ -498,8 +505,6 @@ class Supervisor:
                 report.update(pipeline_mode='GPL base pipelines; background optimized variants disabled',
                               tradeoff='May reduce GPU throughput and retain more base pipelines')
         except (OSError,ValueError,RuntimeError) as error:
-            if proc is not None and proc.poll() is None:
-                os.killpg(proc.pid,signal.SIGKILL);proc.wait()
             if previous is None:self.env.pop('DXVK_CONFIG',None)
             else:self.env['DXVK_CONFIG']=previous
             report['fallback']=str(error)
@@ -572,6 +577,9 @@ class Supervisor:
                 or baseline.get('turnip_sysmem') or baseline.get('dxvk_staged_buffers')):
             report.update(launch_blocked=True,note='Active host filtering requires the confirmed FEX/DXVK 2.7.1 two-worker baseline, no graphics trial and past experiments off')
             self.status(**{status_key:report})
+            if self.state.get('dxvk_fallback') or self.state.get('graphics_tuning',{}).get('fallback'):
+                # No setting changed. The graphics test had another result than before.
+                raise RuntimeError('The graphics test did not pass, so the game was not started. Start it again. Only if this keeps coming back, turn off Runtime syscall filtering')
             raise RuntimeError('Syscall-filter baseline changed; disable Runtime syscall filtering and relaunch')
         report.update(compiler_threads=2,check='Host preflight and actual launch activation confirmed; two-worker graphics baseline retained')
         self.status(**{status_key:report})
@@ -579,9 +587,8 @@ class Supervisor:
     def check_graphics_pixels(self):
         # Standalone Windows checks only: finite readbacks must not add frame
         # synchronization or recurring observation to the real game launch.
-        proc=self.spawn(self.wine_command(r'P:\graphics-check.exe','--pixels'),'graphics-pixels.log',fixed_output=True)
         self.status(graphics_pixels={'format':1,'passed':False,'log':'graphics-pixels.log'})
-        self.wait(proc,60,'D3D8 texture, geometry and render-target pixel check')
+        self.graphics_check('graphics-pixels.log','D3D8 texture, geometry and render-target pixel check',60,'--pixels',fixed_output=True)
         self.logs[-1].thread.join(3)
         log=(LOGS/'graphics-pixels.log').read_text(errors='replace')
         modes=re.findall(r'^LSB_D3D8_PIXELS mode=(swvp|hwvp) frames=4 samples=64 PASS\s*$',log,re.M)
@@ -654,6 +661,9 @@ class Supervisor:
         self.start_native_surface()
         if self.req.get('gamepad',False):
             self.env.update(LD_PRELOAD=str(BUNDLE/'liblsb-gamepad.so'),LSB_GAMEPAD_STATE=str(SESSION/'gamepad.bin'))
+        if self.engine=='fex' and (BUNDLE/'liblsb-wakeups.so').is_file():
+            # FEX can lose a wake-up that was meant for the game. See native/wine-wakeups.c.
+            self.env['LD_PRELOAD']=' '.join(filter(None,[self.env.get('LD_PRELOAD'),str(BUNDLE/'liblsb-wakeups.so')]))
         self.status('preparing_prefix',display_ready=True)
         # Setup uses Wine's own defaults, without loading native DXVK before system files exist.
         marker=PREFIX/'lsb-prefix-ready.json'

@@ -93,6 +93,9 @@ def main():
             if req['engine']=='fex':
                 assert result['fex_arithmetic']['mode']==('strict64' if cycle==1 else 'full80'),result
                 assert result['fex_cpu_features']==dict(three_dnow=False,sse2=True,windows_api_matches_cpuid=True,parent_child_agree=True),result
+                # A wait that nobody answers has to end by itself, soon, and because of the app's library.
+                assert result['fex_lost_wakeups']['ended_by_app'] and 40<=result['fex_lost_wakeups']['wait_ms']<1800,result
+                if cycle==1:print('PASS: a thread that nobody wakes comes back after',result['fex_lost_wakeups']['wait_ms'],'ms; stuck graphics tests:',result.get('graphics_check_stuck',[]),flush=True)
             if cycle==1:assert result.get('native_surface_requested') and 'native_surface_fallback' not in result,result
             assert probe['key_events']>0 and probe['pointer_events']>0,probe
             assert probe['bits']==32 and probe['registry32'] and probe['com'] and probe['audio_submitted'],probe
