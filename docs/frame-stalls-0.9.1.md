@@ -17,7 +17,7 @@ One session with 0.9.1, 221 seconds and 4,328 frames, on a Thor with a broken fa
 
 **Why it is so slow here.** For each network interface, Wine tries to open two system files. Inside PRoot, every attempt stops the process several times, even if Android then refuses it. In the same runtime on a fast ARM server, one call takes 0.4 ms without PRoot, 1.2 ms inside PRoot, and 6.8 ms there with 21 interfaces. Android devices usually have many of them, most of them virtual, and a handheld's processor needs longer for each stop. How many the Thor has is not known.
 
-**Why the profile did not name it.** The library had looked the function up by name before the profile was ready, so its time looked like the library's own code. Since 0.10.0 the profile says whether a stretch without calls was work or a wait. 0.10.0 also looked for such functions in the game's own memory. The first session with that crashed, so [0.10.1 leaves the game's memory alone](client-start-0.10.1.md#the-crash-with-find-frame-stalls).
+**Why the profile did not name it.** The library had looked the function up by name before the profile was ready, so its time looked like the library's own code. Since 0.10.0 the profile says whether a stretch without calls was work or a wait. 0.10.0 also looked for such functions in the game's own memory. That changed numbers in the game's code as well and crashed it, so [0.10.1 leaves the game's memory alone](client-start-0.10.1.md#the-crash-with-find-frame-stalls).
 
 [What 0.10.0 does about it](frame-rate-0.10.0.md#fewer-trips-to-wines-server)
 

@@ -4,9 +4,13 @@ Work on `fix/client-start`, which starts from `main` with 0.10.0.
 
 [What happened, the evidence, how it is checked](client-start-0.10.1.md) · [Release notes](RELEASE-NOTES-0.10.1.md) · [Test route](TESTING-0.10.1.md)
 
-**State.** On the Thor, 0.10.0 ran one good session at 60 FPS. One start then stopped in the app's graphics test, and one session with **Find frame stalls** crashed. The stuck test is understood, reproduced on ARM and fixed. The crash is not proven. The recorder no longer writes into the game's data, and `last_error` in `frame-rate.json` names the place if it happens again.
+**State.** On the Thor, 0.10.0 ran one good session at 60 FPS. One start then stopped in the app's graphics test, and one session with **Find frame stalls** crashed. Both causes are found and repaired. `last_error` in `frame-rate.json` names the place if the game stops by itself again.
 
-**One wake-up flag per thread, shared by FEX and the program.** Wine's `RtlWaitOnAddress` takes any wake-up as its own. FEX's locks on Windows are Wine's, so a wait inside FEX can use up the one that was meant for the program. `native/wine-wakeups.c` puts an end to every such wait. It replaces `syscall()` for Wine's `ntdll.so` alone and must be loaded in every process of a FEX session. A cleaner repair belongs into Wine or FEX, and would need a new runtime download. Whoever builds the next runtime should check there first.
+**Never search the client's modules for values to change.** The code of `FFXiMain.dll` is writable while it runs. The recorder of 0.10.0 looked there for function addresses and overwrote numbers in the middle of instructions: three wrong places in the official module of 2018, and none that was meant. Import slots and method tables are safe, because their place is known.
+
+**One wake-up flag per thread, shared by FEX and the program.** Wine's `RtlWaitOnAddress` takes any wake-up as its own. FEX's locks on Windows are Wine's, so a wait inside FEX can use up the one that was meant for the program. `native/wine-wakeups.c` puts an end to every such wait. It replaces `syscall()` for Wine's `ntdll.so` alone and must be loaded in every process of a FEX session. A cleaner repair belongs in Wine or FEX, and would need a new runtime download. Whoever builds the next runtime should check there first.
+
+**Still open in FEX:** a process that ends while its other threads are inside FEX can hang or crash at its very end. Most likely a thread that is stopped there keeps its lock. A stress program did so in 8 of 14 runs. The game has not.
 
 **A stuck graphics test in CI had the same cause.** It showed up as "DXVK 2.7.1 draw and presentation check timed out" in the ARM jobs, with FEX most of all. The app now repeats such a test. With Box64 it has been seen as well, and there the cause is not known.
 

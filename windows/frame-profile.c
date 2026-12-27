@@ -7,9 +7,10 @@
  *
  * Only pointers are redirected: import slots of the loaded FFXI modules and COM
  * method tables, inside this process. No game instruction or file is changed, and
- * nothing else in the game's memory either: a value there that looks like the address
- * of a function can be anything. So a function that the game had looked up by name
- * before this DLL was ready is not measured, and its time counts as the game's own.
+ * nothing else in the game's memory either. A value there that looks like the address
+ * of a function can be anything, even part of an instruction: the client's code is
+ * writable while it runs. So a function that the game had looked up by name before
+ * this DLL was ready is not measured, and its time counts as the game's own.
  *
  * The main thread also waits for the game's worker threads, so their slow calls
  * are kept as well, each thread with its own records. Their waits are not: an

@@ -1,12 +1,12 @@
 # Two failed starts on the Thor (0.10.1)
 
-**On 26 December 2026, the first session with 0.10.0 ran well, and the next two starts failed for two different reasons.** The first was a hidden fault in how the FEX translator and Wine work together. It could stop any start, and also a running game. It is found, reproduced and fixed. The second was a crash of the game while **Find frame stalls** was recording. Its cause is not proven, but the recorder is back to what is known to work.
+**On 26 December 2026, the first session with 0.10.0 ran well, and the next two starts failed for two different reasons.** The first was a hidden fault in how the FEX translator and Wine work together. It could stop any start, and also a running game. It is found, reproduced and fixed. The second was a crash of the game while **Find frame stalls** was recording. The recorder itself had caused it, and that is repaired. No game file was ever changed.
 
 | Session | Setting | Result |
 |---|---|---|
 | 20:01 | 60 FPS | 333 seconds. 57.2 FPS on average while the target was 60, and the stall once a second is gone. [Numbers](frame-rate-0.10.0.md#the-first-session-on-the-thor-26-december-2026) |
 | 20:14 | 60 FPS | Stopped before the game: "Syscall-filter baseline changed; disable Runtime syscall filtering and relaunch" |
-| 20:15 | 60 FPS and Find frame stalls | The game crashed ten seconds after its window had opened |
+| 20:15 | 60 FPS and Find frame stalls | The game crashed about ten seconds after its first frame |
 
 ## The start that got stuck
 
@@ -19,7 +19,7 @@
 3. The program sends its wake-up now. FEX's wait takes it, sees that its own lock is not free yet, and goes on waiting.
 4. The program's thread begins its wait. It is out of the queue already, so no later wake-up reaches it either. It sleeps for good.
 
-FEX translates most while a program starts and many threads run their first instructions. That is why the test of a few seconds was hit so often, and a game that runs hardly ever.
+FEX translates most while a program starts and many threads run their first instructions. That is why a short test right at the start is hit most, and a running game less.
 
 **What the app does now**
 
@@ -32,20 +32,28 @@ FEX translates most while a program starts and many threads run their first inst
 | Without the library | 770 | 24 |
 | With the library | 1,800 | 0, the longest took 0.55 s |
 
-In a program that provokes the fault on purpose, a second normal wake-up did not bring the thread back. A direct one did.
+A small program provokes the fault on purpose, by making FEX translate the critical step again in every round. Without the library it stood still for good in three of three tries, before round 500, with both threads asleep in this wait. With the library it finished all 3,000 rounds in three of three. In a gentler variant, one thread in 6,000 slept on. A second normal wake-up did not bring it back, and a direct one did.
 
 ## The crash with Find frame stalls
 
-The game's own thread stopped with an access violation (c0000005) at the second loading step after the character selection. None of the eight sessions before had crashed. One of those was a recording with 0.9.1, 221 seconds long. So this was the first session in which the recorder of 0.10.0 ran, and the first in which it ran together with the new frame rates.
+The game's own thread stopped with an access violation (c0000005) at the second loading step after the character selection. None of the eight sessions before had crashed. One of those was a recording with 0.9.1, 221 seconds long.
 
-**What had changed in the recorder.** Since 0.10.0 it also looked for function addresses in the game's own memory and put its measuring points there, and it measured nine more Direct3D calls. A number in the game's data can look like the address of a function and be something else. Whether that happened here cannot be proven without the game's files.
+**The recorder had written into the game's program code, in memory.** Since 0.10.0 it also looked for the addresses of Windows functions in the game's own memory, to measure functions that the game had looked up by name. It took every writable part of a module for data. The code of the client's main module is writable while it runs, though, and it holds about 800,000 numbers. By chance, a few of them look like the address of a function. The recorder replaced those, in the middle of instructions.
 
-**The recorder of 0.10.1 touches only what the one of 0.9.1 touched.** It leaves the game's data alone, and a test checks it: with the recorder of 0.10.0, that test fails. The price is that calls which PlayOnline's library looked up by name count as its own code again, as in 0.9.1. Whether the recorder and the new frame rates get along on the device is only known after the next recording.
+| Module, loaded in the app's own runtime | What the recorder of 0.10.0 would replace |
+|---|---|
+| PlayOnline's library, whose code is not writable | The four functions it was meant to find, and nothing else |
+| The main module from Square Enix's public installer (December 2018) | Three places, all of them wrong: one in the game's code, two in its packed part |
+
+The owner's client is newer, so the exact place that failed is not known. The session fits, though: it had 23 measuring points more than the recording with 0.9.1, and the intended additions explain at most 14 of them.
+
+**The recorder of 0.10.1 touches only what the one of 0.9.1 touched.** The test game now has such a number in its data, and one in the middle of its code. The recorder of 0.10.0 fails that test. The price is that calls which PlayOnline's library looked up by name count as its own code again, as in 0.9.1.
 
 **If the game stops by itself again,** the message on the screen names the place, and `runtime/frame-rate.json` has it under `last_error`: the kind of error, the module with the offset, and up to seven places that had called. `windows/crash-note.h` takes this note when one of the new frame rates is chosen. It holds no addresses, paths or contents of the game's memory. A place in `frame-rate.dll`, `frame-profile.dll` or `d3d8.dll` is for this project to repair.
 
 ## How it is checked
 
+- `tests/windows/frame-loop.h` holds the pointer and the two numbers that no recorder may change. It runs on Windows, and on ARM with FEX and Box64.
 - `tests/runtime/test_wine_wakeups.py` runs the library without Wine: waits end early once, then once a second, a wait with its own limit keeps that limit, real wake-ups arrive at once, and every other call of every other library stays as it is.
 - Every start checks the real thing. A thread that nobody wakes has to come back, and `fex_lost_wakeups` in `runtime/runtime-state.json` says after how many milliseconds. Without the library it takes two seconds, because then a helper of the test ends it. The ARM jobs require it in containers and inside PRoot, with its syscall filter and without.
 - `tests/runtime/test_supervisor.py` repeats a stuck test with real processes, and checks the messages.
