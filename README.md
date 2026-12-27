@@ -1,6 +1,8 @@
 # LSB Android
 
-**0.10.0 (code 95)** lets you choose the frame rate: a steady 30, 60, or automatic, with the game world at its real speed. The game's own 30 FPS stays the default. Not yet tested on a device. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.0.md) · [Test route](docs/TESTING-0.10.0.md) · [How it works](docs/frame-rate-0.10.0.md)
+**0.10.1 (code 96)** repairs two failed starts: a graphics test that could get stuck before the game, and a crash with the stall recorder on. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.1.md) · [Test route](docs/TESTING-0.10.1.md) · [What happened](docs/client-start-0.10.1.md)
+
+**0.10.0 (code 95)** lets you choose the frame rate: a steady 30, 60, or automatic, with the game world at its real speed. The game's own 30 FPS stays the default. The first session on the Thor ran at 57 FPS on average. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.0.md) · [Test route](docs/TESTING-0.10.0.md) · [How it works](docs/frame-rate-0.10.0.md)
 
 **0.9.1 (code 94)** was not released by itself and is part of 0.10.0: a profile that names what holds up slow frames, a server that leaves the fastest cores to the game, and the full 720 lines. [Release notes](docs/RELEASE-NOTES-0.9.1.md)
 

@@ -1,12 +1,30 @@
+# 0.10.1: two failed starts
+
+Work on `fix/client-start`, which starts from `main` with 0.10.0.
+
+[What happened, the evidence, how it is checked](client-start-0.10.1.md) · [Release notes](RELEASE-NOTES-0.10.1.md) · [Test route](TESTING-0.10.1.md)
+
+**State.** On the Thor, 0.10.0 ran one good session at 60 FPS. One start then stopped in the app's graphics test, and one session with **Find frame stalls** crashed. The stuck test is understood, reproduced on ARM and fixed. The crash is not proven. The recorder no longer writes into the game's data, and `last_error` in `frame-rate.json` names the place if it happens again.
+
+**One wake-up flag per thread, shared by FEX and the program.** Wine's `RtlWaitOnAddress` takes any wake-up as its own. FEX's locks on Windows are Wine's, so a wait inside FEX can use up the one that was meant for the program. `native/wine-wakeups.c` puts an end to every such wait. It replaces `syscall()` for Wine's `ntdll.so` alone and must be loaded in every process of a FEX session. A cleaner repair belongs into Wine or FEX, and would need a new runtime download. Whoever builds the next runtime should check there first.
+
+**A stuck graphics test in CI had the same cause.** It showed up as "DXVK 2.7.1 draw and presentation check timed out" in the ARM jobs, with FEX most of all. The app now repeats such a test. With Box64 it has been seen as well, and there the cause is not known.
+
+**A local ARM bench.** `qemu-user` with `binfmt_misc` and a `chroot` runs the real rootfs and the FEX runtime on a PC. Use `QEMU_CPU=neoverse-n1`, copy the i386 DLLs into `syswow64`, and add the `CP 4000` to `CP 5801` values under `CentralProcessor\0` to `system.reg`, because Wine cannot read them in the emulator.
+
+Android version 0.10.1, code 96. Server pin, client and solo format are unchanged. An APK for the owner's installation needs the original certificate, as described below for 0.9.0.
+
+---
+
 # 0.10.0: choose the frame rate
 
-Continue on `feature/60-fps`. Its PR into `main` contains everything from PR #14 (0.9.1), so #14 needs no merge of its own.
+On `main` since PR #16, which contains everything from PR #14 (0.9.1), and published as the pre-release [v0.10.0](https://github.com/Russianranger/lsb-android/releases/tag/v0.10.0).
 
 [How it works, what was measured, how to read it](frame-rate-0.10.0.md) · [Release notes](RELEASE-NOTES-0.10.0.md) · [Test route](TESTING-0.10.0.md)
 
-**State.** Steady 30, 60 and automatic are done and tested with a model of the client's timing: on Windows, and on ARM with FEX and Box64. The stall once a second is named and removed: PlayOnline's library asks for the network interfaces, and `windows/game-chores.h` answers from memory. That is tested with the official library inside PRoot. The real client and the Thor are not tested. The owner's Thor has a broken fan, so nobody should ask for a long run at 60 until it is repaired. The game's own 30 FPS stays the default until then.
+**State.** Steady 30, 60 and automatic are done and tested with a model of the client's timing: on Windows, and on ARM with FEX and Box64. The stall once a second is named and removed: PlayOnline's library asks for the network interfaces, and `windows/game-chores.h` answers from memory. That is tested with the official library inside PRoot. [The first session on the Thor](frame-rate-0.10.0.md#the-first-session-on-the-thor-26-december-2026) confirmed it: the client was recognised, 57.2 FPS on average at 60, and no stall. The owner's Thor had a broken fan. Android reported no throttling in that session, but nobody should ask for a long run at 60 before the owner says that the fan works. The game's own 30 FPS stays the default until then.
 
-**The first session on the device decides what comes next.** `frame-rate.json` says whether the client was recognised. `at_60.work_ms` says whether a town fits into 16.7 ms. `chores` in the same file counts the calls that no longer go to Wine's server, and `frame-profile.json`, recorded with 30 FPS steady, must not show the stall any more.
+**What is left:** two busy stretches at 39 to 51 FPS, and only 83% of the frames in step with the display.
 
 **Rules, with one exception to the old ones.** Game files are never changed. In memory, the opt-in parts redirect import pointers and interface methods, and `windows/frame-rate.c` replaces one six-byte instruction, only when a frame rate is chosen and only after every check in `attach()` and `recognised()` has passed. Do not add a second place without the same care, and keep byte shapes out of the documentation. A launch with the game's own timing must stay free of all of it. FEX keeps its strict memory ordering. Code that runs inside the game must not save the floating point state with `FXSAVE`: FEX 2510 gives the stack back in another order. Leave the x87 stack alone instead, and let `frame-rate-check.exe state` prove it on both translators.
 
