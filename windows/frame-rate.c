@@ -18,10 +18,12 @@
  * short here and grow to the original length. Other things that it asks Windows
  * for again and again are in game-chores.h.
  *
- * What leaves the process: numbers. Never addresses, names, input or text.
+ * What leaves the process: numbers, and the place in a module if the game stops by
+ * itself (crash-note.h). Never addresses, input or text.
  * The client's timing is described in docs/frame-rate-0.10.0.md with its source.
  * runtime/frame_rate.py reads the result; keep both layouts in step. */
 #include "game-modules.h"
+#include "crash-note.h"
 #include <stddef.h>
 
 #define FR_MAGIC 0x31525346u /* "FSR1" */
@@ -69,10 +71,11 @@ typedef struct {
     Window window[FR_WINDOWS];
     Event event[FR_EVENTS];
     Chores chores;
+    CrashNote crash; /* written by crash-note.h alone, straight into the shared copy */
 } Report;
 _Static_assert(sizeof(Window)==12&&sizeof(Event)==12,"layout");
 _Static_assert(offsetof(Report,mode)==16&&offsetof(Report,process)==32&&offsetof(Report,ticks_per_second)==112,"layout");
-_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&offsetof(Report,chores)==45176&&sizeof(Report)==45240,"layout");
+_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&offsetof(Report,chores)==45176&&offsetof(Report,crash)==45240&&sizeof(Report)==45480,"layout");
 
 static Report report;
 static Report *shared;
@@ -116,7 +119,7 @@ static INTEGER void publish(uint64_t now){
      * own fields before `process` are never written here. */
     uint32_t next=(report.sequence+2)&~1u;
     shared->sequence=next-1;__sync_synchronize();
-    copy_words((uint32_t*)(void*)((BYTE*)shared+offsetof(Report,process)),&report.process,(sizeof(report)-offsetof(Report,process))/4);
+    copy_words((uint32_t*)(void*)((BYTE*)shared+offsetof(Report,process)),&report.process,(offsetof(Report,crash)-offsetof(Report,process))/4);
     shared->magic=FR_MAGIC;shared->version=FR_VERSION;shared->size=sizeof(report);
     __sync_synchronize();shared->sequence=report.sequence=next;
 }
@@ -342,6 +345,7 @@ static uint32_t attach(HMODULE main){
 static void game_ready(HMODULE main,HMODULE core,HMODULE entry){
     (void)entry;
     if(!shared||report.state&STATE_ATTACHED||report.unavailable)return;
+    crash_main_thread=GetCurrentThreadId();
     if(!second)report.unavailable=NO_CLOCK;
     else{
         if((report.unavailable=attach(main))==OK)report.state|=STATE_ATTACHED;
@@ -370,7 +374,7 @@ BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID reserved){
             second=(uint64_t)frequency.QuadPart;margin=from_us(200);
         }
         report.ticks_per_second=second;report.process=GetCurrentProcessId();report.state=STATE_LOADED;
-        watch_loader();publish(0);
+        crash_watch(&shared->crash);watch_loader();publish(0);
     }
     if(reason==DLL_PROCESS_DETACH&&shared){report.state|=STATE_FINISHED;publish(0);}
     return TRUE;

@@ -4,6 +4,7 @@ The game side is windows/frame-rate.c; keep both layouts in step. The receipt
 holds numbers and fixed words only: no addresses, names, paths or account text.
 """
 import json
+import re
 import struct
 import time
 from pathlib import Path
@@ -30,10 +31,12 @@ CHORES = struct.Struct('<16I')
 CHORE_FIELDS = ('state net_asked net_kept net_slowest_us net_refreshed metric_asked metric_kept metric_slowest_us '
                 'input_asked input_kept locks lock_kernel lock_quick lock_shared').split()
 CHORES_AT = HEADER.size + TOTALS.size + HISTOGRAMS.size + WINDOW.size*WINDOWS + EVENT.size*EVENTS
-SIZE = CHORES_AT + CHORES.size
+CRASH, PLACE, PLACES = struct.Struct('<4I'), struct.Struct('<24sI'), 8
+CRASH_AT = CHORES_AT + CHORES.size
+SIZE = CRASH_AT + CRASH.size + PLACE.size*PLACES
 CONTROL = struct.Struct('<3Ii')  # mode, heat, frame_ns, steer_ns
 CONTROL_AT = 16
-assert (HEADER.size, CHORES_AT, SIZE) == (136, 45176, 45240)
+assert (HEADER.size, CHORES_AT, CRASH_AT, SIZE) == (136, 45176, 45240, 45480)
 
 
 def snapshot(path):
@@ -82,6 +85,22 @@ def chores(data):
         locks=dict(active=active[3], found=c['locks'], through_kernel=c['lock_kernel'], without_kernel=c['lock_quick'], shared=c['lock_shared']))
 
 
+def last_error(data):
+    """The last error in the game's process, from windows/crash-note.h. It says why the game
+    stopped only if it did stop: programs also run into errors that they expect."""
+    count, code, kind, places = CRASH.unpack_from(data, CRASH_AT)
+    if not count:
+        return {}
+    rows = []
+    for n in range(min(places, PLACES)):
+        name, offset = PLACE.unpack_from(data, CRASH_AT+CRASH.size+PLACE.size*n)
+        name = name.split(b'\0')[0].decode('ascii', 'replace')
+        rows.append('%s+0x%x' % (name, offset) if re.fullmatch(r'[\w.-]{1,23}', name, re.A) else 'outside')
+    access = [word for bit, word in ((1, 'read'), (2, 'write'), (4, 'run')) if kind & bit]
+    return dict(last_error=dict(code='%08x' % code, at=rows[0] if rows else 'unknown', callers=rows[1:], access=access[0] if access else None,
+                                near_zero=bool(kind & 8), game_thread=bool(kind & 16), errors_seen=count))
+
+
 def analyse(data):
     header = HEADER.unpack_from(data)
     (_, _, _, _, mode, heat, frame_ns, steer, _, _, state, unavailable, target, hold, world, first,
@@ -93,7 +112,7 @@ def analyse(data):
     late = (late30, late60)
     names = {value: key for key, value in MODES.items()}
     report = dict(state='pacing' if state & PACING else 'unavailable' if unavailable else 'attached' if state & ATTACHED else 'loaded',
-                  mode=names.get(mode, 'unknown'), hot=bool(heat), chores=chores(data))
+                  mode=names.get(mode, 'unknown'), hot=bool(heat), chores=chores(data), **last_error(data))
     if unavailable:
         report['reason'] = UNAVAILABLE[unavailable] if unavailable < len(UNAVAILABLE) else 'Unknown reason %d.' % unavailable
     if not state & PACING or not second:
@@ -147,7 +166,7 @@ class FrameRate:
     def __init__(self, session, mode, folder=Path('/session'), logs=Path('/logs')):
         self.session, self.mode = session, mode
         self.path, self.output = folder/'frame-rate.bin', logs/'frame-rate.json'
-        self.usable, self.written, self.reported = None, 0.0, False
+        self.usable, self.written, self.reported = None, float('-inf'), False
         self.write(dict(state='not_started'))
 
     def unavailable(self, reason):
@@ -200,6 +219,14 @@ class FrameRate:
         if self.usable and time.monotonic()-self.written >= self.INTERVAL:
             self.update()
             self.written = time.monotonic()
+
+    def last_error(self):
+        """Where the game stopped, for the message on the screen. None if that is not known."""
+        try:
+            data = snapshot(self.path) if self.usable else None
+            return last_error(data).get('last_error') if data else None
+        except Exception:
+            return None
 
     def finish(self):
         if not self.usable:

@@ -126,4 +126,9 @@ def check(supervisor,env=None,launch=False):
             'elapsed_us':int(arithmetic[2]),'qpc_frequency':int(arithmetic[3]),'sleep_us':int(arithmetic[4]),
             'child_environment_verified':True,'environment_hash':expected}
     supervisor.status(**{'fex_launch_arithmetic' if launch else 'fex_arithmetic':report})
+    # How long a thread slept that nobody woke. About two seconds mean that the app's library
+    # is not at work: the game can start, but a lost wake-up may stop it later.
+    slept=re.search(r'^LSB_FEX_WAKE ended_ms=(\d+)\s*$',text,re.M)
+    ended=int(slept[1]) if slept else None
+    supervisor.status(fex_lost_wakeups={'ended_by_app':ended is not None and ended<1800,'wait_ms':ended})
     supervisor.status(fex_execution_verified=True,fex_host_registers=dict(zip(('isar0','isar1','ctr'),host.groups())))

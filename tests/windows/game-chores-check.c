@@ -38,7 +38,7 @@ static void replace(const char *name,void *with){
 static HMODULE control;static void (WINAPI *help)(HMODULE,HMODULE,HMODULE,HMODULE,DWORD);static void (WINAPI *publish)(void);
 static void load(const char *path){
     SetEnvironmentVariableA("LSB_FRAME_RATE",path);
-    if(!map_shared(L"LSB_FRAME_RATE",45240)){printf("LSB_CHORES no shared file\n");ExitProcess(3);}
+    if(!map_shared(L"LSB_FRAME_RATE",45480)){printf("LSB_CHORES no shared file\n");ExitProcess(3);}
     control=LoadLibraryA("frame-rate.dll");
     help=control?(void*)GetProcAddress(control,"LsbFrameRateChores"):NULL;publish=control?(void*)GetProcAddress(control,"LsbFrameRatePublish"):NULL;
     if(!help||!publish){printf("LSB_CHORES control not loaded\n");ExitProcess(4);}

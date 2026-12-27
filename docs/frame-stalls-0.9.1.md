@@ -17,7 +17,7 @@ One session with 0.9.1, 221 seconds and 4,328 frames, on a Thor with a broken fa
 
 **Why it is so slow here.** For each network interface, Wine tries to open two system files. Inside PRoot, every attempt stops the process several times, even if Android then refuses it. In the same runtime on a fast ARM server, one call takes 0.4 ms without PRoot, 1.2 ms inside PRoot, and 6.8 ms there with 21 interfaces. Android devices usually have many of them, most of them virtual, and a handheld's processor needs longer for each stop. How many the Thor has is not known.
 
-**Why the profile did not name it.** The library had looked the function up by name before the profile was ready, so its time looked like the library's own code. Since 0.10.0 the profile finds such functions, and it says whether a stretch without calls was work or a wait.
+**Why the profile did not name it.** The library had looked the function up by name before the profile was ready, so its time looked like the library's own code. Since 0.10.0 the profile says whether a stretch without calls was work or a wait. 0.10.0 also looked for such functions in the game's own memory. That changed numbers in the game's code as well and crashed it, so [0.10.1 leaves the game's memory alone](client-start-0.10.1.md#the-crash-with-find-frame-stalls).
 
 [What 0.10.0 does about it](frame-rate-0.10.0.md#fewer-trips-to-wines-server)
 
@@ -45,7 +45,7 @@ One session with 0.9.1, 221 seconds and 4,328 frames, on a Thor with a broken fa
 
 **Settings → Diagnostics & capture → Find frame stalls** records one game session and then switches itself off. It has two halves.
 
-**In the game** (`windows/frame-profile.c`), a small DLL times every Windows, Direct3D 8, DirectInput and DirectSound call that the game's main thread makes, and the time the game spends in its own code between two calls. It also keeps the slow calls of the game's worker threads. It loads like the startup trace: through a temporary copy of the loader that is deleted afterwards. No game file or instruction changes, only pointers in this one process. If it cannot be attached, the game starts without it.
+**In the game** (`windows/frame-profile.c`), a small DLL times every Windows, Direct3D 8, DirectInput and DirectSound call that the game's main thread makes, and the time the game spends in its own code between two calls. It also keeps the slow calls of the game's worker threads. It loads like the startup trace: through a temporary copy of the loader that is deleted afterwards. No game file or instruction changes, only pointers in this one process, and none in the game's own data. If it cannot be attached, the game starts without it.
 
 **Outside the game** (`runtime/frame_profile.py`), a sampler reads the kernel's view of the same thread: running, waiting for a core, blocked in a system call, or stopped by PRoot. Less often it also looks at the game's other threads, Wine's server, PRoot, the display and the game server. The client's main thread waits for its own worker threads with many short sleeps, so the slow step may be in one of them.
 
@@ -69,10 +69,10 @@ Frames over 48 ms are stalls. Frames over 250 ms are loading, and are kept apart
 
 ## How the profile is checked
 
-A synthetic game (`tests/windows/frame-loop.h`) paces its frames like the client and stalls about once a second in six ways: a slow Windows call, one that it had looked up by name long before, its own code, short sleeps until a busy worker is done, the same for a worker that is stuck in a call, and not at all. The report has to name the right one. Every awkward kind of call (x87 and 64-bit results, callbacks, `longjmp`, ten arguments, tail jumps, error codes, registers and stack) gives the same result with and without the profile, on two threads, and so do the system's real Direct3D 8, DirectInput and sound objects. CI runs this on Windows, and on ARM with Wine 10, FEX and Box64, in containers and under PRoot.
+A synthetic game (`tests/windows/frame-loop.h`) paces its frames like the client and stalls about once a second in six ways: a slow Windows call, one that it had looked up by name long before and that counts as its own code, its own code, short sleeps until a busy worker is done, the same for a worker that is stuck in a call, and not at all. The report has to name the right one. Every awkward kind of call (x87 and 64-bit results, callbacks, `longjmp`, ten arguments, tail jumps, error codes, registers and stack) gives the same result with and without the profile, on two threads, and so do the system's real Direct3D 8, DirectInput and sound objects. CI runs this on Windows, and on ARM with Wine 10, FEX and Box64, in containers and under PRoot.
 
 ## Next
 
 1. Done in 0.10.0: the step is known and answered from memory, with [steady 30, 60 or automatic](frame-rate-0.10.0.md). **Proven on the Thor means 29.9 FPS or better over ten minutes in town, without the once-a-second stall, and with a working fan.**
-2. The next recording, with 0.10.0, shows what is left. In normal frames too, the main thread spent about a quarter of its time waiting in a futex.
+2. The next recording, with 0.10.1 or later, shows what is left. In normal frames too, the main thread spent about a quarter of its time waiting in a futex.
 3. Holding 60 in towns, starting from `work_ms`.

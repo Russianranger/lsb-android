@@ -5,7 +5,7 @@ python3 scripts/prepare-runtime.py --release
 mkdir -p out/playonline-test/backend out/playonline-test/probe out/playonline-test/logs
 cp out/runtime-assets/* out/presentation/* runtime/*.py out/playonline-test/backend/
 cp out/runtime-probes/* out/playonline-test/probe/
-cp out/runtime-probes/liblsb-gamepad.so out/playonline-test/backend/
+cp out/runtime-probes/liblsb-*.so out/playonline-test/backend/
 chmod +x out/playonline-test/backend/vulkan-probe out/playonline-test/backend/wineserver out/playonline-test/backend/x11-frame-bridge out/playonline-test/backend/x11-upload-check
 # Same pinned device rootfs and software renderer as check-runtime.sh. Keep this
 # short fixture separate so its evidence is published before long renderer runs.

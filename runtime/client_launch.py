@@ -235,6 +235,19 @@ def observe(s,report,manifest,loader):
     return (build((TRACE,)) if trace else None),helpers
 
 
+# Access violation, bad instruction (2), division by zero, stack overflow, damaged heap (2).
+CRASHES=(0xc0000005,0xc000001d,0xc0000096,0xc0000094,0xc00000fd,0xc0000374,0xc0000409)
+
+
+def stopped_by_itself(process,helpers):
+    """The message for a game that crashed, with the place if it is known."""
+    code=process.get('child_exit')
+    if code not in CRASHES:return None
+    errors=[helper.last_error() for helper in helpers if hasattr(helper,'last_error')]
+    place=next((e['at'] for e in errors if e and e['code']=='%08x'%code and '+' in e['at']),None)
+    return 'The game stopped by itself (error %08x%s). Start it again. If it happens again, export Diagnostics.'%(code,' at '+place if place else '')
+
+
 def run(s, display):
     payload=None;writer=None;traced_loader=None;helpers=()
     try:
@@ -298,7 +311,11 @@ def run(s, display):
             report.update(status='failed',failure_reason=reason,termination_reason='loader_exited',launch_stage=reason,message=message)
             record(s,report);raise RuntimeError(message)
         if p.returncode!=0 or process.get('phase')!='exited' or process.get('child_exit')!=0:
-            report['status']='failed';record(s,report)
+            report['status']='failed'
+            crash=stopped_by_itself(process,helpers)
+            if crash:report.update(failure_reason='game_crashed',message=crash)
+            record(s,report)
+            if crash:raise RuntimeError(crash)
             raise RuntimeError('Client launch failed (Windows exit '+str(process.get('child_exit','unavailable'))+', error '+str(process.get('win32_error','unavailable'))+'). Export Diagnostics.')
         report['status']='exited';record(s,report);s.status('completed',client_exit=0)
     finally:

@@ -1,6 +1,6 @@
 # The frame rate control (0.10.0)
 
-**Steady 30, 60, or automatic, with the game world at its real speed and without the stall once a second.** Off by default: a launch with the game's own timing loads nothing and changes nothing. The timing is tested with a model of the client's timing on Windows and on ARM with both translators, the stall with PlayOnline's official library on ARM. **Not yet tested with the real client on the Thor.**
+**Steady 30, 60, or automatic, with the game world at its real speed and without the stall once a second.** Off by default: a launch with the game's own timing loads nothing and changes nothing. The timing is tested with a model of the client's timing on Windows and on ARM with both translators, the stall with PlayOnline's official library on ARM. [The first session on the Thor](#the-first-session-on-the-thor-26-december-2026) confirmed both with the real client.
 
 ## How the client keeps time
 
@@ -100,6 +100,25 @@ The library is the one from Square Enix's public installer, driven by a small te
 | What does polling a worker with `Sleep(1)` cost? | About 1 ms per wait | Short waits |
 | What does full x87 precision cost? | 3.2 ms for 1024 vertices, 0.04 ms with 64 bits | 64 bits required |
 
+## The first session on the Thor, 26 December 2026
+
+333 seconds at **60 FPS** with 0.10.0, from the title screen into the world. The client was recognised. Android reported no throttling at any point.
+
+| Measured | Result |
+|---|---|
+| Average while the target was 60 | 57.2 FPS over 301 seconds |
+| Quiet stretches, 204 of these seconds | 59.6 to 60.0 FPS |
+| Two busy stretches of about half a minute each | 39 to 51 FPS, with 20 to 26 ms of work per frame |
+| The world's speed | 99.99% |
+| Work per frame, median | 11.5 ms of the 16.7 that 60 FPS leaves |
+| Frames that took more than one and a half times their share | 3.0% |
+| The stall once a second | Gone. In quiet stretches, the longest frame in six seconds took 18 to 43 ms, mostly around 21 |
+| Frames in step with the display | 74 to 94%, with a median of 83% |
+| The library's questions about the network | 1,917 answered from memory. The longest real answer took 23 ms |
+| Locks, input, window size | 88,498 locks, 21,120 looks at the input and 31,629 sizes without a trip to Wine's server |
+
+The busy stretches and the step with the display are what is left to work on. For the two starts that failed afterwards, see [0.10.1](client-start-0.10.1.md).
+
 ## Reading the support ZIP
 
 `runtime/frame-rate.json`, and with its session under `runtime/sessions/`:
@@ -114,6 +133,7 @@ The library is the one from Square Enix's public installer, driven by a small te
 | `changes` | When automatic mode changed the rate, and why: `too_slow`, `heat`, `fits_again` |
 | `timeline` | The session in at most sixty steps: seconds, target, FPS, work, longest frame, late frames, loading |
 | `chores` | The calls that no longer go to Wine's server. Each part has `active`, how often it was asked and how often it was not. `network.slowest_ms` is the longest real answer |
+| `last_error` | Since 0.10.1: the last error in the game's process, as module and offset. It says why the game stopped only if it did stop |
 
 `runtime/heat.json` holds Android's throttling status every ten seconds, for every session. The native display report has three new values: `refresh_ms`, `post_before_deadline_ms` and `frames_in_step_percent`.
 
@@ -121,8 +141,6 @@ The library is the one from Square Enix's public installer, driven by a small te
 
 ## What only the device can tell
 
-1. Whether the stall is gone. A recording with **Find frame stalls** and 30 FPS steady shows it, and `chores.network.from_memory` must keep growing through the session.
-2. Whether the client is recognised while it runs. It should be: by its fingerprint, the owner's client is the build of 3 September 2026, and XI on Anything finds the timing code in that build exactly once. `state` confirms it in the first session.
-3. The work per frame in a crowded town. That decides whether 60 can be held there.
-4. The heat at 60 with a working fan.
-5. Whether `frames_in_step_percent` is close to 100 on the Thor's panel.
+1. What fills the frames in the two busy stretches. A recording there with **Find frame stalls** shows it.
+2. The heat after half an hour at 60.
+3. Why only 83% of the frames are in step with the display, where the simulation has 100.

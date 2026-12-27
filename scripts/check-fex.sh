@@ -7,7 +7,7 @@ tar -xzf out/fex-runtime/runtime-fex-arm64.tar.gz -C out/fex-test/wine
 cp out/runtime-assets/* out/presentation/* runtime/*.py out/fex-test/backend/
 cp out/fex-runtime/fex-bundle.json out/fex-test/backend/
 cp out/runtime-probes/* out/fex-test/probe/
-cp out/runtime-probes/liblsb-gamepad.so out/fex-test/backend/
+cp out/runtime-probes/liblsb-*.so out/fex-test/backend/
 chmod +x out/fex-test/backend/{vulkan-probe,wineserver,x11-frame-bridge,x11-upload-check}
 docker import .tools/runtime/runtime-arm64.tar.gz lsb-fex:base
 # Audit dynamic dependencies in the actual unchanged Bookworm device rootfs.

@@ -146,6 +146,23 @@ static int screen(double seconds){
 }
 static void poke(uint8_t *at,uint8_t value){DWORD old;VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old);*at=value;VirtualProtect(at,1,old,&old);FlushInstructionCache(GetCurrentProcess(),at,1);}
 
+/* An error that a program expects, one that is none, and then the real one, four calls deep. */
+static EXCEPTION_DISPOSITION NTAPI go_on(EXCEPTION_RECORD *r,void *f,CONTEXT *c,void *d){(void)r;(void)f;(void)c;(void)d;return ExceptionContinueExecution;}
+static __attribute__((noinline)) int fail(volatile int *at){*at=7;return *at+1;}
+static __attribute__((noinline)) int deeper(volatile int *at){int n=fail(at);return n*3;}
+static int (*volatile through)(volatile int *)=deeper;
+static __attribute__((noinline)) int deep(volatile int *at){int n=through(at);return n+5;}
+static int crash(void){
+    int expected=IsBadReadPtr((void*)16,4);
+    struct {void *previous,*handler;} frame={NULL,(void*)go_on};
+    __asm__ volatile("movl %%fs:0,%0":"=r"(frame.previous));__asm__ volatile("movl %0,%%fs:0"::"r"(&frame):"memory");
+    RaiseException(0xe06d7363,0,0,NULL);
+    __asm__ volatile("movl %0,%%fs:0"::"r"(frame.previous):"memory");
+    printf("LSB_RATE crash expected=%d noted=%u at=%lx\n",expected,(unsigned)shared[45240/4],(unsigned long)((uintptr_t)fail-(uintptr_t)GetModuleHandleA(NULL)));fflush(stdout);
+    SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+    return deep((volatile int*)8);
+}
+
 int wmain(int argc,WCHAR **wide){
     static char argv[3][MAX_PATH];
     if(argc!=3)return 2;
@@ -161,6 +178,7 @@ int wmain(int argc,WCHAR **wide){
     if(!strcmp(what,"old")){paced.divisor=1;RUN({3,4,0,-1,0,1},{3,20,0,-1,0,1},{3,25,0,-1,0,1});return 0;} /* the client at a plain 60 */
     attach(path);
     if(!strcmp(what,"screen")){shared[MODE]=1;return screen(10);}
+    if(!strcmp(what,"crash"))return crash();
     if(!strcmp(what,"stranger")){ /* the pacer works on another object than the frame rate setting */
         double t=now_ms();unsigned n=0;while(now_ms()-t<22000&&!shared[UNAVAILABLE]){burn(1);pace(&stranger);n++;}
         printf("LSB_RATE refused=%u after=%u divisor=%u step=%.0f\n",(unsigned)shared[UNAVAILABLE],n,(unsigned)stranger.divisor,(double)stranger.step);return 0;
