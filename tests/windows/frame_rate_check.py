@@ -63,6 +63,15 @@ def test_frame_rate(source, check, poll_limit_us=2600):
             check(left_alone and left_alone.groups() == (str(reason), '2') and report['state'] == 'unavailable' and report['reason'] and
                   all(27.5 < p['fps'] < 31 for p in phases), 'an unknown client keeps its own 30 FPS: '+name)
 
+        result, _, report = case('crash')
+        error, noted = report['last_error'], re.search(r'crash expected=1 noted=1 at=([0-9a-f]+)', result.stdout)
+        check(noted and result.returncode != 0 and error['errors_seen'] == 2, 'an error changes nothing for the program, expected or not')
+        place, start = re.fullmatch(r'loader\+0x([0-9a-f]+)', error['at']), int(noted[1], 16)
+        check((error['code'], error['access'], error['near_zero'], error['game_thread']) == ('c0000005', 'write', True, True) and
+              place and start <= int(place[1], 16) < start+48, 'the note names the place where the game stopped: %s' % error['at'])
+        check(all(re.fullmatch(r'[\w.-]+\+0x[0-9a-f]+', c) for c in error['callers']) and error['callers'][0].startswith('loader+') and
+              sum(c.startswith('loader+') for c in error['callers']) >= 2, 'and the calls that led there: %s' % error['callers'])
+
 
 def run_chores(source, folder, name):
     """What windows/game-chores.h saves, as the test program saw it and as the launcher reads it."""

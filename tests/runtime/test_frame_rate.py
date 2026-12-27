@@ -36,7 +36,7 @@ class Report:
             self.frames[fast]+=count;self.times[fast]+=SECOND;self.works[fast]+=count*work*SECOND//100_000
             self.work[fast][min(63,work//50)]+=count;self.whole[fast][16 if fast else 33]+=count
         self.fields.update(played=seconds*SECOND,moved=seconds*SECOND,**fields)
-        self.chores=dict.fromkeys(fr.CHORE_FIELDS,0)
+        self.chores=dict.fromkeys(fr.CHORE_FIELDS,0);self.crash=[(0,0,0,0)]
     def change(self,window,to,hold):self.events.append((window,to,hold,432,2150,0));self.fields['events']+=1
     def bytes(self):
         data=fr.HEADER.pack(*self.fields.values())+fr.TOTALS.pack(*self.frames,*self.times,*self.works)
@@ -45,7 +45,8 @@ class Report:
         for n,row in enumerate(self.rows):rows[n%fr.WINDOWS]=row
         events=[(0,)*6]*fr.EVENTS
         for n,event in enumerate(self.events):events[n%fr.EVENTS]=event
-        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)+fr.CHORES.pack(*self.chores.values(),0,0)
+        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)+fr.CHORES.pack(*self.chores.values(),0,0)+(
+            fr.CRASH.pack(*self.crash[0])+b''.join(fr.PLACE.pack(*place) for place in self.crash[1:])).ljust(fr.SIZE-fr.CRASH_AT,b'\0')
 
 
 class Reading(unittest.TestCase):
@@ -55,7 +56,10 @@ class Reading(unittest.TestCase):
         self.assertEqual((fr.MAGIC,fr.VERSION,fr.WINDOWS,fr.EVENTS,fr.BUCKETS),tuple(value('FR_'+n) for n in ('MAGIC','VERSION','WINDOWS','EVENTS','BUCKETS')))
         self.assertIn('sizeof(Report)==%d'%fr.SIZE,source);self.assertIn('offsetof(Report,mode)==%d'%fr.CONTROL_AT,source)
         self.assertIn('offsetof(Report,work_half_ms)==%d'%(fr.HEADER.size+fr.TOTALS.size),source)
-        self.assertIn('offsetof(Report,chores)==%d'%fr.CHORES_AT,source)
+        self.assertIn('offsetof(Report,chores)==%d'%fr.CHORES_AT,source);self.assertIn('offsetof(Report,crash)==%d'%fr.CRASH_AT,source)
+        note=(ROOT/'windows/crash-note.h').read_text();self.assertIn('#define CRASH_PLACES %du'%fr.PLACES,note)
+        self.assertIn('sizeof(CrashNote)==%d'%(fr.SIZE-fr.CRASH_AT),note);self.assertIn('enum {CRASH_READING=1,CRASH_WRITING=2,CRASH_RUNNING=4,CRASH_NEAR_ZERO=8,CRASH_MAIN_THREAD=16}',note)
+        java=(ROOT/'app/src/main/java/io/github/russianranger/lsb/FrameRateControl.java').read_text();self.assertIn('BYTES = %d,'%fr.SIZE,java)
         fields=re.search(r'typedef struct \{([^}]*)\} Chores;',source)[1].replace('uint32_t','').replace(';',',')
         self.assertEqual([f.strip() for f in fields.split(',') if f.strip()],[*fr.CHORE_FIELDS,'unused[2]'])
         parts=re.search(r'enum \{(CHORE_NETWORK[^}]*)\}',(ROOT/'windows/game-chores.h').read_text())[1]
@@ -104,6 +108,15 @@ class Reading(unittest.TestCase):
         report=fr.analyse(Report(seconds=0,state=3).bytes());idle=report.pop('chores')
         self.assertEqual(report,dict(state='attached',mode='auto',hot=False));self.assertFalse(any(part['active'] for part in idle.values()))
 
+    def test_the_last_error_names_places_in_modules_and_nothing_else(self):
+        self.assertNotIn('last_error',fr.analyse(Report().bytes()))
+        report=Report(seconds=0,state=3);report.crash=[(2,0xc0000005,1|8|16,3),(b'FFXiMain.dll',0x312f87),(b'',0),(b'd3d8.dll',0x1c)]
+        self.assertEqual(fr.analyse(report.bytes())['last_error'],dict(code='c0000005',at='FFXiMain.dll+0x312f87',callers=['outside','d3d8.dll+0x1c'],
+                         access='read',near_zero=True,game_thread=True,errors_seen=2))
+        report.crash=[(1,0xc0000094,0,99)]+[(b'C:\\Users\\name',1),(b'a b',2)]+[(b'x'*24,3)]*6
+        self.assertEqual(fr.analyse(report.bytes())['last_error'],dict(code='c0000094',at='outside',callers=['outside']*7,access=None,near_zero=False,game_thread=False,errors_seen=1))
+        report.crash=[(1,0xc00000fd,16,0)];self.assertEqual(fr.analyse(report.bytes())['last_error']['at'],'unknown')
+
 
 class Lifecycle(unittest.TestCase):
     def setUp(self):
@@ -128,6 +141,22 @@ class Lifecycle(unittest.TestCase):
         rate.update();self.assertEqual(self.report()['at_60']['fps'],60.0)
         self.shared.write_bytes(b'short');rate.finish();self.assertEqual(self.report()['at_60']['fps'],60.0)
         self.assertFalse(self.shared.exists());before=(self.path/'frame-rate.json').read_bytes();rate.finish();self.assertEqual((self.path/'frame-rate.json').read_bytes(),before)
+
+    def test_the_first_report_does_not_wait_for_an_older_machine(self):
+        # A machine that has just started: its clock is still below the usual pause.
+        rate=self.new();rate.prepare();self.shared.write_bytes(Report().bytes())
+        with mock.patch.object(fr.time,'monotonic',return_value=3.0):rate.poll()
+        self.assertEqual(self.report()['at_60']['fps'],60.0)
+
+    def test_a_crash_is_told_with_its_place(self):
+        rate=self.new();rate.prepare();report=Report();tell=lambda code:client_launch.stopped_by_itself({'child_exit':code},(rate,mock.Mock(spec=['finish'])))
+        report.crash=[(3,0xc0000005,2|16,2),(b'FFXiMain.dll',0x1234),(b'd3d8.dll',7)];self.shared.write_bytes(report.bytes())
+        self.assertEqual(tell(0xc0000005),'The game stopped by itself (error c0000005 at FFXiMain.dll+0x1234). Start it again. If it happens again, export Diagnostics.')
+        # An error that the game had survived earlier is not the reason for another one.
+        self.assertIn('(error c0000094).',tell(0xc0000094))
+        for code in (0,1,0xc0000135,None,'c0000005'):self.assertIsNone(tell(code))
+        self.shared.write_bytes(b'short');self.assertIn('(error c0000005).',tell(0xc0000005));rate.finish();self.assertIn('(error c0000005).',tell(0xc0000005))
+        report.crash=[(1,0xc0000005,4|8|16,1),(b'',0)];rate=self.new();rate.prepare();self.shared.write_bytes(report.bytes());self.assertIn('(error c0000005).',tell(0xc0000005))
 
     def test_a_copy_in_progress_is_read_again(self):
         self.shared.write_bytes(Report(sequence=3).bytes())

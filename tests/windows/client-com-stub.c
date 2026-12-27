@@ -71,7 +71,8 @@ static void look(HWND window){
  * a window like the game's: until the launcher has seen one, it looks into this
  * process four times a second and stops its threads for a moment. */
 static LRESULT CALLBACK window_messages(HWND w,UINT m,WPARAM a,LPARAM b){return DefWindowProcW(w,m,a,b);}
-static HRESULT paced_frames(void){
+static int *volatile nowhere=(int*)8;
+static HRESULT paced_frames(BOOL crash){
     WNDCLASSW kind={.lpfnWndProc=window_messages,.hInstance=module,.lpszClassName=L"FFXiClass"};RegisterClassW(&kind);
     HWND window=CreateWindowW(L"FFXiClass",L"Synthetic game",WS_POPUP|WS_VISIBLE,0,0,640,480,NULL,NULL,module,NULL);if(!window)return E_UNEXPECTED;
     IDirect3D8 *(WINAPI *create)(UINT)=(void*)GetProcAddress(module,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
@@ -88,6 +89,7 @@ static HRESULT paced_frames(void){
             device->lpVtbl->Present(device,NULL,NULL,NULL,NULL);
             pace(object_pointer);last=now_ms();
             if(++seen==20)begun=last;else if(seen>20){frames++;moved+=step_of(object_pointer);}
+            if(crash&&part&&seen==60)*nowhere=1; /* a game that stops by itself */
         }
         fps[part]=frames*1000/(last-begun);world[part]=moved*1000/60/(last-begun);
     }
@@ -103,7 +105,7 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
     FILE *f=_wfopen(L"D:\\startup-result",L"rb");int kind=f?fgetc(f):'s';if(f)fclose(f);
     if(kind=='x')RaiseException(EXCEPTION_INT_DIVIDE_BY_ZERO,EXCEPTION_NONCONTINUABLE,0,NULL);
     if(kind=='h')for(;;)Sleep(100);
-    if(kind=='m'||kind=='d'||kind=='p'||kind=='r'){
+    if(kind=='m'||kind=='d'||kind=='p'||kind=='r'||kind=='k'){
         CLSID cls;IID iid;IUnknown *inner=NULL;
         CLSIDFromString(L"{1027DC46-750D-4B1F-8834-1D25B8BEBAB8}",&cls);
         IIDFromString(L"{493BF7B9-0C3A-43B5-BFA6-28FBEE251E3D}",&iid);
@@ -112,7 +114,7 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
             /* Main class only, as in the client: eight seconds of frames, with
              * one slow Windows call about once a second. */
             if(kind=='p'){unsigned shown=frame_loop(module,'c',8);SetLastError(1234);return shown?S_OK:E_UNEXPECTED;}
-            if(kind=='r'){HRESULT shown=paced_frames();SetLastError(1234);return shown;}
+            if(kind=='r'||kind=='k'){HRESULT shown=paced_frames(kind=='k');SetLastError(1234);return shown;}
             char cwd[MAX_PATH];if(!GetCurrentDirectoryA(MAX_PATH,cwd))return E_UNEXPECTED;
             if(!SetCurrentDirectoryA("D:\\FINAL FANTASY XI"))return E_UNEXPECTED;
             HANDLE h=CreateFileA("patch.ver",GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
@@ -131,7 +133,7 @@ static HRESULT WINAPI game_start(void *self,IUnknown *pol,void *message){
             SetLastError(1234);return (HRESULT)0x88770000;
         }
         /* The loader has PlayOnline's library open long before the game starts. */
-        if(kind=='r'&&!LoadLibraryW(L"D:\\PlayOnlineViewer\\viewer\\com\\polcore.dll"))return E_UNEXPECTED;
+        if((kind=='r'||kind=='k')&&!LoadLibraryW(L"D:\\PlayOnlineViewer\\viewer\\com\\polcore.dll"))return E_UNEXPECTED;
         HRESULT hr=CoCreateInstance(&cls,NULL,CLSCTX_INPROC_SERVER,&iid,(void**)&inner);
         if(FAILED(hr))return hr;
         typedef HRESULT (WINAPI *Start)(void*,IUnknown*,void*);

@@ -32,7 +32,7 @@ PROFILE={'profile':False,'profile-with-trace':True}
 # The synthetic game's own pacer with the frame rate control: the chosen rate,
 # and whether both recorders run in the same launch. Without the control, the
 # last case shows what that pacer does by itself.
-RATE={'rate-60':('60',True),'rate-auto':('auto',False),'rate-30':('30',True),'rate-client':('client',False)}
+RATE={'rate-60':('60',True),'rate-auto':('auto',False),'rate-30':('30',True),'rate-client':('client',False),'rate-crash':('60',True)}
 
 
 def check_rate(case,request,report):
@@ -70,6 +70,17 @@ def check_rate(case,request,report):
         assert report['startup_trace']['policy']=='temporary_import_copy',report
         assert frames['normal_frame_ms']['sleep']>5 and frames['normal_frame_ms']['own_code']<8,frames['normal_frame_ms']
     (LOGS/('launch-'+case+'-rate.json')).write_text(json.dumps(dict(rate,fixture=seen),indent=2))
+
+
+def check_crash(case,request,report,state):
+    """The game stops by itself, with both recorders on. The message has to name the place."""
+    rate=json.loads((LOGS/'frame-rate.json').read_text());note=rate['last_error'];print(case,note,flush=True)
+    assert rate['session_id']==request['session_id'] and state['phase']=='error' and report['process']['child_exit']==0xc0000005,(state,report)
+    assert note['code']=='c0000005' and note['near_zero'] and note['game_thread'] and note['at'].startswith('client-com-stub.dll+0x'),note
+    assert len(note['callers'])>=3 and note['callers'][0].startswith('client-com-stub.dll+0x'),note
+    assert report['failure_reason']=='game_crashed' and state['error']==report['message'],(state,report)
+    assert report['message']=='The game stopped by itself (error c0000005 at '+note['at']+'). Start it again. If it happens again, export Diagnostics.',report
+    assert not (SESSION/'frame-rate.bin').exists() and not (SESSION/'frame-profile.bin').exists(),'shared reports were not removed'
 
 
 def check_profile(case,request,report):
@@ -128,7 +139,7 @@ def main():
             (CLIENT/'startup-result').write_text('p')
         if case in RATE:
             request.update(frame_rate=RATE[case][0],frame_profile=RATE[case][1],startup_trace=RATE[case][1])
-            (CLIENT/'startup-result').write_text('r')
+            (CLIENT/'startup-result').write_text('k' if case=='rate-crash' else 'r')
         if case=='version-repair':shutil.copyfile(SESSION/'version-fixture.bin',CLIENT/'FINAL FANTASY XI'/'patch.ver')
         (SESSION/'request.json').write_text(json.dumps(request))
         if case=='exit-failure':(CLIENT/'launch-fail').touch()
@@ -287,6 +298,7 @@ def main():
         elif case in PROFILE:
             check_profile(case,request,report)
             assert report['process']['child_exit']==0 and report['failure_reason']==('game_start_returned_without_window' if PROFILE[case] else 'closed_before_game_window'),report
+        elif case=='rate-crash':check_crash(case,request,report,state)
         elif case in RATE:
             check_rate(case,request,report)
             assert p.returncode==0 and state['phase']=='completed' and report['process']['observation']['ffxi_window_seen'],report

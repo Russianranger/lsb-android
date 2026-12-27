@@ -678,7 +678,7 @@ class FrameProfile:
     def __init__(self, session, folder=Path('/session'), logs=Path('/logs')):
         self.session, self.path, self.output = session, folder / 'frame-profile.bin', logs / 'frame-profile.json'
         # usable: None before the launch, True while the shared file is in use.
-        self.sampler, self.usable, self.written, self.pause, self.reported = None, None, 0.0, self.INTERVAL, False
+        self.sampler, self.usable, self.written, self.pause, self.reported = None, None, float('-inf'), self.INTERVAL, False
         self.note('not_started', 'The game was not started.')
 
     def note(self, cause, text):
