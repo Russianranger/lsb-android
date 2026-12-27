@@ -71,7 +71,13 @@ static DWORD WINAPI loop_worker(void *stuck){
  * 60 ms in a call that it looked up by name when it was loaded, and anything
  * else has no slow step. Returns the frames shown, or zero on failure. */
 static DWORD (WINAPI *loop_looked_up)(HANDLE,DWORD,BOOL);
-static __attribute__((unused)) void loop_loaded(void){loop_looked_up=(DWORD(WINAPI*)(HANDLE,DWORD,BOOL))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"),"WaitForSingleObjectEx");}
+/* What belongs to the game stays as it is. The copies do not look like an address. */
+static uint32_t loop_number,loop_copy;
+static __attribute__((unused)) void loop_loaded(void){
+    loop_looked_up=(DWORD(WINAPI*)(HANDLE,DWORD,BOOL))(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"),"WaitForSingleObjectEx");
+    loop_number=(uint32_t)loop_looked_up;loop_copy=~loop_number;
+}
+static BOOL loop_untouched(void){return (uint32_t)loop_looked_up==~loop_copy&&loop_number==~loop_copy;}
 static unsigned frame_loop(HMODULE self,int kind,double seconds){
     typedef IDirect3D8 *(WINAPI *Create)(UINT);
     Create create=(Create)(void*)GetProcAddress(self,"Direct3DCreate8");IDirect3D8 *d3d=create?create(D3D_SDK_VERSION):NULL;
@@ -100,6 +106,6 @@ static unsigned frame_loop(HMODULE self,int kind,double seconds){
         IsWindow(NULL);
         while(loop_now()-frame<33)Sleep(2);
     }
-    CloseHandle(never);return loop_presents-first==frames+1?frames:0;
+    CloseHandle(never);return loop_presents-first==frames+1&&(!loop_copy||loop_untouched())?frames:0;
 }
 #endif
