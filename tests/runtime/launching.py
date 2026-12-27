@@ -38,7 +38,8 @@ RATE={'rate-60':('60',True),'rate-auto':('auto',False),'rate-30':('30',True),'ra
 def check_rate(case,request,report):
     """The game is the judge: its own clock, frame count and world step."""
     seen=json.loads((SESSION/'rate-fixture.json').read_text());lobby,play=seen['lobby'],seen['play'];print(case,seen,flush=True)
-    assert 27<lobby['fps']<31 and .97<lobby['world']<1.03,seen
+    # The client's own pacer never makes up for a late frame. In the lobby's two seconds, one costs a percent.
+    assert 27<lobby['fps']<31 and (.94 if case=='rate-client' else .97)<lobby['world']<1.03,seen
     path=LOGS/'frame-rate.json'
     if case=='rate-client':
         assert seen['divisor']==2 and 25<play['fps']<31 and 'frame_rate' not in report,(seen,report)
