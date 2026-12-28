@@ -52,7 +52,7 @@ def judge_comparison(text, compared, frames, check):
     recorder wraps the same calls, and keeps those seconds out of its own numbers."""
     parts = [(int(a), float(b)) for a, b in re.findall(r'^LSB_SIGHT part=(\d) at=([\d.]+)', text, re.M)]
     check([p for p, _ in parts] == [0, 1, 0, 2, 0, 1, 0, 2, 0] and all(abs(at-due) < 1.5 for (_, at), due in zip(parts[1:], (9, 15, 24, 30, 39, 45, 54, 60))),
-          'one speed-up at a time is left out for six seconds, twice a minute: %s' % parts)
+          'each speed-up is left out for six seconds twice a minute, one at a time: %s' % parts)
     chip, core = compared['visibility'], compared['fast_core']
     check(chip['stretches'] == 2 and chip['saves_ms'] > 6 and abs(core['saves_ms']) < 2 and core['stretches'] >= 1,
           'the report shows what each one saves: %s and %s ms' % (chip['saves_ms'], core['saves_ms']))

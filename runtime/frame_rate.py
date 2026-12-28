@@ -108,8 +108,8 @@ def visibility(data):
 
 
 def compare(rows):
-    """What each speed-up brings, from a recording that leaves one out for six seconds twice a
-    minute. Each such stretch is compared with the seconds right before and after it, so the
+    """What each speed-up brings, from a recording that leaves each of them out for six seconds
+    twice a minute, one at a time. Each such stretch is compared with the seconds right before and after it, so the
     place and the people in it are the same."""
     rows = [dict(ms=r[0], work=r[1], shown=r[3], loading=bool(r[8] & 1), part=r[8] >> 1) for r in rows]
     at, second = [], 0

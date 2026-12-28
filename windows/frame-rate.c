@@ -36,8 +36,9 @@
 #define FR_STEPS 20u         /* the client's own limit for one frame */
 #define FR_FRAME_NS 16666667u
 #define FR_TRIES 300u
-/* A recording compares: for some seconds of each half minute, the game goes without one of
- * the speed-ups. The seconds before and after show what it brings at the same place. */
+/* A recording compares: in each half minute, the game goes without the one speed-up for some
+ * seconds, and later without the other. The seconds before and after show what it brings at
+ * the same place. */
 #define FR_COMPARE_S 30u
 #define FR_COMPARE_FROM 9u
 #define FR_COMPARE_LONG 6u

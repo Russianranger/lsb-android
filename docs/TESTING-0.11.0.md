@@ -8,7 +8,7 @@ Version 0.11.0, Android version code 97. Install it over 0.10.1. The server, the
 | 2 | Watch the characters there. Turn the camera, and walk around corners. | Nobody flickers or is missing. Somebody who comes into view can appear a moment late. |
 | 3 | Open the game menu, **Frame rate**, and switch **Quick visibility checks** off and on again. | The frame rate drops and comes back. The dialog shows it each time you open it. |
 | 4 | Close the game and export a support ZIP. | It holds `runtime/frame-rate.json` and `runtime/game-cores.json`. |
-| 5 | Turn on **Settings → Diagnostics & capture → Find frame stalls**. Play at the busy place for five minutes, close the game, and export a second support ZIP. | Twice a minute it is less smooth for six seconds. That is the comparison. The switch is off again afterwards. |
+| 5 | Turn on **Settings → Diagnostics & capture → Find frame stalls**. Play at the busy place for five minutes, close the game, and export a second support ZIP. | It is less smooth for six seconds now and then. That is the comparison: every 15 seconds, the game goes without one of the two changes. The switch is off again afterwards. |
 
 **Heat:** end the test if the device gets uncomfortably hot, or if its fan does not work properly. The app gives the fastest core back when Android reports heat.
 

@@ -234,8 +234,8 @@ final class ClientSettingsEditors {
     static LauncherSettings.Group diagnostics(MainActivity activity) {
         ClientSettingsEditors e = new ClientSettingsEditors(activity);
         e.toggle("frame-profile", "Find frame stalls", "FPS stutter hitch slow frame profile timing 30 60 troubleshooting recording",
-            "frame_profile", false, "Records what holds up slow frames in the next game session, then switches itself off. Twice a minute it goes without one of the speed-ups for six seconds, "
-            + "to measure what they bring, so the frame rate can drop for a moment. Play for five minutes where it is busy, close the game and export a support ZIP.");
+            "frame_profile", false, "Records what holds up slow frames in the next game session, then switches itself off. Every 15 seconds it goes without one of the speed-ups for six seconds, "
+            + "to measure what they bring, so the game is less smooth for that time. Play for five minutes where it is busy, close the game and export a support ZIP.");
         e.toggle("startup-trace", "Capture FFXI startup and graphics", "client startup trace logging recording troubleshooting",
             "startup_trace", false, "Records the next game launch for graphics troubleshooting. Capture can affect FPS.");
         e.toggle("stutter-diagnostics", "Show stutter diagnostics", "DXVK shader activity FPS overlay frame timing",

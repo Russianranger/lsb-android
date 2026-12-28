@@ -57,7 +57,7 @@ On the Thor, the pauses after these copies took 7.9 of 29.2 ms in the slow frame
 
 ## 3. A recorder that shows the gain
 
-With **Find frame stalls**, the game goes without one of the two changes for six seconds, twice a minute: first the visibility checks, then the core. Each stretch is compared with the seconds right before and after it, so the place and the people in it are the same. The result is in `frame-rate.json` under `compared`. These seconds stay out of the search for stalls. While it records, the frame rate can drop for a moment.
+With **Find frame stalls**, the game goes without one of the two changes for six seconds, every 15 seconds: first the visibility checks, then the core, and so on. Each stretch is compared with the seconds right before and after it, so the place and the people in it are the same. The result is in `frame-rate.json` under `compared`. These seconds stay out of the search for stalls. The game is less smooth in them.
 
 It also measures two things that it could not see before: the time that the game's own code takes after each call, and the reading of these test pictures.
 
