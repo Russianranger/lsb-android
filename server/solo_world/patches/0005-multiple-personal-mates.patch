@@ -1,0 +1,174 @@
+diff --git a/scripts/globals/trust.lua b/scripts/globals/trust.lua
+--- a/scripts/globals/trust.lua
++++ b/scripts/globals/trust.lua
+@@ -280,7 +280,7 @@
+     end
+ end
+ 
+-xi.trust.canCast = function(caster, spell, notAllowedTrustIds)
++xi.trust.canCast = function(caster, spell, notAllowedTrustIds, personalSquad)
+     -- Trusts must be enabled in settings
+     if xi.settings.main.ENABLE_TRUST_CASTING == 0 then
+         return xi.msg.basic.TRUST_NO_CAST_TRUST
+@@ -334,8 +334,10 @@
+ 
+     for _, member in pairs(party) do
+         if member:getObjType() == xi.objType.TRUST then
+-            -- Check for same trust
+-            if member:getTrustID() == spell:getID() then
++            -- Different named personal companions can use the same combat template.
++            -- A normal Trust still conflicts with that template in either direction.
++            local sameSquad = personalSquad and member:getLocalVar('HANDHELD_MATE') == caster:getID()
++            if member:getTrustID() == spell:getID() and not sameSquad then
+                 caster:messageSystem(xi.msg.system.TRUST_ALREADY_CALLED)
+                 return -1
+             -- Check not allowed trust combinations (Shantotto I vs Shantotto II)
+@@ -382,13 +384,16 @@
+         return xi.msg.basic.TRUST_NO_CAST_TRUST
+     end
+ 
+-    -- Limits set by ROV Key Items
+-    if numTrusts >= 3 and not caster:hasKeyItem(xi.keyItem.RHAPSODY_IN_WHITE) then
+-        caster:messageSystem(xi.msg.system.TRUST_MAXIMUM_NUMBER)
+-        return -1
+-    elseif numTrusts >= 4 and not caster:hasKeyItem(xi.keyItem.RHAPSODY_IN_CRIMSON) then
+-        caster:messageSystem(xi.msg.system.TRUST_MAXIMUM_NUMBER)
+-        return -1
++    -- Rhapsodies restricts ordinary Alter Ego spells. Personal companions use
++    -- the open party seats and still obey the battlefield's own Trust limits.
++    if not personalSquad then
++        if numTrusts >= 3 and not caster:hasKeyItem(xi.keyItem.RHAPSODY_IN_WHITE) then
++            caster:messageSystem(xi.msg.system.TRUST_MAXIMUM_NUMBER)
++            return -1
++        elseif numTrusts >= 4 and not caster:hasKeyItem(xi.keyItem.RHAPSODY_IN_CRIMSON) then
++            caster:messageSystem(xi.msg.system.TRUST_MAXIMUM_NUMBER)
++            return -1
++        end
+     end
+ 
+     if not xi.trust.checkBattlefieldTrustCount(caster) then
+diff --git a/src/map/party.cpp b/src/map/party.cpp
+--- a/src/map/party.cpp
++++ b/src/map/party.cpp
+@@ -931,36 +931,7 @@
+             PChar->PLatentEffectContainer->CheckLatentsPartyJobs();
+             PChar->PLatentEffectContainer->CheckLatentsPartyMembers(members.size(), trustCount);
+             PChar->PLatentEffectContainer->CheckLatentsPartyAvatar();
+-            PChar->ReloadPartyDec();
+-            PChar->pushPacket<GP_SERV_COMMAND_GROUP_TBL>(this, PLeader && PChar->getZone() == PLeader->getZone());
+-            // auto effects = std::make_unique<GP_SERV_COMMAND_GROUP_EFFECTS>();
+-            uint8 j = 0;
+-            for (auto&& memberinfo : info)
+-            {
+-                auto* PPartyMember = zoneutils::GetChar(memberinfo.id);
+-                if (PPartyMember)
+-                {
+-                    PChar->pushPacket<GP_SERV_COMMAND_GROUP_LIST>(PPartyMember, j, memberinfo.flags, PChar->getZone());
+-
+-                    // Inject the party leader's trusts into the party list
+-                    CBattleEntity* PLeader = GetLeader();
+-                    if (PLeader != nullptr)
+-                    {
+-                        for (auto* PTrust : ((CCharEntity*)PLeader)->PTrusts)
+-                        {
+-                            j++;
+-                            // trusts don't persist over zonelines, so we know their zone has be the same as the leader.
+-                            PChar->pushPacket<GP_SERV_COMMAND_GROUP_LIST>(PTrust, j);
+-                        }
+-                    }
+-                }
+-                else
+-                {
+-                    const auto zoneid = memberinfo.zone == xi::ZoneId::Unknown ? memberinfo.prev_zone : memberinfo.zone;
+-                    PChar->pushPacket<GP_SERV_COMMAND_GROUP_LIST>(memberinfo.id, memberinfo.name, memberinfo.flags, j, zoneid);
+-                }
+-                j++;
+-            }
++            SendMemberList(PChar, info);
+         }
+     }
+ }
+@@ -974,15 +945,21 @@
+         return;
+     }
+ 
+-    PChar->ReloadPartyDec();
+-    PChar->pushPacket<GP_SERV_COMMAND_GROUP_TBL>(this);
+-
+-    int alliance = 0;
+-
+     auto info = GetPartyInfo();
+     RefreshFlags(info);
++    SendMemberList(PChar, info);
++}
++
++void CParty::SendMemberList(CCharEntity* PChar, const std::vector<partyInfo_t>& info)
++{
++    auto* leader = dynamic_cast<CCharEntity*>(GetLeader());
++    const bool showTrusts = !m_PAlliance && leader && PChar->getZone() == leader->getZone();
++    PChar->ReloadPartyDec();
++    PChar->pushPacket<GP_SERV_COMMAND_GROUP_TBL>(this, showTrusts);
++
++    int alliance = 0;
+     uint8 j = 0;
+-    for (auto&& memberinfo : info)
++    for (const auto& memberinfo : info)
+     {
+         if ((memberinfo.flags & (PARTY_SECOND | PARTY_THIRD)) != alliance)
+         {
+@@ -1000,6 +977,15 @@
+             PChar->pushPacket<GP_SERV_COMMAND_GROUP_LIST>(memberinfo.id, memberinfo.name, memberinfo.flags, j, zoneid);
+         }
+         j++;
++    }
++    // Match GROUP_TBL order: players (including remote members), then the
++    // leader's Trusts, each once. Member slots are independent of template ID.
++    if (showTrusts)
++    {
++        for (auto* trust : leader->PTrusts)
++        {
++            PChar->pushPacket<GP_SERV_COMMAND_GROUP_LIST>(trust, j++);
++        }
+     }
+ }
+ 
+diff --git a/src/map/party.h b/src/map/party.h
+--- a/src/map/party.h
++++ b/src/map/party.h
+@@ -134,4 +134,5 @@
+     bool                     RemovePartyLeader(CBattleEntity* PEntity);       // attempt to remove the leader of the party. Returns false if party is disbanded or otherwise invalid.
+     std::vector<partyInfo_t> GetPartyInfo() const;
+     void                     RefreshFlags(std::vector<partyInfo_t>&);
++    void                     SendMemberList(CCharEntity* PChar, const std::vector<partyInfo_t>& info);
+ };
+diff --git a/src/map/packets/c2s/0x01a_action.cpp b/src/map/packets/c2s/0x01a_action.cpp
+--- a/src/map/packets/c2s/0x01a_action.cpp
++++ b/src/map/packets/c2s/0x01a_action.cpp
+@@ -216,7 +216,7 @@
+                     return;
+                 }
+ 
+-                uint32_t trustTargId = PTrust->targid;
++                const auto releasedTrust = PTrust->entityId();
+ 
+                 PTrust->setReleased(true);
+ 
+@@ -229,14 +229,13 @@
+                     queueAction_t(
+                         2s,
+                         false,
+-                        [trustTargId](CBaseEntity* CharEntity)
++                        [releasedTrust](CBaseEntity* CharEntity)
+                         {
+-                            // We can't trust using a pointer here in case somehow the trust has been usurped
+-                            // So use the POD of the trusts's targID, look it back up, and check the PChar is still it's master
+-                            auto PDelayedTrust = dynamic_cast<CTrustEntity*>(CharEntity->GetEntity(trustTargId, TYPE_TRUST));
++                            // A recycled target index can already belong to another released Trust.
++                            auto PDelayedTrust = releasedTrust.resolve<CTrustEntity>();
+                             auto PDelayedChar  = dynamic_cast<CCharEntity*>(CharEntity);
+ 
+-                            if (PDelayedTrust && PDelayedChar && PDelayedTrust->PMaster == PDelayedChar)
++                            if (PDelayedTrust && PDelayedChar && PDelayedTrust->PMaster == PDelayedChar && PDelayedTrust->released())
+                             {
+                                 // For some reason they use xi::Animation::Death to play the special despawn.
+                                 PDelayedTrust->animation = xi::Animation::Death;

@@ -1,0 +1,40 @@
+name: The visibility check of the official main module
+on:
+  push:
+    branches: [scratch/town-load]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [ffxi]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-device-build
+          path: out
+          run-id: 51957006334
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download runtime-fex-v3 --pattern runtime-fex-arm64.tar.gz --pattern fex-bundle.json --dir out/fex-runtime
+      - run: python3 scripts/verify-fex-artifact.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: .tools/runtime
+          key: lsb-runtime-probe-v1-08c639c2
+      - uses: actions/cache/restore@v4
+        with:
+          path: .tools/playonline-smoke/viewer.rar-fragment
+          key: lsb-official-viewer-fixture-4607a2e1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-i686-posix 7zip cabextract > /dev/null; sudo apt-get install -y -qq unrar > /dev/null || echo no unrar
+      - run: bash bench/run6.sh ${{ matrix.what }}

@@ -1,0 +1,29 @@
+diff --git a/src/map/packets/c2s/0x016_charreq.cpp b/src/map/packets/c2s/0x016_charreq.cpp
+index 6146c1fb..bfb1e12a 100644
+--- a/src/map/packets/c2s/0x016_charreq.cpp
++++ b/src/map/packets/c2s/0x016_charreq.cpp
+@@ -40,7 +40,8 @@ void GP_CLI_COMMAND_CHARREQ::process(MapSession* PSession, CCharEntity* PChar) c
+         return;
+     }
+ 
+-    CBaseEntity* PEntity = PChar->GetEntity(this->ActIndex, TYPE_NPC | TYPE_PC | TYPE_SHIP);
++    // Party cutscenes request complete spawn data for Trusts and pets as well.
++    CBaseEntity* PEntity = PChar->GetEntity(this->ActIndex, TYPE_NPC | TYPE_PC | TYPE_SHIP | TYPE_TRUST | TYPE_PET);
+     if (!PEntity)
+     {
+         const auto fullId = ((4096 + static_cast<uint16>(PChar->getZone())) << 12) + this->ActIndex;
+@@ -66,11 +67,12 @@ void GP_CLI_COMMAND_CHARREQ::process(MapSession* PSession, CCharEntity* PChar) c
+             PChar->updateEntityPacket(PCharEntity, ENTITY_SPAWN, UPDATE_ALL_CHAR);
+         }
+     }
+-    else // TYPE_NPC
++    else
+     {
+         // Special case for onZoneIn cutscenes in Mog House
+         // TODO: Verify this condition when Mog House sharing is implemented.
+-        if (PChar->m_moghouseID == PChar->id &&
++        if ((PEntity->objtype == TYPE_NPC || PEntity->objtype == TYPE_SHIP) &&
++            PChar->m_moghouseID == PChar->id &&
+             PEntity->status == xi::Status::Disappear &&
+             PEntity->loc.p.z == 1.5 &&
+             PEntity->look.face == 0x52)

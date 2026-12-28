@@ -1,0 +1,156 @@
+diff --git a/scripts/globals/guild_shops.lua b/scripts/globals/guild_shops.lua
+index 59056ed..12296d8 100644
+--- a/scripts/globals/guild_shops.lua
++++ b/scripts/globals/guild_shops.lua
+@@ -98,40 +98,94 @@ local rejected = function(tradeCode)
+     return { itemNo = 0, count = 0, tradeCode = tradeCode }
+ end
+ 
+----Rolls the shop to the current day: restock/trim each item to targetStock, lock prices.
+----Mutates only once per Vanaday
++-- A guild packet has an 8-bit stock count. One row per traded item holds
++-- the exact Vana'diel day and remaining quantity, including a sold-out zero.
++local countRange = 256
++
++local function saveStock(state, itemId)
++    local item = state.items[itemId]
++    local key  = state.prefix .. itemId
++    if state.tradeDay ~= state.lastRoll then
++        SetServerVariable(state.prefix .. 'trade', state.lastRoll)
++        state.tradeDay = state.lastRoll
++    end
++
++    if not item.supplied and item.savedDay ~= state.lastRoll then
++        -- Player-supplied items have a variable opening stock. Record the
++        -- opening quote first so a restart preserves prices and offered status.
++        SetServerVariable(key .. ':open', item.opening)
++    end
++
++    SetServerVariable(key, state.lastRoll * countRange + item.stock)
++    item.savedDay = state.lastRoll
++end
++
+ local rollShopDay = function(npc, shop)
+-    local state = getShopState(canonicalShop(npc))
++    local name  = canonicalShop(npc)
++    local state = getShopState(name)
+     local today = VanadielUniqueDay()
+-    if state.lastRoll == today then
++    if state.lastRoll >= today then
+         return state
+     end
+ 
+-    local firstRoll = state.lastRoll < 0
+-    local days      = firstRoll and 0 or (today - state.lastRoll)
++    local cold = state.lastRoll < 0
++    if cold then
++        state.prefix   = '[HHGuild]' .. name .. ':'
++        state.firstDay = GetServerVariable(state.prefix .. 'start')
++        state.tradeDay = GetServerVariable(state.prefix .. 'trade')
++        if state.firstDay == 0 then
++            state.firstDay = today
++            SetServerVariable(state.prefix .. 'start', today)
++        end
++        today = math.max(today, state.firstDay, state.tradeDay)
++    end
+ 
+     for _, cfg in ipairs(shop.stock) do
+-        local prev  = state.items[cfg.id]
+-        local stock = prev and prev.stock or cfg.initial
+-
+-        if not firstRoll and cfg.restockRate > 0 and stock < cfg.targetStock then
+-            stock = math.min(cfg.targetStock, stock + cfg.restockRate * days)
++        local prev     = state.items[cfg.id]
++        local target   = math.min(cfg.targetStock, cfg.maxStock)
++        local supplied = cfg.initial > 0 or cfg.restockRate > 0
++        local opening  = supplied and target or 0
++        if today == state.firstDay then
++            opening = math.min(cfg.initial, target)
++        elseif not supplied and prev then
++            opening = math.min(prev.stock, target)
+         end
+ 
+-        -- Sales can pile stock up to maxStock during the day, but every open trims it back to targetStock.
+-        stock = math.min(stock, cfg.targetStock)
++        local stock    = opening
++        local savedDay = -1
++        -- Same-day visits and ordinary day rolls use RAM. After a restart only
++        -- this shop is read, and older supplied stock needs no database lookup.
++        if cold and state.tradeDay > 0 and (not supplied or state.tradeDay == today) then
++            local key   = state.prefix .. cfg.id
++            local saved = GetServerVariable(key)
++            if saved > 0 then
++                savedDay = math.floor(saved / countRange)
++                local remaining = math.min(saved % countRange, cfg.maxStock)
++                if savedDay == today then
++                    stock = remaining
++                    if not supplied then
++                        opening = math.min(GetServerVariable(key .. ':open'), target)
++                    end
++                elseif not supplied then
++                    opening = math.min(remaining, target)
++                    stock   = opening
++                end
++            end
++        end
+ 
+         state.items[cfg.id] =
+         {
++            supplied  = supplied,
++            savedDay  = savedDay,
++            opening   = opening,
+             stock     = stock,
+-            buyPrice  = calcBuyPrice(cfg.buyMax, priceFloorOf(cfg), cfg.maxStock, stock),
+-            sellPrice = cfg.sellPrice or calcSellPrice(GetReadOnlyItem(cfg.id):getBasePrice(), cfg.maxStock, stock),
+-            offered   = stock > 0, -- locked: 0 at open => not sold today
++            buyPrice  = calcBuyPrice(cfg.buyMax, priceFloorOf(cfg), cfg.maxStock, opening),
++            sellPrice = cfg.sellPrice or calcSellPrice(GetReadOnlyItem(cfg.id):getBasePrice(), cfg.maxStock, opening),
++            offered   = opening > 0,
+         }
+     end
+ 
+     state.lastRoll = today
+-
+     return state
+ end
+ 
+@@ -213,6 +267,7 @@ xi.guildShops.onPlayerBuy = function(player, npc, itemId, quantity)
+     end
+ 
+     item.stock = item.stock - quantity
++    saveStock(state, itemId)
+ 
+     -- Hand off result to core for packet purposes
+     return { itemNo = itemId, count = item.stock, tradeCode = quantity }
+@@ -277,10 +332,15 @@ xi.guildShops.onPlayerSell = function(player, npc, itemId, quantity)
+         return rejected(-4)
+     end
+ 
+-    item.stock = item.stock + sold
++    return { itemNo = itemId, count = item.stock + sold, sold = sold, price = item.sellPrice }
++end
+ 
+-    -- Return sale status to core for payout, packet and audit purposes.
+-    return { itemNo = itemId, count = item.stock, sold = sold, price = item.sellPrice }
++-- The native transaction owns the inventory and gil. Apply its quoted stock
++-- change only once the player's sale has committed successfully.
++xi.guildShops.onSaleCommitted = function(npc, itemId, sold)
++    local state = getShopState(canonicalShop(npc))
++    state.items[itemId].stock = state.items[itemId].stock + sold
++    saveStock(state, itemId)
+ end
+ 
+ ---Items the shop buys.
+diff --git a/src/map/packets/c2s/0x0ac_guild_sell.cpp b/src/map/packets/c2s/0x0ac_guild_sell.cpp
+index cba0e77..5d67237 100644
+--- a/src/map/packets/c2s/0x0ac_guild_sell.cpp
++++ b/src/map/packets/c2s/0x0ac_guild_sell.cpp
+@@ -161,6 +161,8 @@ void GP_CLI_COMMAND_GUILD_SELL::process(MapSession* PSession, CCharEntity* PChar
+             return;
+         }
+ 
++        luautils::callGlobal<void>("xi.guildShops.onSaleCommitted", PNpc, this->ItemNo, sold);
++
+         // Audit the sale if enabled
+         const auto appliedGil = static_cast<int32>(PChar->getStorage(LOC_INVENTORY)->GetItem(0)->getQuantity()) - static_cast<int32>(gilBefore);
+         auditSale(*PSession->scheduler, PChar, itemNo, price, sold, appliedGil);

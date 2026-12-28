@@ -1,0 +1,103 @@
+diff --git a/src/map/battlefield.cpp b/src/map/battlefield.cpp
+index f21e1ae3310eebf8d38aa2dc2c05e4d09fbe49c2..b17aa47db09a6427b1838dfec13dd16057028618 100644
+--- a/src/map/battlefield.cpp
++++ b/src/map/battlefield.cpp
+@@ -36,6 +36,7 @@
+ #include "entities/char_entity.h"
+ #include "entities/mob_entity.h"
+ #include "entities/npc_entity.h"
++#include "entities/pet_entity.h"
+ #include "entities/trust_entity.h"
+ 
+ #include "lua/luautils.h"
+@@ -52,6 +53,25 @@
+ 
+ #include <chrono>
+ 
++namespace
++{
++
++// Handheld solo: pets and Trusts outlive the battlefield they fought in, and ~CBaseEntity reads this pointer again.
++// Clear only the association with the battlefield that is ending. Status, enmity, restrictions and rewards keep
++// their own rules, and an entity that already joined another battlefield keeps that one.
++auto forgetBattlefield(CBaseEntity* PEntity, const CBattlefield* PBattlefield) -> bool
++{
++    if (PEntity == nullptr || PEntity->PBattlefield != PBattlefield)
++    {
++        return false;
++    }
++
++    PEntity->PBattlefield = nullptr;
++    return true;
++}
++
++} // namespace
++
+ CBattlefield::CBattlefield(uint16 id, CZone* PZone, uint8 area, CCharEntity* PInitiator)
+ : m_isMission(false)
+ , m_ID(id)
+@@ -575,6 +595,13 @@ bool CBattlefield::RemoveEntity(CBaseEntity* PEntity, uint8 leavecode)
+             petutils::DetachPet(PChar);
+         }
+ 
++        // The player's own pet joined with them in InsertEntity or petutils::SpawnPet, and leaves with them. It also
++        // received this battlefield's clearance there, which would keep it from fighting anything outside.
++        if (forgetBattlefield(PChar->PPet, this) && PChar->PPet->StatusEffectContainer)
++        {
++            PChar->PPet->StatusEffectContainer->DelStatusEffectsByFlag(xi::StatusEffectFlag::Confrontation, EffectNotice::Silent);
++        }
++
+         // Remove Battlefield effect from Trusts
+         if (!PChar->PTrusts.empty())
+         {
+@@ -584,6 +611,7 @@ bool CBattlefield::RemoveEntity(CBaseEntity* PEntity, uint8 leavecode)
+                 {
+                     PTrust->StatusEffectContainer->DelStatusEffectsByFlag(xi::StatusEffectFlag::Confrontation, EffectNotice::Silent);
+                 }
++                forgetBattlefield(PTrust, this);
+             }
+         }
+ 
+@@ -883,6 +911,42 @@ bool CBattlefield::Cleanup(timer::time_point time, bool force)
+         }
+     }
+ 
++    // The handler frees this battlefield as soon as we return true. Detach whatever a leave path could not reach, such
++    // as a pet its master no longer holds or a companion on its way out. This runs once per battlefield, not per tick.
++    uint32     detached = 0;
++    const auto detach   = [&](CBaseEntity* PEntity)
++    {
++        detached += forgetBattlefield(PEntity, this) ? 1 : 0;
++    };
++    m_Zone->ForEachChar([&](CCharEntity* PChar)
++                        {
++                            detach(PChar);
++                        });
++    m_Zone->ForEachMob([&](CMobEntity* PMob)
++                       {
++                           detach(PMob);
++                       });
++    m_Zone->ForEachNpc([&](CNpcEntity* PNpc)
++                       {
++                           detach(PNpc);
++                       });
++    m_Zone->ForEachPet([&](CPetEntity* PPet)
++                       {
++                           detach(PPet);
++                       });
++    m_Zone->ForEachTrust([&](CTrustEntity* PTrust)
++                         {
++                             detach(PTrust);
++                         });
++    m_Zone->ForEachAlly([&](CMobEntity* PAlly)
++                        {
++                            detach(PAlly);
++                        });
++    if (detached > 0)
++    {
++        ShowDebugFmt("[CBattlefield]Cleanup detached {} remaining entities from {}", detached, GetName());
++    }
++
+     return true;
+ }
+ 

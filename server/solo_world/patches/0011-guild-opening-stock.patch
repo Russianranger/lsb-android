@@ -1,0 +1,29 @@
+diff --git a/scripts/globals/guild_shops.lua b/scripts/globals/guild_shops.lua
+index 12296d8dc21ade5c4f0e2fb51895f556c5ab5f2c..cb3b84b768595bc009398b5bd9ff0b0c4cae6e97 100644
+--- a/scripts/globals/guild_shops.lua
++++ b/scripts/globals/guild_shops.lua
+@@ -133,10 +133,15 @@ local rollShopDay = function(npc, shop)
+         state.prefix   = '[HHGuild]' .. name .. ':'
+         state.firstDay = GetServerVariable(state.prefix .. 'start')
+         state.tradeDay = GetServerVariable(state.prefix .. 'trade')
++        -- A new shop opens with its full regular shelf. One that already opened
++        -- under the earlier rule has a start day without this mark, even if nobody
++        -- traded there. Its quoted prices and stock stay until the next game day.
+         if state.firstDay == 0 then
+             state.firstDay = today
++            SetServerVariable(state.prefix .. 'full', today)
+             SetServerVariable(state.prefix .. 'start', today)
+         end
++        state.smallStart = GetServerVariable(state.prefix .. 'full') ~= state.firstDay
+         today = math.max(today, state.firstDay, state.tradeDay)
+     end
+ 
+@@ -145,7 +150,7 @@ local rollShopDay = function(npc, shop)
+         local target   = math.min(cfg.targetStock, cfg.maxStock)
+         local supplied = cfg.initial > 0 or cfg.restockRate > 0
+         local opening  = supplied and target or 0
+-        if today == state.firstDay then
++        if today == state.firstDay and state.smallStart then
+             opening = math.min(cfg.initial, target)
+         elseif not supplied and prev then
+             opening = math.min(prev.stock, target)

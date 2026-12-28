@@ -1,0 +1,1392 @@
+package io.github.russianranger.lsb;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.DocumentsContract;
+import android.view.*;
+import android.widget.*;
+import io.github.russianranger.lsb.core.*;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.zip.*;
+
+public final class MainActivity extends Activity {
+    static String appVersion(Context context) {
+        try { String version=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;return version==null?"unknown":version; }
+        catch (android.content.pm.PackageManager.NameNotFoundException error) { return "unknown"; }
+    }
+    private static final int PICK = 20, CREATE = 21;
+    private static final int BG = 0xff111e2c, TEXT = LauncherChrome.TEXT, MUTED = LauncherChrome.MUTED, ACCENT = LauncherChrome.GOLD;
+    private String tab = "Play", pending = "";
+    private boolean clientAliveUi,openPlayDisplay;
+    private LinearLayout content;
+    private ScrollView taskScroll;
+    private final LauncherSettings.State settingsState = new LauncherSettings.State();
+    private LauncherSettings settingsPage;
+    private String settingsOrigin = "", originAction = "";
+    private int originScroll;
+    private View clickedAction;
+    private TextView operation, runtimeStatus,serverStatus,serverStartup,latestServerOutput,serverLogBody,serverLogDialogBody;
+    private ScrollView serverLogScroll,serverLogDialogScroll;
+    private AlertDialog serverLogDialog;
+    private AlertDialog progressDialog;private TextView progressDetails;
+    private ServerRuntime.LogSnapshot serverLogSnapshot;
+    private ExecutorService serverLogReader;
+    private boolean resumed,serverLogReadPending;
+    private long logReadAfter,logViewGeneration,logScrollGeneration;
+    private static final Object READ_ONLY_CONTROL=new Object();
+    private ProgressBar progress;
+    private Button cancel;
+    private EditText loginPassword,serverPassword,serverPasswordConfirm;
+    private boolean serverAliveUi;
+    private FantasyTiles tiles;
+    private final Map<String,String> expandedSections=new HashMap<>();
+    private long generation;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (operation != null) {
+                if(ClientRuntime.get(MainActivity.this).alive())OperationProgress.client.update(ClientRuntime.get(MainActivity.this).status);
+                updateOperation();
+                if(progressDetails!=null)progressDetails.setText(OperationProgress.current().details());
+                progress.setVisibility(OperationProgress.current().running ? View.VISIBLE : View.GONE);
+                cancel.setVisibility(WorkService.busy ? View.VISIBLE : View.GONE);
+            }
+            if(!SessionBackup.active&&SessionBackup.recoveryError.isEmpty()){
+                if(runtimeStatus!=null&&(!tab.equals("Play")||ClientRuntime.get(MainActivity.this).alive()))runtimeStatus.setText(ClientRuntime.get(MainActivity.this).status);
+                if(serverStatus!=null&&(!tab.equals("Play")||ServerRuntime.get(MainActivity.this).alive()))serverStatus.setText(ServerRuntime.get(MainActivity.this).status);
+                if(serverStartup!=null)serverStartup.setText(ServerRuntime.get(MainActivity.this).startupLog());
+                if((tab.equals("Server")||tab.equals("Build")||tab.equals("Play")||tab.equals("Setup")||tab.equals("Settings"))&&(serverAliveUi!=ServerRuntime.get(MainActivity.this).alive()||clientAliveUi!=ClientRuntime.get(MainActivity.this).alive()))draw();
+                if(openPlayDisplay&&ClientRuntime.get(MainActivity.this).displayAvailable()){openPlayDisplay=false;startActivity(new Intent(MainActivity.this,RuntimeActivity.class));}
+                if(openPlayDisplay&&!ClientRuntime.get(MainActivity.this).alive()&&!ClientRuntime.get(MainActivity.this).launchError.isEmpty())openPlayDisplay=false;
+            }
+            if (generation != WorkService.generation) { generation = WorkService.generation; draw(); }
+            renderServerLogs();requestServerLogs();
+            handler.postDelayed(this, 600);
+        }
+    };
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        OperationProgress.load(this);
+        if(!WorkService.busy)try{SessionBackup.recover(this);}catch(Exception e){SessionBackup.recoveryError=e.getMessage();WorkService.message="Recovery needs attention";WorkService.result=e.getMessage();}
+        if(!SessionBackup.active&&SessionBackup.recoveryError.isEmpty())ClientRuntime.migrateProvenAcceleration(this);
+        getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
+        if (Build.VERSION.SDK_INT >= 35) {
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom()); return insets; });
+        }
+        if (saved != null) {
+            tab = saved.getString("tab", "Play");
+            pending = saved.getString("pending", "");
+            openPlayDisplay = saved.getBoolean("openPlayDisplay", false);
+            settingsState.restore(saved);
+            settingsOrigin = saved.getString("settingsOrigin", "");
+            originAction = saved.getString("originAction", "");
+            originScroll = saved.getInt("originScroll");
+            buildStep = saved.getInt("buildStep");
+            buildEvidence = saved.getString("buildEvidence", "");
+            buildDatabaseMode = saved.getString("buildDatabaseMode", "");
+            buildDatabaseFor = saved.getString("buildDatabaseFor", "");
+            Bundle sections = saved.getBundle("sections");
+            if(sections!=null) for(String key:sections.keySet()) expandedSections.put(key,sections.getString(key,""));
+        } else if(getIntent().hasExtra("tab")) {
+            tab = getIntent().getStringExtra("tab");
+            if ("Settings".equals(tab)) settingsState.open(getIntent().getStringExtra("settings_group"), "");
+            if (getIntent().getBooleanExtra("from_game", false)) settingsOrigin="game";
+        }
+        if ("Controller".equals(tab)) { tab="Settings"; settingsOrigin="game"; settingsState.open("controller",""); }
+        if ("More".equals(tab)) tab="Tools";
+        if(tab==null) tab="Play";
+        generation = WorkService.generation;
+        if (!WorkService.busy&&SessionBackup.recoveryError.isEmpty()) { try {
+            store(this).recover();
+            SharedPreferences prefs = getSharedPreferences("preparation", MODE_PRIVATE);
+            if (prefs.getInt("repairFormat", 0) != 3) {
+                FilesEx.delete(new File(getFilesDir(), "repair-preview.txt"));
+                prefs.edit().putInt("repairFormat", 3).apply();
+            }
+        } catch (Exception e) { WorkService.message = "Recovery needs attention"; WorkService.result = e.getMessage(); } }
+        draw();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 30);
+    }
+    @Override protected void onResume() { super.onResume();resumed=true;logReadAfter=0; if(tab.equals("Runtime")||tab.equals("Client")||tab.equals("Play")||tab.equals("Setup")||tab.equals("Advanced"))draw(); Fullscreen.apply(this);handler.removeCallbacks(poll);handler.post(poll); }
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)Fullscreen.apply(this);}
+    @Override protected void onPause() { resumed=false;logViewGeneration++;if(loginPassword!=null)loginPassword.setText("");clearServerPasswords();handler.removeCallbacks(poll); super.onPause(); }
+    @Override protected void onDestroy(){if(serverLogDialog!=null)serverLogDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();if(serverLogReader!=null)serverLogReader.shutdownNow();super.onDestroy();}
+    private void clearServerPasswords(){if(serverPassword!=null)serverPassword.setText("");if(serverPasswordConfirm!=null)serverPasswordConfirm.setText("");}
+    @Override public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("openPlayDisplay",openPlayDisplay);
+        out.putString("tab",tab);
+        out.putString("pending",pending);
+        out.putString("settingsOrigin",settingsOrigin);
+        out.putString("originAction",originAction);
+        out.putInt("originScroll",originScroll);
+        out.putInt("buildStep",buildStep);
+        out.putString("buildEvidence",buildEvidence);
+        out.putString("buildDatabaseMode",buildDatabaseMode);
+        out.putString("buildDatabaseFor",buildDatabaseFor);
+        settingsState.save(out);
+        Bundle sections=new Bundle();
+        for(Map.Entry<String,String> entry:expandedSections.entrySet()) sections.putString(entry.getKey(),entry.getValue());
+        out.putBundle("sections",sections);
+    }
+    static File storage(Context ctx) throws IOException {
+        File root = ctx.getExternalFilesDir(null); if (root == null) root = ctx.getFilesDir();
+        File data = new File(root, "lsb"); FilesEx.mkdir(data); return data;
+    }
+    static ClientStore store(Context ctx) throws IOException {
+        File session=new File(storage(ctx),"session");ClientStore source=new ClientStore(session);
+        if(source.releasedImport())try {
+            File clients=new File(ctx.getFilesDir(),"rt/clients");
+            if(clients.isDirectory()){
+                PreparedClientStore prepared=new PreparedClientStore(clients);File gen=prepared.selected("current");
+                if(prepared.complete(gen)){
+                    JSONObject receipt=new JSONObject(FilesEx.read(new File(gen,"initialization-passed.json"),262144));
+                    if("passed".equals(receipt.optString("status"))&&gen.getName().equals(receipt.optString("generation")))
+                        return new ClientStore(session,new File(gen,"client"),prepared.metadata(gen).getProperty("core",""));
+                }
+            }
+        }catch(Exception unavailable){ /* Imports with preservation enabled fail closed without a validated personal-settings source. */ }
+        return source;
+    }
+    static String profile(Context ctx) throws IOException {
+        try (InputStream in = ctx.getAssets().open("working-profile.json")) { ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n; while ((n = in.read(b)) != -1) out.write(b, 0, n); return out.toString("UTF-8"); }
+    }
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private void disableControls(View view){
+        if((view instanceof Button||view instanceof EditText||view instanceof Spinner||view instanceof SeekBar)&&view.getTag()!=READ_ONLY_CONTROL)view.setEnabled(false);
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)disableControls(group.getChildAt(i));}
+    }
+    private TextView label(String text, int size, int color) {
+        TextView v = new TextView(this); v.setText(text); v.setTextColor(color); v.setTextSize(size); v.setPadding(0, dp(6), 0, dp(8)); v.setTextIsSelectable(true); return v;
+    }
+    private LinearLayout column() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v; }
+    private LinearLayout panel(String title) {
+        LinearLayout v=column();v.setPadding(dp(18),dp(14),dp(18),dp(16));
+        v.setBackground(new FantasyTiles.Panel(getResources().getDisplayMetrics().density,false));
+        TextView heading=label(title,21,ACCENT);heading.setTypeface(Typeface.create("serif",Typeface.BOLD));v.addView(heading);return v;
+    }
+    private LinearLayout card(String title) {
+        LinearLayout v=panel(title);tiles.addSection(title,v);return v;
+    }
+    private LinearLayout featuredCard(String title) {
+        LinearLayout v=panel(title);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,dp(12));content.addView(v,lp);return v;
+    }
+    private Button button(LinearLayout parent, String text, Runnable action) {
+        return button(parent,text,action,false);
+    }
+    private Button button(LinearLayout parent, String text, Runnable action,boolean readOnly) {
+        HintButton b = new HintButton(); b.setText(text); b.setAllCaps(false); b.setTextColor(TEXT); b.setMinHeight(dp(48));b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        b.setBackground(LauncherChrome.surface(this,0xff253c49,LauncherChrome.BORDER));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(4), 0, dp(4)); parent.addView(b, lp);
+        b.hint=label("",12,MUTED);b.hint.setVisibility(View.GONE);parent.addView(b.hint);
+        if(readOnly)b.setTag(READ_ONLY_CONTROL);
+        b.setOnClickListener(v -> { if (WorkService.busy&&!readOnly) { toast("Wait for the current operation, or cancel it."); return; } clickedAction=v; try { action.run(); } catch (Exception e) { error(e); } finally { clickedAction=null; } }); return b;
+    }
+    private final class HintButton extends Button {
+        TextView hint;
+        HintButton(){super(MainActivity.this);}
+        @Override public void setEnabled(boolean enabled){super.setEnabled(enabled);if(hint!=null){hint.setText(disabledReason(getText().toString()));hint.setVisibility(enabled?View.GONE:View.VISIBLE);}}
+    }
+    private String disabledReason(String action){
+        if(WorkService.busy)return "Wait for the current operation to finish, or cancel it.";
+        if(ClientRuntime.get(this).alive())return "Stop the client operation first.";
+        if(action.startsWith("Open ")&&action.contains("display"))return "Start the client or runtime to open its display.";
+        if(action.startsWith("Stop "))return "This service is already stopped.";
+        if(ServerRuntime.get(this).alive())return "Stop the managed server first.";
+        if(action.contains("installed"))return "Already installed.";
+        if(action.startsWith("Install runtime")&&ClientRuntime.get(this).installed())return "The runtime is already installed.";
+        if(action.contains("FEX runtime"))return ClientRuntime.get(this).fexInstalled()?"The FEX runtime is already installed.":"Install the baseline client runtime first.";
+        if(action.equals("Check staged build and database"))return "Prepare a database with a completed build first; server build tools must be installed.";
+        if(action.equals("Deploy checked build and database"))return "Prepare staging and pass its checks. If the server ran afterward, prepare its database again.";
+        if(action.contains("Prepare database"))return "Complete a server build and select the database input first.";
+        if(action.contains("Build")||action.contains("Compile"))return "Install server build tools and fetch or import the source first.";
+        if(action.startsWith("Save working"))return "Activate a prepared client before saving a working combination.";
+        if(action.contains("previous")||action.contains("rollback"))return "No validated previous copy is available.";
+        if(action.contains("prerequisite"))return "Prepare a client and select an x86 prerequisite installer first.";
+        if(action.contains("Verify")||action.contains("Activate"))return "Finish the preceding staged update step first.";
+        if(action.contains("Import")||action.contains("import"))return "Finish or discard the pending import or staged update first.";
+        return "Complete the preceding setup step and select the required files first.";
+    }
+    private void draw() {
+        serverAliveUi=ServerRuntime.get(this).alive();clientAliveUi=ClientRuntime.get(this).alive();
+        runtimeStatus=null;serverStatus=null;serverStartup=null;serverLogBody=null;serverLogScroll=null;if(loginPassword!=null)loginPassword.setText("");loginPassword=null;clearServerPasswords();serverPassword=null;serverPasswordConfirm=null;
+        settingsPage=null;
+        LauncherChrome shell=new LauncherChrome(this,tab,appVersion(this),name->navigate(name,""));
+        LinearLayout page=shell.body;
+        String back="";
+        if(tab.equals("Settings")&&!settingsOrigin.isEmpty()){
+            String destination=settingsOrigin.equals("game")?"game":settingsOrigin;
+            if(settingsOrigin.equals("Build")&&buildStep>0) destination+=" · Step "+buildStep;
+            back="Back to "+destination;
+        } else if(isToolsPage(tab)) back="Back to Tools";
+        shell.header(tab,back,this::onBackPressed);
+        operation = label("",13,MUTED);
+        operation.setMaxLines(2);
+        operation.setTextIsSelectable(false);
+        operation.setContentDescription("Current operation and elapsed time. Tap for details.");
+        operation.setOnClickListener(v->showProgressDetails());
+        page.addView(operation);
+        updateOperation();
+        latestServerOutput=label("",12,MUTED);latestServerOutput.setTypeface(Typeface.MONOSPACE);latestServerOutput.setMaxLines(2);latestServerOutput.setVisibility(View.GONE);page.addView(latestServerOutput);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setIndeterminate(true); progress.setVisibility(WorkService.busy ? View.VISIBLE : View.GONE); page.addView(progress);
+        cancel = new Button(this); cancel.setText("Cancel operation"); cancel.setAllCaps(false); cancel.setVisibility(WorkService.busy ? View.VISIBLE : View.GONE); cancel.setOnClickListener(v -> { WorkService.cancel(); toast("Cancelling; waiting for the current file operation to stop."); }); page.addView(cancel);
+        taskScroll = new ScrollView(this);
+        taskScroll.setFillViewport(true);
+        content = column();
+        taskScroll.addView(content);
+        page.addView(taskScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(shell);
+        if(!SessionBackup.recoveryError.isEmpty()){
+            content.addView(label(SessionBackup.recoveryError,15,TEXT));
+            button(content,"Retry restore recovery",()->run("Recovering restored session",(ctx,p)->{SessionBackup.recover(ctx);return "Restored session recovered.";}));return;
+        }
+        if(SessionBackup.active){content.addView(label("Complete session transfer in progress. Keep LSB open while files and settings are verified.",15,TEXT));return;}
+        final String currentTab=tab;tiles=new FantasyTiles(this,expandedSections.getOrDefault(tab,""),value->expandedSections.put(currentTab,value));
+        try {
+            if(tab.equals("Client")||tab.equals("Build")||tab.equals("Server")) setupBreadcrumb();
+            switch (tab) {
+                case "Play": playPage(); break;
+                case "Settings":
+                    settingsPage=new LauncherSettings(this,settingsState);
+                    taskScroll.removeView(content);
+                    page.removeView(taskScroll);
+                    content.addView(settingsPage,new LinearLayout.LayoutParams(-1,-1));
+                    page.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+                    taskScroll=settingsPage.scroller();
+                    break;
+                case "Tools": morePage(); break;
+                case "Advanced": advancedPage(); break;
+                case "Setup": setupPage(); break;
+                case "Runtime": runtimePage(); break;
+                case "Profile": profilePage(); break;
+                case "Server": serverPage(); break;
+                case "Build": buildPage(); break;
+                case "Diagnostics": diagnosticsPage(); break;
+                default: clientPage();
+            }
+        } catch (Exception e) { content.addView(label("Cannot read app state: " + e.getMessage(), 16, TEXT)); }
+        if(settingsPage==null){
+            content.addView(tiles);
+            if(WorkService.busy)disableControls(content);
+        }
+        renderServerLogs();requestServerLogs();
+        Fullscreen.apply(this);
+    }
+
+    private void updateOperation(){
+        OperationProgress.Slot current=OperationProgress.current();
+        operation.setVisibility(current.title.isEmpty()?View.GONE:View.VISIBLE);
+        operation.setText(current.running?current.summary():current.outcome+" · "+current.title);
+    }
+
+    private static boolean isToolsPage(String page){
+        return page.equals("Advanced")||page.equals("Setup")||page.equals("Runtime")||page.equals("Diagnostics")||page.equals("Profile");
+    }
+
+    private void navigate(String page,String section){
+        if(page.equals("Controller")){openSettings("controller","");return;}
+        if(page.equals("More")||(page.equals("Client")&&section.equals("Backup and recovery"))
+            ||(page.equals("Play")&&section.equals("Currently playing with")))page="Tools";
+        settingsOrigin="";
+        if(page.equals("Settings"))settingsState.open("","");
+        if(!section.isEmpty())expandedSections.put(page,section);
+        tab=page;
+        draw();
+    }
+
+    Bundle settingsDraft(String groupId){return settingsState.draft(groupId);}
+
+    void openSettings(String groupId,String entryId){
+        if(!tab.equals("Settings")){
+            settingsOrigin=tab;
+            originScroll=taskScroll.getScrollY();
+            View action=clickedAction!=null?clickedAction:getCurrentFocus();
+            originAction=action instanceof Button?((Button)action).getText().toString():"";
+        }
+        settingsState.open(groupId,entryId);
+        tab="Settings";
+        draw();
+    }
+
+    private static View findAction(View view,String label){
+        if(view instanceof Button&&label.contentEquals(((Button)view).getText()))return view;
+        if(view instanceof ViewGroup){
+            ViewGroup children=(ViewGroup)view;
+            for(int i=0;i<children.getChildCount();i++){
+                View match=findAction(children.getChildAt(i),label);
+                if(match!=null)return match;
+            }
+        }
+        return null;
+    }
+
+    @Override public void onBackPressed(){
+        if(tab.equals("Settings")){
+            if(settingsOrigin.equals("game")){finish();return;}
+            if(!settingsOrigin.isEmpty()){
+                String previous=settingsOrigin;
+                navigate(previous,"");
+                ScrollView scroll=taskScroll;
+                final int priorY=originScroll;
+                final String label=originAction;
+                scroll.post(()->{
+                    if(scroll!=taskScroll)return;
+                    View link=label.isEmpty()?null:findAction(content,label);
+                    if(link!=null&&!link.isInTouchMode())link.requestFocus();
+                    scroll.scrollTo(0,priorY);
+                });
+                return;
+            }
+            if(settingsPage!=null&&settingsPage.handleBack())return;
+        }
+        if(isToolsPage(tab)){navigate("Tools","");return;}
+        if(!tab.equals("Play")){navigate("Play","");return;}
+        super.onBackPressed();
+    }
+
+    private void showProgressDetails(){
+        if(progressDialog!=null)progressDialog.dismiss();progressDetails=label(OperationProgress.current().details(),14,TEXT);
+        progressDetails.setPadding(dp(16),dp(12),dp(16),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(progressDetails);
+        progressDialog=new AlertDialog.Builder(this).setTitle("Current operation details").setView(scroll).setPositiveButton("Close",null).create();
+        progressDialog.setOnDismissListener(d->{progressDetails=null;progressDialog=null;});progressDialog.show();
+    }
+    private void morePage()throws Exception {
+        LinearLayout tools=featuredCard("Setup and maintenance");
+        button(tools,"Guided setup",()->navigate("Setup",""),true);
+        button(tools,"Runtime installation and checks",()->navigate("Runtime","Install runtime"),true);
+        button(tools,"Client repairs",()->navigate("Advanced","Launcher repairs"),true);
+        button(tools,"Diagnostics and history",()->navigate("Diagnostics",""),true);
+        backupActionsCard(store(this));
+        installationCard();
+        supportTile();
+    }
+    private void advancedPage()throws Exception {
+        ClientRuntime runtime=ClientRuntime.get(this);
+        ClientStore source=store(this);
+        boolean prepared=runtime.preparationState().has("current");
+        LinearLayout intro=featuredCard("Client repairs");
+        button(intro,"Inspect all activated client files",()->run("Inspecting active client",(ctx,p)->ClientRuntime.get(ctx).inspectActiveClient())).setEnabled(prepared&&!runtime.alive());
+        button(intro,"Refresh file checks",()->run("Checking imported files",(ctx,p)->store(ctx).validate(p).summary())).setEnabled(source.hasClient());
+        button(intro,"Diagnostics and history",()->navigate("Diagnostics",""),true);
+        if(prepared)launcherRepairsCard();
+        initializationCard(source);
+        LinearLayout legacy=card("External launcher and repair tools");
+        button(legacy,"Historical GameHub reference",()->navigate("Profile",""),true);
+        button(legacy,"Validate client and preview repair script",()->run("Inspecting client",(ctx,p)->{String script=store(ctx).previewRepair(profile(ctx),p);FilesEx.text(new File(ctx.getFilesDir(),"repair-preview.txt"),script);return "Repair preview ready in Diagnostics.";})).setEnabled(source.hasClient());
+        button(legacy,"Export prepared client + GameHub launcher",()->create("prepared","ffxi-prepared.zip")).setEnabled(source.hasClient());
+        button(legacy,"Export launcher update only",()->create("launcher","ffxi-launcher-update.zip")).setEnabled(source.hasClient());
+    }
+    private void installationCard()throws Exception {
+        JSONObject active=InstallationSummary.snapshot(this);LinearLayout panel=card("Currently playing with");
+        panel.addView(label(InstallationSummary.describe(active),14,TEXT));
+        JSONObject prepared=ClientRuntime.get(this).preparationState(),candidate=prepared.optJSONObject("candidate");JSONObject build=ServerRuntime.get(this).buildState();
+        if(candidate!=null)panel.addView(label("Staged client · "+InstallationSummary.shortId(candidate.optString("generation"))+" · "+candidate.optString("update_phase","preparation")+" · not active",13,ACCENT));
+        JSONObject fetched=build.optJSONObject("selected_source"),compiled=build.optJSONObject("build"),staged=build.optJSONObject("staged");
+        if(fetched!=null&&fetched.length()>0)panel.addView(label("Fetched source · "+sourceIdentity(fetched)+" · changes take effect only after deployment",13,MUTED));
+        if(compiled!=null&&compiled.has("build_id"))panel.addView(label("Built · "+InstallationSummary.shortId(compiled.optString("build_id"))+" · "+compiled.optString("state"),13,MUTED));
+        if(staged!=null&&staged.has("generation")&&!"deployed".equals(staged.optString("state")))panel.addView(label("Staged server/database · "+InstallationSummary.shortId(staged.optString("generation"))+" · "+staged.optString("state")+" · not active",13,ACCENT));
+        JSONObject saved=InstallationSummary.saved(this);
+        if(saved.has("combination"))panel.addView(label("Saved working combination · "+new java.text.SimpleDateFormat("MMM d, HH:mm",Locale.getDefault()).format(new Date(saved.optLong("saved_at")))+"\n"+InstallationSummary.describe(saved.getJSONObject("combination")),13,MUTED));
+        else panel.addView(label("No working-combination backup recorded yet. Save one after successful play, before updating.",13,MUTED));
+        boolean idle=!ClientRuntime.get(this).alive()&&!ServerRuntime.get(this).alive();
+        button(panel,"Save working combination",()->create("working-backup","lsb-working-combination.zip")).setEnabled(idle&&active.has("client"));
+        button(panel,"Restore saved working combination",this::restoreBackup).setEnabled(idle);
+        panel.addView(label("Saves a complete backup to your chosen file, including client, loader, server, database, runtimes and settings. Restore selects that ZIP and returns them together to the saved point. This can take several minutes. External servers and their databases are not included.",13,MUTED));
+        if(!idle)panel.addView(label("Stop the client and managed server to save or restore a working combination.",13,ACCENT));
+    }
+    private void setupBreadcrumb()throws Exception {
+        if(getSharedPreferences("setup",0).getString("mode","").isEmpty())return;
+        if(!SetupGuide.next(this).ready())button(content,"Continue guided setup",()->navigate("Setup",""),true);
+    }
+    private void chooseSetup(String mode){
+        try{
+            if(ClientRuntime.get(this).alive()||ServerRuntime.get(this).alive())throw new IOException("Stop the client and server before changing setup paths");
+            if(mode.equals("restore"))getSharedPreferences("setup",0).edit().putBoolean("restore_pending",true).apply();
+            else {
+                getSharedPreferences("setup",0).edit().putString("mode",mode).remove("restore_pending").putBoolean("connection_confirmed",false).apply();
+                RuntimePresets.initializeNewSetup(this);
+                if(mode.equals("local")){ClientStore s=store(this);LaunchConfig old=s.config();s.saveConfig(new LaunchConfig("127.0.0.1",old.region,old.polCore));}
+            }
+            navigate("Setup","");
+        }catch(Exception e){error(e);}
+    }
+    private void restoreBackup(){
+        confirm("Restore complete session","Choose the complete session ZIP exported from LSB or LSB Restore Test. Restoring replaces this app's data after verification. Both the client and server must be stopped. The other app installation is unchanged.",()->pick("restore"));
+    }
+    private void setupPage()throws Exception {
+        ClientRuntime rt=ClientRuntime.get(this);SetupGuide.Step step=SetupGuide.next(this);
+        LinearLayout intro=featuredCard("Set up your adventure");
+        intro.addView(label("Your progress is saved. Completed downloads, imported files and restored preparations are recognized automatically.",14,MUTED));
+        if(!step.id.equals("choose")){
+            intro.addView(label(step.title,20,ACCENT));intro.addView(label(step.detail,15,TEXT));
+            if(step.id.equals("connection"))setupConnection(intro);
+            else button(intro,step.action,()->performSetupStep(step.id),step.ready()).setEnabled(step.ready()||(!rt.alive()&&!ServerRuntime.get(this).alive()));
+            if(step.id.equals("account"))button(intro,"I already have an account",()->{getSharedPreferences("setup",0).edit().putBoolean("account_ready",true).apply();draw();});
+            if(rt.alive()){
+                runtimeStatus=label(rt.status,14,ACCENT);intro.addView(runtimeStatus);
+                button(intro,"Open setup display",()->startActivity(new Intent(this,RuntimeActivity.class)),true);
+                button(intro,"Stop client operation",()->startForegroundService(new Intent(this,RuntimeService.class).setAction("stop")),true);
+            }
+        }
+        LinearLayout paths=step.id.equals("choose")?intro:card("Choose a setup path");
+        paths.addView(label("Connect elsewhere, host on this device, or bring back a complete backup.",14,TEXT));
+        button(paths,"Connect to an existing server",()->chooseSetup("external"));
+        button(paths,"Create a server on this device",()->chooseSetup("local"));
+        button(paths,"Restore a complete backup",()->chooseSetup("restore"));
+
+        if(step.ready()){
+            LinearLayout next=card("Next steps");
+            button(next,"Build or update server source",()->navigate("Build",""),true);
+            button(next,"Update client with PlayOnline",()->navigate("Client","Client update · PlayOnline"),true);
+            button(next,"Configure controller",()->openSettings("controller",""),true);
+        }
+        supportTile();
+    }
+    private void setupConnection(LinearLayout panel)throws Exception {
+        LaunchConfig config=store(this).config();
+        panel.addView(label((SetupGuide.local(this)?"On this device · ":"External server · ")+config.host+" · "+config.region,16,TEXT));
+        button(panel,"Edit connection settings",()->openSettings("connection-login","host"),true);
+        button(panel,"Use this connection and continue",()->{
+            getSharedPreferences("setup",0).edit().putBoolean("connection_confirmed",true).apply();
+            draw();
+        });
+    }
+    private void performSetupStep(String step){
+        switch(step){
+            case "restore":restoreBackup();break;
+            case "runtime":run("Installing client runtime",(ctx,p)->ClientRuntime.get(ctx).install(p));break;
+            case "fex":run("Installing gameplay engine",(ctx,p)->ClientRuntime.get(ctx).installFex(p));break;
+            case "client":pick("client");break;
+            case "loader":pick("loader");break;
+            case "selection":navigate("Client","Choose PlayOnline version");break;
+            case "prepare":
+                try{if(ClientRuntime.get(this).preparationState().has("candidate"))navigate("Client","Prepare PlayOnline and FFXI");else startInitialization("initialize");}catch(Exception e){error(e);}break;
+            case "server_runtime":run("Installing server build tools",(ctx,p)->ServerRuntime.get(ctx).install(p));break;
+            case "account":navigate("Server","Create account");break;
+            case "ready":navigate("Play","");break;
+            case "source":openBuildStep(1);break;
+            case "build":openBuildStep(2);break;
+            case "database":openBuildStep(3);break;
+            case "check":openBuildStep(4);break;
+            case "deploy":openBuildStep(5);break;
+        }
+    }
+    private android.graphics.Bitmap playLandscape;
+
+    private LinearLayout playHero(){
+        final LinearLayout hero=column();
+        FrameLayout frame=new FrameLayout(this){
+            @Override protected void onMeasure(int width,int height){
+                // Size the artwork to the text and controls, including large accessibility fonts.
+                measureChild(hero,width,height);
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(hero.getMeasuredHeight(),MeasureSpec.EXACTLY));
+            }
+        };
+        frame.setBackgroundColor(BG);
+        if(playLandscape==null){
+            try(InputStream image=getAssets().open("art/client-background.png")){
+                android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
+                options.inSampleSize=2;
+                playLandscape=android.graphics.BitmapFactory.decodeStream(image,null,options);
+            }catch(IOException ignored){}
+        }
+        ImageView image=new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImageBitmap(playLandscape);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        View shade=new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xf20b1828,0xcf0c1929,0x880b1725}));
+        frame.addView(shade,new FrameLayout.LayoutParams(-1,-1));
+        hero.setPadding(dp(20),dp(12),dp(20),dp(12));
+        frame.addView(hero,new FrameLayout.LayoutParams(-1,-2));
+        content.addView(frame,new LinearLayout.LayoutParams(-1,-2));
+        return hero;
+    }
+    private void playPage()throws Exception {
+        ClientRuntime client=ClientRuntime.get(this);
+        ServerRuntime server=ServerRuntime.get(this);
+        SetupGuide.Step step=SetupGuide.next(this);
+        boolean managed=SetupGuide.local(this);
+        String host=managed?"127.0.0.1":store(this).config().host;
+        boolean saved=SavedLogin.matches(this,host);
+        LinearLayout hero=playHero();
+        TextView world=label("Vana’diel",26,TEXT);
+        world.setTypeface(Typeface.create("serif",Typeface.BOLD));
+        hero.addView(world);
+        if(!step.id.equals("choose"))hero.addView(label(managed?"Managed solo world":"External server · "+host,15,TEXT));
+        String status=client.alive()?client.status:!client.launchError.isEmpty()?client.launchError:step.title;
+        runtimeStatus=label(status,14,ACCENT);
+        hero.addView(runtimeStatus);
+        if(client.alive()){
+            button(hero,"Open client display",()->startActivity(new Intent(this,RuntimeActivity.class)),true).setEnabled(client.displayAvailable());
+            button(hero,"Cancel / stop client",()->{
+                openPlayDisplay=false;
+                startForegroundService(new Intent(this,RuntimeService.class).setAction("stop"));
+            },true);
+        }else if(!step.ready()){
+            hero.addView(label(step.detail,15,TEXT));
+            button(hero,"Continue setup",()->navigate("Setup",""),true);
+        }
+        if(managed){
+            String serverMessage=server.status;
+            if(!server.alive()&&ServerRuntime.IDLE_STATUS.equals(serverMessage))
+                serverMessage=server.deployment().has("generation")?"Server stopped · Play will start it":"Server setup needed";
+            serverStatus=label(serverMessage,13,TEXT);
+            hero.addView(serverStatus);
+            if(server.alive())button(hero,"Stop managed server",()->startForegroundService(new Intent(this,ServerService.class).setAction("stop"))).setEnabled(!client.alive());
+        }
+        if(!step.ready())return;
+        LinearLayout account=panel("Account"),session=panel("Current session settings");
+        LinearLayout details=new LinearLayout(this){
+            private int lastMode=-1;
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                float scale=getResources().getDisplayMetrics().density*Math.max(1f,getResources().getConfiguration().fontScale);
+                boolean wide=MeasureSpec.getSize(widthSpec)/scale>=570;
+                int mode=wide?HORIZONTAL:VERTICAL;
+                if(mode!=lastMode){
+                    lastMode=mode;
+                    setOrientation(mode);
+                    for(int i=0;i<getChildCount();i++){
+                        LayoutParams cell=wide?new LayoutParams(0,-2,1):new LayoutParams(-1,-2);
+                        cell.setMargins(wide&&i>0?dp(8):0,dp(8),0,0);
+                        getChildAt(i).setLayoutParams(cell);
+                    }
+                }
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        details.setBaselineAligned(false);
+        details.addView(account);
+        details.addView(session);
+        content.addView(details);
+        if(saved){
+            account.addView(label(SavedLogin.account(this,host)+" · "+host,16,TEXT));
+            if(!client.alive()){
+                button(account,"Change",()->{
+                    account.removeAllViews();
+                    account.addView(label("Account · "+host,16,TEXT));
+                    playLoginEditor(account,host,managed,true);
+                });
+                Button quick=button(account,"Quick login",()->launchPlay(host,managed,SavedLogin.account(this,host),SavedLogin.password(this,host),false,false));
+                quick.setTextColor(BG);
+                quick.setBackgroundTintList(android.content.res.ColorStateList.valueOf(LauncherChrome.TEAL));
+            }
+        }else if(!client.alive()){
+            playLoginEditor(account,host,managed,false);
+        }else{
+            account.addView(label(host,14,TEXT));
+        }
+        button(account,"Connection and login settings",()->openSettings("connection-login","host"),true);
+        JSONObject current=InstallationSummary.snapshot(this).optJSONObject("client");
+        if(current!=null)session.addView(label("Client "+current.optString("version","unknown")+" · "+current.optString("region","unknown"),14,TEXT));
+        session.addView(label(RuntimePresets.gameplayLabel(this),14,MUTED));
+        session.addView(label(ClientSettingsEditors.displaySummary(this),14,TEXT));
+        button(session,"Display and performance settings",()->openSettings("display-performance","gameplay-preset"),true);
+    }
+    private void playLoginEditor(LinearLayout form,String host,boolean managed,boolean saved){
+        EditText account=loginField(form,"Account",SavedLogin.account(this,host),android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText secret=loginField(form,"Password",SavedLogin.password(this,host),android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        loginPassword=secret;
+        CheckBox remember=new CheckBox(this);
+        remember.setText("Remember account and password for quick login");
+        remember.setTextColor(TEXT);
+        remember.setChecked(saved);
+        form.addView(remember);
+        button(form,"Play",()->{
+            if(launchPlay(host,managed,account.getText().toString(),secret.getText().toString(),true,remember.isChecked())){
+                account.setText("");secret.setText("");
+            }
+        });
+        if(saved){
+            button(form,"Cancel",this::draw,true);
+            button(form,"Forget saved login",()->{try{SavedLogin.forget(this);draw();}catch(Exception e){error(e);}});
+        }
+        form.addView(label("Saved logins are included in complete session backups.",13,MUTED));
+    }
+    private boolean launchPlay(String host,boolean managed,String account,String password,boolean editSaved,boolean remember){
+        LoginRequest login=null;
+        String ticket=null;
+        try{
+            ClientRuntime client=ClientRuntime.get(this);
+            if(client.alive())throw new IOException("The client is already starting or running");
+            if(managed!=SetupGuide.local(this)||(!managed&&!host.equals(store(this).config().host)))
+                throw new IOException("The server address changed. Reopen Play to log in to the selected server.");
+            login=new LoginRequest(host,account,password);
+            if(editSaved){
+                if(remember)SavedLogin.save(this,host,account,password);
+                else if(SavedLogin.matches(this,host))SavedLogin.forget(this);
+            }
+            ticket=RuntimeService.queueLogin(login);
+            login=null;
+            SharedPreferences prefs=getSharedPreferences("runtime",0);
+            startForegroundService(new Intent(this,RuntimeService.class).putExtra("operation","launch").putExtra("play_flow",true)
+                .putExtra("managed_server",managed).putExtra("login_ticket",ticket).putExtra("audio",true)
+                .putExtra("renderer",prefs.getString("renderer","turnip26")).putExtra("display_profile",prefs.getString("display_profile","windowed720"))
+                .putExtra("startup_trace",prefs.getBoolean("startup_trace",false)));
+            openPlayDisplay=true;
+            client.launchError="";
+            client.status="Preparing to play…";
+            runtimeStatus.setText(client.status);
+            return true;
+        }catch(Exception e){
+            if(login!=null)login.close();
+            if(ticket!=null)RuntimeService.clearLogin();
+            error(e);
+            return false;
+        }
+    }
+    private void supportTile(){tiles.addAction("Export support ZIP","Save ZIP",()->{
+        if(WorkService.busy){toast("Wait for the current operation, or cancel it.");return;}
+        try{create("support","lsb-support.zip");}catch(Exception error){error(error);}
+    });}
+    private void runtimePage() throws Exception {
+        ClientRuntime rt=ClientRuntime.get(this);
+        LinearLayout panel=card("Install runtime");
+        panel.addView(label("A separate environment for testing Windows, Direct3D 8, sound and input. Your imported FFXI files are not mounted or modified by these checks.",16,TEXT));
+        runtimeStatus=label(rt.status,15,ACCENT);panel.addView(runtimeStatus);
+        panel.addView(label("Default: Wine 10 / Box64 0.4.4. FEX uses native ARM64 Wine in a separate environment. Use Play to launch your prepared FFXI installation.",14,MUTED));
+        button(panel,"Install runtime (338 MiB download)",()->run("Installing Windows runtime",(ctx,p)->ClientRuntime.get(ctx).install(p))).setEnabled(!rt.alive()&&!rt.installed());
+        button(panel,rt.fexInstalled()?"FEX runtime installed":"Install FEX runtime",()->run("Installing FEX runtime",(ctx,p)->ClientRuntime.get(ctx).installFex(p))).setEnabled(rt.installed()&&!rt.alive()&&!rt.fexInstalled());
+        panel=card("Runtime checks");
+        button(panel,"Display and performance settings",()->openSettings("display-performance","gameplay-preset"),true);
+        panel.addView(label("Graphics for this test",14,MUTED));
+        panel.addView(label("Uses the DXVK, refresh rate, Native Surface and upload choices saved in Settings.",13,MUTED));
+        Spinner graphics=new Spinner(this);graphics.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Turnip 26 / DXVK (Thor)","Turnip 24 / DXVK","Software diagnostic"}));
+        String[] modes={"turnip26","turnip24","software"};
+        graphics.setSelection(Math.max(0,Arrays.asList(modes).indexOf(getSharedPreferences("runtime",MODE_PRIVATE).getString("renderer","turnip26"))));panel.addView(graphics);
+        CheckBox audio=new CheckBox(this);audio.setText("Enable sound test");audio.setTextColor(TEXT);audio.setChecked(true);panel.addView(audio);
+        button(panel,"Start Windows checks",()->{
+            String renderer=modes[graphics.getSelectedItemPosition()];
+            startForegroundService(new Intent(this,RuntimeService.class).putExtra("renderer",renderer).putExtra("audio",audio.isChecked()));startActivity(new Intent(this,RuntimeActivity.class));
+        }).setEnabled(rt.installed()&&!rt.alive());
+        button(panel,"Open runtime display",()->startActivity(new Intent(this,RuntimeActivity.class))).setEnabled(rt.alive());
+        button(panel,"Stop runtime",()->startForegroundService(new Intent(this,RuntimeService.class).setAction("stop"))).setEnabled(rt.alive());
+        panel.addView(label("Look for the colored triangle and Registry/COM PASS labels. Tap outside the triangle, send keys using Keyboard, and try Play tone. Exit the probe, then start it again. Export Diagnostics after the test.",15,TEXT));
+        panel=card("Runtime recovery");
+        button(panel,"View runtime details",()->{try{showText("Runtime details",rt.state().toString(2));}catch(Exception e){error(e);}});
+        button(panel,"Create fresh Box64 test prefix",()->confirm("Fresh Box64 test environment","The current Box64 test prefix will be preserved in a separate backup. Your prepared client stays in place.",()->run("Preserving Windows prefix",(ctx,p)->ClientRuntime.get(ctx).freshPrefix()))).setEnabled(rt.installed()&&!rt.alive()&&!getSharedPreferences("runtime",0).getBoolean("fex",false));
+        panel.addView(label("Complete session backups include this runtime and all Windows environments. Stop the client and server before exporting from Tools → Backup and recovery.",14,MUTED));
+    }
+    private void clientPage() throws Exception {
+        ClientStore s = store(this);
+        JSONObject preparation=ClientRuntime.get(this).preparationState();
+        boolean ready=preparation.has("current");
+        if(ready){
+            LinearLayout play=featuredCard("Client installation");
+            JSONObject current=InstallationSummary.snapshot(this).optJSONObject("client");
+            if(current!=null)play.addView(label("Active client · "+current.optString("version","unknown")+" · "+current.optString("region","unknown"),15,TEXT));
+            button(play,"Go to Play",()->navigate("Play",""),true);
+            loaderSelectionCard(ClientRuntime.get(this));
+        }
+        clientUpdateCard();
+        if(!ready||preparation.has("candidate"))initializationCard(s);
+        String problem=ClientRuntime.get(this).launchError;
+        if(problem.isEmpty()&&!OperationProgress.client.running&&"Needs attention".equals(OperationProgress.client.outcome))problem=OperationProgress.client.step;
+        if(ready&&!problem.isEmpty()){
+            LinearLayout repair=card("Client needs attention");repair.addView(label(problem,14,ACCENT));
+            String lower=problem.toLowerCase(Locale.ROOT);boolean dependency=lower.contains("dependenc")||lower.contains("prerequisite")||lower.contains("dll")||lower.contains("xiloader");
+            button(repair,dependency?"Open loader and prerequisite repairs":"Open failure diagnostics",()->navigate(dependency?"Advanced":"Diagnostics",dependency?"Launcher repairs":""),true);
+        }
+        if (s.hasPendingImport() && !WorkService.busy) pendingImportCard(s);
+        LinearLayout status = card(s.hasClient() ? "Imported client" : s.releasedImport() ? "Original import removed" : "Bring your FFXI installation");
+        status.addView(label(s.summary(), 15, TEXT));
+        status.addView(label(s.releasedImport() ? "Your prepared client can supply personal settings for your next import." : "Your imported files are the source for a separate working installation. You can review the original copy under Manage backups and storage.", 14, MUTED));
+        status.addView(label("Free space: " + storage(this).getUsableSpace() / 1073741824L + " GiB. Imports need room for a new full copy while retaining the active client.", 13, MUTED));
+        button(status,"Import preferences",()->openSettings("client-updates","preserve-import"),true);
+        button(status, s.hasClient() ? "Import a complete client update ZIP" : "Import client ZIP", () -> pick("client")).setEnabled(!s.hasPendingImport());
+        button(status, ready ? "Import and apply xiloader.exe" : "Import xiloader.exe", () -> pick("loader")).setEnabled((s.hasClient()||(s.releasedImport()&&ready))&&!ClientRuntime.get(this).alive()&&(!ready||!preparation.has("candidate")));
+
+        LaunchConfig config=s.config();
+        status.addView(label("Connection · "+config.host+" · "+config.region,14,MUTED));
+        if(ClientInspector.isPatchCache(config.polCore))status.addView(label("Select an installed PlayOnline copy outside the patch cache.",14,ACCENT));
+        button(status,"Connection settings",()->openSettings("connection-login","host"),true);
+        button(status,"Client repairs",()->navigate("Advanced",""),true);
+    }
+    private void backupActionsCard(ClientStore s)throws Exception {
+        LinearLayout backup = card("Backup and recovery");
+        boolean backupIdle=!ClientRuntime.get(this).alive()&&!ServerRuntime.get(this).alive();
+        button(backup, "Manage backups and storage", () -> startActivity(new Intent(this,BackupBrowserActivity.class)));
+        button(backup, "Export complete session backup", () -> create("backup", "lsb-complete-session.zip")).setEnabled(backupIdle);
+        button(backup, "Restore complete session backup", () -> confirm("Restore complete session", "This replaces this app’s settings, clients, runtimes, server and databases after the backup passes verification. Stop both runtimes first. Use LSB Restore Test to test your backup separately from your working installation.", () -> pick("restore"))).setEnabled(backupIdle);
+        button(backup, "Restore legacy client backup", () -> confirm("Restore legacy client backup", "Older session backups contain only the imported client and connection settings. This restores that client and keeps a rollback copy.", () -> pick("restore-legacy"))).setEnabled(backupIdle&&!s.hasPendingImport());
+        button(backup, "Switch to previous client", () -> confirm("Switch client", "Validate the previous client, then swap it with the current client?", () -> run("Validating previous client", (ctx, p) -> { store(ctx).rollback(p); return "Previous client restored. The other copy remains available for rollback."; }))).setEnabled(s.hasPrevious());
+        backup.addView(label("Includes app settings, imported and prepared clients, all Windows environments, both runtimes, server source and deployments, databases and a fresh SQL dump. Temporary process files are recreated. The backup contains private server credentials and account data; keep it private. Restoring needs room for the complete unpacked installation alongside any existing data.", 13, MUTED));
+    }
+    private void clientUpdateCard() throws Exception {
+        ClientRuntime rt=ClientRuntime.get(this);JSONObject state=rt.preparationState();
+        JSONObject candidate=state.optJSONObject("candidate");
+        boolean staged=candidate!=null&&candidate.has("update_of");
+        String phase=staged?candidate.optString("update_phase"):"";
+        boolean verified="verified".equals(phase);
+        boolean idle=!rt.alive()&&!ServerRuntime.get(this).alive();
+        LinearLayout update=card("Client update · PlayOnline");
+        update.addView(label(getPackageName().endsWith(".restoretest")?"Test client updates here while your regular LSB installation stays separate.":"Use LSB Restore Test for the first update test, keeping this working installation available.",15,TEXT));
+        update.addView(label("The updater copies your prepared client and Windows environment, then opens PlayOnline in that staged copy. Your active client stays available until you verify and activate the update. Stop the client and managed server first.",14,MUTED));
+        if(staged){
+            update.addView(label(verified?"Updated copy verified and ready for activation.":"An update copy is staged. Resume PlayOnline to continue downloading or checking files.",15,ACCENT));
+            String version=candidate.optString("client_version","");if(!version.isEmpty())update.addView(label("Staged client: "+version,14,MUTED));
+        }else if(candidate!=null)update.addView(label("Finish or discard the existing staged preparation before starting a client update.",14,ACCENT));
+        update.addView(label(RuntimePresets.updaterLabel(this),14,MUTED));
+        button(update,"Updater settings",()->openSettings("client-updates","updater-engine"),true);
+        button(update,staged?"Open or resume PlayOnline update":"Prepare update and open PlayOnline",()->confirm(staged?"Resume client update":"Prepare a client update",staged?"Open PlayOnline in the staged copy? Reopening it requires verification again before activation.":"Create a full update copy, then move ROM/0/0.dat aside in that copy to trigger PlayOnline file repair? Your active client and its Windows environment are retained. This needs space for another complete client.",()->startInitialization("update-client"))).setEnabled(idle&&rt.installed()&&state.has("current")&&(candidate==null||staged));
+        update.addView(label("First finish any PlayOnline Viewer update and let it restart. At its main menu: Check Files → FINAL FANTASY XI → Check Files → File Repair → Yes. Wait for repair to finish, then choose Exit Viewer. If the viewer closes, reopen it here. A blank update page does not mean repair is ready; try Refresh display from the display menu, then export support if it stays blank.",14,TEXT));
+        update.addView(label("FINAL FANTASY XI must appear in PlayOnline’s Check Files list. If it is missing, the installation needs the official retail registration/login setup first. LSB does not bypass that step. The update copy stays separate until you verify and activate it.",13,MUTED));
+        button(update,"Open updater display",()->startActivity(new Intent(this,RuntimeActivity.class))).setEnabled(rt.alive());
+        button(update,"Stop updater",()->startForegroundService(new Intent(this,RuntimeService.class).setAction("stop"))).setEnabled(rt.alive());
+        button(update,"Verify completed update",()->confirm("Verify updated client","Only continue after PlayOnline reports file repair complete and you have exited the viewer. This checks the updated copy before activation.",()->startInitialization("verify-client-update"))).setEnabled(staged&&idle);
+        button(update,"Activate verified update",()->confirm("Activate updated client","Switch this app to the verified update? Your previous prepared client remains available for rollback. The new client may need a matching server revision and xiloader; this does not update either of them.",()->run("Activating client update",(ctx,p)->ClientRuntime.get(ctx).activateClientUpdate()))).setEnabled(verified&&idle);
+        button(update,"Discard staged update",()->confirm("Discard staged update","Delete the update copy and its Windows environment? Downloaded changes in that copy will be lost. Your active prepared client is retained.",()->run("Discarding client update",(ctx,p)->ClientRuntime.get(ctx).discardPreparation()))).setEnabled(staged&&idle);
+        button(update,"Restore previous prepared client",()->confirm("Restore previous prepared client","Switch back to the retained client and matching Windows environment? Stop the managed server before switching client versions.",()->run("Restoring previous prepared client",(ctx,p)->ClientRuntime.get(ctx).rollbackPreparation()))).setEnabled(!staged&&state.has("previous")&&idle);
+    }
+    private EditText loginField(LinearLayout card,String title,String value,int type){
+        card.addView(label(title,14,MUTED));EditText field=new EditText(this);field.setSingleLine(true);field.setTextColor(TEXT);field.setInputType(type);field.setText(value);
+        field.setSaveEnabled(false);field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        card.addView(field);return field;
+    }
+    private void loaderSelectionCard(ClientRuntime rt)throws Exception {
+        JSONObject state=rt.loaderSelectionState();
+        String imported=state.optString("imported_sha256"),active=state.optString("prepared_sha256");
+        boolean available=state.optBoolean("prepared_available"),different=state.optBoolean("differs"),pending=state.optBoolean("recovery_pending"),staged=rt.preparationState().has("candidate");
+        LinearLayout loader=card("Active xiloader");
+        loader.addView(label("Imported loader: "+(imported.isEmpty()?"Unavailable":imported.substring(0,Math.min(12,imported.length()))),14,TEXT));
+        loader.addView(label("Prepared client loader: "+(active.isEmpty()?"Unavailable":active.substring(0,Math.min(12,active.length()))),14,TEXT));
+        loader.addView(label(imported.isEmpty()?"Import an xiloader before changing the prepared client.":!available?"No prepared loader is available.":pending?"An interrupted loader change needs recovery. Apply the imported loader again before logging in.":different?"The prepared client uses a different xiloader from your import.":"The prepared client uses your imported xiloader.",15,different||pending?ACCENT:MUTED));
+        loader.addView(label("Apply the imported xiloader to the prepared client while preserving its updated game files and Windows environment. Successful login still needs to be checked.",14,MUTED));
+        if(staged)loader.addView(label("Finish or discard the staged client preparation or update before changing xiloader.",14,ACCENT));
+        button(loader,"Use imported xiloader in prepared client",()->run("Applying imported xiloader",(ctx,p)->ClientRuntime.get(ctx).applyImportedLoader(imported,p))).setEnabled(available&&!imported.isEmpty()&&(different||pending)&&!staged&&!rt.alive()&&!WorkService.busy);
+    }
+    private void launcherRepairsCard()throws Exception {
+        ClientRuntime rt=ClientRuntime.get(this);
+        JSONObject state=rt.preparationState();
+        JSONObject stagedClient=state.optJSONObject("candidate");
+        boolean updateStaged=stagedClient!=null&&stagedClient.has("update_of");
+        LinearLayout diagnostics=card("Launcher repairs");
+        button(diagnostics,"Check launcher dependencies",()->startInitialization("check-launcher")).setEnabled(!rt.alive());
+        button(diagnostics,"View launch results",()->{try{JSONObject current=rt.preparationState().getJSONObject("current");showText("Launch results",current.has("last_launch")?current.getJSONObject("last_launch").toString(2):"No launch check has run yet.");}catch(Exception e){error(e);}});
+        {
+            diagnostics.addView(label("If launch diagnostics identify a missing dependency, select its official x86 installer. Repair makes a full recovery copy, runs the installer, and activates it only after client and loader checks pass.",14,MUTED));
+            button(diagnostics,"Select launcher prerequisite (.exe)",()->pick("prerequisite")).setEnabled(!updateStaged&&!rt.alive());
+            button(diagnostics,"Repair launcher prerequisites",()->startInitialization("repair-launcher")).setEnabled(!updateStaged&&!rt.alive()&&state.optBoolean("prerequisite_selected"));
+        }
+    }
+    private void initializationCard(ClientStore source)throws Exception {
+        ClientRuntime rt=ClientRuntime.get(this);JSONObject prepared=rt.preparationState();
+        boolean candidate=prepared.has("candidate"), copied=candidate&&prepared.getJSONObject("candidate").optBoolean("copy_complete");
+        boolean repair=candidate&&prepared.getJSONObject("candidate").has("repair_of");
+        boolean update=candidate&&prepared.getJSONObject("candidate").has("update_of");
+        LinearLayout card=card("Prepare PlayOnline and FFXI");
+        if(runtimeStatus==null){runtimeStatus=label(rt.status,15,ACCENT);card.addView(runtimeStatus);}
+        card.addView(label("Create a separate working copy and Windows environment, register the selected client, then test its PlayOnline and FFXI interfaces. Successful checks activate both copies together. This step does not log in or start the game.",15,TEXT));
+        card.addView(label("Free runtime storage: "+rt.home.getUsableSpace()/1073741824L+" GiB. Preparation needs room for another full client and Windows copy; space is checked before copying. This may take several minutes.",14,MUTED));
+        if(prepared.has("current"))card.addView(label("A validated preparation is available. A new attempt preserves it until checks pass.",14,ACCENT));
+        if(candidate)card.addView(label(update?"A client update is staged. Continue it from Client update · PlayOnline.":copied?"A staged working copy is available. Retry uses its captured region and files without copying the full import again.":"The previous copy was interrupted. Preparation will replace only that incomplete candidate.",14,MUTED));
+        if(!rt.installed())button(card,"Install the Windows runtime",()->navigate("Runtime","Install runtime"),true);
+        button(card,repair?"Retry launcher prerequisite repair":copied?"Retry client initialization":"Prepare imported client",
+            ()->startInitialization(repair?"repair-launcher":"initialize")).setEnabled(!update&&(source.hasClient()||copied||repair)&&!source.hasPendingImport()&&rt.installed()&&!rt.alive());
+        if(source.releasedImport()) card.addView(label("Reimport a complete client ZIP for fresh preparation. Repairs and PlayOnline updates can use your active prepared client.",14,MUTED));
+        button(card,"Open initialization display",()->startActivity(new Intent(this,RuntimeActivity.class))).setEnabled(rt.alive());
+        button(card,"Stop initialization",()->startForegroundService(new Intent(this,RuntimeService.class).setAction("stop"))).setEnabled(rt.alive());
+        button(card,"View preparation results",()->{try{showText("Prepared client",rt.preparationState().toString(2));}catch(Exception e){error(e);}});
+        if(copied&&!update){
+            card.addView(label("If diagnostics identify a missing dependency, select its official x86 prerequisite installer. It runs interactively in the staged copy, then registration checks run again.",14,MUTED));
+            button(card,"Select prerequisite installer (.exe)",()->pick("prerequisite")).setEnabled(!rt.alive());
+            button(card,"Run prerequisite and retry checks",()->startInitialization(repair?"repair-launcher":"installer")).setEnabled(!rt.alive()&&prepared.optBoolean("prerequisite_selected"));
+        }
+        button(card,"Discard staged preparation",()->confirm("Discard staged copy","Remove the unsuccessful working copy and its Windows environment? The original import and validated preparations are kept.",()->run("Discarding staged preparation",(ctx,p)->ClientRuntime.get(ctx).discardPreparation()))).setEnabled(!update&&candidate&&!rt.alive());
+        button(card,"Restore previous preparation",()->run("Restoring previous preparation",(ctx,p)->ClientRuntime.get(ctx).rollbackPreparation())).setEnabled(!update&&prepared.has("previous")&&!rt.alive());
+        card.addView(label("Complete session backups include prepared clients and their Windows environments, including FEX. Export from Tools → Backup and recovery after stopping both runtimes.",13,MUTED));
+    }
+    void startInitialization(String action){
+        String renderer=getSharedPreferences("runtime",MODE_PRIVATE).getString("renderer","turnip26");
+        startForegroundService(new Intent(this,RuntimeService.class).putExtra("operation",action).putExtra("renderer",renderer).putExtra("audio",true));
+        startActivity(new Intent(this,RuntimeActivity.class));
+    }
+    private Spinner spinner(LinearLayout parent,String title,String[] values,int selected) {
+        parent.addView(label(title,14,MUTED));Spinner choice=new Spinner(this);
+        choice.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,values));choice.setSelection(selected);parent.addView(choice);return choice;
+    }
+    private Spinner playOnlineSpinner(LinearLayout parent, List<String> paths) {
+        List<String> labels = new ArrayList<>();
+        for (String path : paths) labels.add((ClientInspector.isPatchCache(path) ? "Patch cache — do not use" : "Client files") + " · " + (path.toLowerCase(Locale.ROOT).endsWith("polcoreeu.dll") ? "EU" : "US / JP") + " · " + path);
+        Spinner spinner = new Spinner(this); spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels)); parent.addView(spinner); return spinner;
+    }
+    private void followPlayOnlineRegion(Spinner versions, List<String> paths, Spinner regions) {
+        versions.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(AdapterView<?> parent) { }
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean eu = paths.get(position).toLowerCase(Locale.ROOT).endsWith("polcoreeu.dll");
+                if (eu) regions.setSelection(1);
+                else if (regions.getSelectedItemPosition() == 1) regions.setSelection(0);
+            }
+        });
+    }
+    private void pendingImportCard(ClientStore s) throws IOException {
+        LinearLayout card = card("Choose PlayOnline version");
+        card.addView(label("Extraction is complete. Select the installed PlayOnline version and folder. Choose a Client files entry outside patchfiles, then finish the import. The ZIP will not be extracted again.", 15, TEXT));
+        List<String> choices = s.pendingChoices();
+        Spinner versions = playOnlineSpinner(card, choices);
+        card.addView(label("Client region (US and JP share the polcore.dll filename)", 14, MUTED));
+        Spinner regions = new Spinner(this); regions.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"US", "EU", "JP"}));
+        regions.setSelection(Arrays.asList("US", "EU", "JP").indexOf(s.pendingConfig().region)); card.addView(regions);
+        followPlayOnlineRegion(versions, choices, regions);
+        button(card, "Use selected version and finish import", () -> {
+            final String core = choices.get(versions.getSelectedItemPosition()), selectedRegion = regions.getSelectedItem().toString();
+            run("Validating selected PlayOnline version", (ctx, p) -> { store(ctx).finishPendingImport(core, selectedRegion, p); return "Client imported with " + selectedRegion + " PlayOnline. Your selection is saved."; });
+        });
+        button(card, "Discard extracted import", () -> confirm("Discard import", "Remove the extracted files waiting for selection? Your active client is kept.", () -> run("Discarding extracted import", (ctx, p) -> { store(ctx).discardPendingImport(); return "Extracted import discarded."; })));
+    }
+    private void profilePage() throws Exception {
+        JSONObject data = new JSONObject(profile(this)); JSONObject runtime = data.getJSONObject("runtime");
+        LinearLayout runtimeCard = card("Historical GameHub reference profile");
+        runtimeCard.addView(label("Captured from your four screenshots. These components are reference requirements, not installed components in LSB Android.", 14, MUTED));
+        String[][] fields = {{"Proton", "compatibilityLayer"}, {"CPU translator", "cpuTranslator"}, {"Translation parameters", "translationParams"}, {"GPU driver", "gpuDriver"}, {"DXVK", "dxvk"}, {"VKD3D", "vkd3d"}, {"Audio", "audio"}, {"CPU cores", "cpuCoreLimit"}, {"DInput", "dinput"}, {"Skip audio/video", "skipAudioVideoDecode"}};
+        for (String[] f : fields) runtimeCard.addView(label(f[0] + "\n" + runtime.get(f[1]), 15, TEXT));
+        LinearLayout components = card("Installed in the reference container"); JSONArray list = data.getJSONArray("components");
+        for (int i = 0; i < list.length(); i++) { JSONObject c = list.getJSONObject(i); components.addView(label(c.getString("id") + "  ·  " + c.getString("gamehubPackageVersion"), 15, TEXT)); }
+        components.addView(label("1.0.0 / 1.0.1 are GameHub package labels. The screenshots do not establish the exact upstream DLL versions or install order.", 13, MUTED));
+        LinearLayout notes = card("Setup history");
+        notes.addView(label("Reported working process: install PlayOnline/FFXI to initialize registration, replace their folders with updated files, then resolve xiloader initialization. Prior context identifies xiloader v2.0 and CLI autologin.\n\nThe chat-history search returned the recent assessment, not the old command transcript. Exact DLL overrides, installer order, translator preset internals, and the successful initialization command remain unverified.", 14, TEXT));
+        button(notes, "Export compatibility profile", () -> create("profile", "ffxi-working-profile.json"));
+    }
+    private void serverPage() throws Exception {
+        ServerRuntime sr=ServerRuntime.get(this);boolean running=sr.alive();serverAliveUi=running;
+        boolean idle=!running&&!ClientRuntime.get(this).alive();
+        LinearLayout live=featuredCard("Managed server");serverStatus=label(sr.status,15,ACCENT);live.addView(serverStatus);
+        serverStartup=label(sr.startupLog(),12,MUTED);live.addView(serverStartup);
+        JSONObject active=sr.deployment();
+        if(active.has("generation"))live.addView(label("Last saved count · "+active.optInt("accounts")+" accounts · "+active.optInt("characters")+" characters\nExpected client: "+active.optString("expected_client"),15,TEXT));
+        else live.addView(label("Open the Build tab to fetch or import source, compile with jemalloc, prepare a database, and check the exact build before deploying.",15,TEXT));
+        button(live,"Start managed server",()->startForegroundService(new Intent(this,ServerService.class))).setEnabled(sr.installed()&&active.has("generation")&&!running);
+        button(live,"Stop managed server",()->startForegroundService(new Intent(this,ServerService.class).setAction("stop"))).setEnabled(running);
+        if(active.has("generation")){
+            final String generation=active.getString("generation");
+            button(live,"Repair missing profile service",()->run("Building missing profile service with jemalloc",(ctx,p)->ServerRuntime.get(ctx).repairProfile(generation,p))).setEnabled(idle&&sr.toolsCurrent());
+            live.addView(label("For newer xiloader versions: stop the client and server, then repair once if this deployment lacks its profile service. This compiles only the missing service from the deployed source with jemalloc, using the worker count in Settings → Build defaults. Progress appears in Diagnostics → Server operation log. Your database and other server programs are retained.",13,MUTED));
+        }
+        live.addView(label("Missing map files are downloaded before startup; this first download needs an internet connection. Progress appears here and in Server logs. Wait for Ready before connecting: mob scripts can take several minutes to load after login opens. Stop any server in Termux or the other LSB app first; they share login/map ports. Then connect to 127.0.0.1. Stop the client and server before backups or maintenance.",13,MUTED));
+        supportTile();
+        button(live,"Open Build tab",()->navigate("Build",""),true);
+        button(live,"Server settings",()->openSettings("server","proot_acceleration"),true);
+        LinearLayout accounts=card("Create account");
+        accounts.addView(label("Create a normal player account in the deployed database. Existing accounts and characters are preserved. Stop the client and server first.",15,TEXT));
+        EditText username=loginField(accounts,"Account name","",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);username.setContentDescription("New server account name");
+        EditText password=loginField(accounts,"Password","",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setContentDescription("New server account password");serverPassword=password;
+        EditText confirmation=loginField(accounts,"Confirm password","",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);confirmation.setContentDescription("Confirm server account password");serverPasswordConfirm=confirmation;
+        accounts.addView(label("Account: 1–16 printable ASCII characters. Password: 1–32. Passwords are used once, never saved in launcher settings or support logs. Account creation checks the imported server's supported login format.",13,MUTED));
+        button(accounts,"Create player account",()->{
+            if(!password.getText().toString().equals(confirmation.getText().toString()))throw new IllegalArgumentException("The passwords do not match");
+            final ServerAccountRequest credentials=new ServerAccountRequest(username.getText().toString(),password.getText().toString());
+            password.setText("");confirmation.setText("");
+            run("Creating player account",new WorkService.Job(){
+                public String run(Context context,SafeZip.Progress progress)throws Exception{String result=ServerRuntime.get(context).createAccount(credentials,progress);context.getSharedPreferences("setup",0).edit().putBoolean("account_ready",true).apply();return result;}
+                public void close(){credentials.close();}
+            });
+        }).setEnabled(sr.toolsCurrent()&&active.has("generation")&&idle);
+        if(!active.has("generation"))accounts.addView(label("Deploy your matching server and database first.",13,MUTED));
+        else if(!sr.toolsCurrent())accounts.addView(label("Open Build → Server build tools to update the runtime first.",13,MUTED));
+        LinearLayout recovery=card("Database backup & restore");
+        recovery.addView(label("Full database backups include accounts, characters and world data. Keep an exported copy outside the app before making changes.",15,TEXT));
+        button(recovery,"Export full database backup",()->create("server-db","lsb-database.sql.gz")).setEnabled(active.has("generation")&&idle);
+        button(recovery,"Prepare a replacement database on Build",()->openBuildStep(3),true);
+        button(recovery,"Restore previous server + database",()->confirm("Restore previous deployment","This switches both server files and player data to the retained previous generation. Progress made after that snapshot remains in the other generation.",()->run("Switching server generation",(ctx,p)->ServerRuntime.get(ctx).perform("rollback",false,p)))).setEnabled(active.has("generation")&&idle);
+        LinearLayout checkpoints=card("Database checkpoints");
+        checkpoints.addView(label("Small dated saves of accounts, characters and world data, without copying the client or runtimes. Stop the client and server first. Full working-combination backups remain the way to recover after an app uninstall or a server build change.",15,TEXT));
+        int keep=getSharedPreferences("server",0).getInt("checkpoint_keep",5);
+        checkpoints.addView(label("Keep the newest "+keep+" checkpoints. The limit applies after the next successful save.",14,TEXT));
+        button(checkpoints,"Change checkpoint retention",()->openSettings("server","checkpoint_keep"),true);
+        button(checkpoints,"Save database checkpoint",()->{
+            run("Saving database checkpoint",(ctx,p)->ServerRuntime.get(ctx).performCheckpoint("create-checkpoint",null,keep,p));
+        }).setEnabled(active.has("generation")&&idle);
+        JSONArray saved=sr.checkpoints();String[] saveLabels=new String[Math.max(1,saved.length())];
+        if(saved.length()==0)saveLabels[0]="No database checkpoints yet";
+        else for(int i=0;i<saved.length();i++){
+            JSONObject item=saved.getJSONObject(i);JSONObject pair=object(item,"compatibility");String buildId=pair.optString("build_id","");
+            saveLabels[i]=receiptTime(item,"created_at")+" · "+item.optInt("accounts")+" accounts / "+item.optInt("characters")+" characters · "+String.format(Locale.ROOT,"%.1f MiB",item.optLong("bytes")/1048576.0)+" · "+(buildId.isEmpty()?"legacy build":buildId.substring(0,Math.min(8,buildId.length())));
+        }
+        Spinner checkpointChoice=spinner(checkpoints,"Saved database",saveLabels,0);checkpointChoice.setContentDescription("Saved database checkpoint");
+        button(checkpoints,"Restore selected database checkpoint",()->{
+            JSONObject selected=saved.optJSONObject(checkpointChoice.getSelectedItemPosition());final String id=selected.optString("checkpoint_id");
+            confirm("Restore database checkpoint",saveLabels[checkpointChoice.getSelectedItemPosition()]+"\n\nThis restores player and world progress to this date. The app checks that the checkpoint matches the deployed server build. Your current server and database are retained as the previous deployment.",()->run("Restoring database checkpoint",(ctx,p)->ServerRuntime.get(ctx).performCheckpoint("restore-checkpoint",id,keep,p)));
+        }).setEnabled(active.has("generation")&&idle&&saved.length()>0);
+        LinearLayout diagnostics=card("Server logs");
+        button(diagnostics,"View server operation log",this::showLiveServerLog,true);
+        button(diagnostics,"Probe saved server address",()->run("Checking server TCP ports",(ctx,p)->{String address=store(ctx).config().host;StringBuilder result=new StringBuilder("TCP reachability only: "+address+"\n");for(int port:new int[]{54231,54230,54001,51220,51240})try(Socket socket=new Socket()){socket.connect(new InetSocketAddress(address,port),2500);result.append(port).append(": reachable\n");}catch(IOException e){result.append(port).append(": unavailable\n");}FilesEx.text(new File(ctx.getFilesDir(),"server-probe.txt"),result.toString());return result.toString();}));
+    }
+    private static JSONObject object(JSONObject parent,String name){JSONObject child=parent.optJSONObject(name);return child==null?new JSONObject():child;}
+    private static String sourceIdentity(JSONObject source){
+        if(source.length()==0)return "Source identity is unavailable. Fetch or import source to record its identity.";
+        StringBuilder text=new StringBuilder();
+        String repository=source.optString("repository"),ref=source.optString("ref"),commit=source.optString("commit"),origin=source.optString("origin"),snapshot=source.optString("snapshot_id");
+        if(!repository.isEmpty())text.append("Repository: ").append(repository).append('\n');
+        if(!ref.isEmpty())text.append("Requested ref: ").append(ref).append('\n');
+        if(!commit.isEmpty())text.append("Exact commit: ").append(commit).append('\n');
+        else text.append("Exact commit: unverified ZIP / legacy import\n");
+        if(!origin.isEmpty())text.append("Origin: ").append(origin).append('\n');
+        if(!snapshot.isEmpty())text.append("Snapshot: ").append(snapshot).append('\n');
+        String client=source.optString("expected_client");if(!client.isEmpty())text.append("Expected client: ").append(client).append('\n');
+        return text.toString().trim();
+    }
+    private static boolean sameSource(JSONObject first,JSONObject second){
+        String a=first.optString("snapshot_id"),b=second.optString("snapshot_id");
+        return !a.isEmpty()&&!b.isEmpty()&&a.equals(b);
+    }
+    private static String nativeBuildSummary(JSONObject build){
+        JSONObject incremental=build.optJSONObject("incremental");
+        if(incremental==null)return "";
+        switch(incremental.optString("mode")){
+            case "first":return "First build · compiled files saved for updates";
+            case "clean":return "Clean build · new set of compiled files";
+            case "incremental":
+                int changed=incremental.optInt("changed_files",-1),removed=incremental.optInt("removed_files",-1);
+                if(changed<0||removed<0)return "Incremental build";
+                String summary="Incremental build\nSource files · "+changed+" added or changed · "+removed+" removed";
+                JSONArray rebuilt=incremental.optJSONArray("rebuilt_programs"),programs=build.optJSONArray("programs");
+                if(rebuilt==null||programs==null)return summary;
+                List<String> names=new ArrayList<>();
+                for(int i=0;i<rebuilt.length();i++)names.add(rebuilt.optString(i));
+                return summary+"\nServer executables reused · "+(programs.length()-names.size())+" of "+programs.length()
+                    +(names.isEmpty()?"":"\nRebuilt · "+String.join(", ",names));
+            default:return "";
+        }
+    }
+    private static String databaseModeLabel(String mode){
+        switch(mode){case "fresh":return "Fresh database from this build's SQL";case "import":return "Imported SQL backup, updated for this build";case "copy-current":return "Copy of current accounts and characters, updated for this build";default:return "Database choice not recorded";}
+    }
+    private static String receiptTime(JSONObject receipt,String key){
+        double seconds=receipt.optDouble(key,0);if(seconds<=0)return "not recorded";
+        return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z",Locale.getDefault()).format(new Date((long)(seconds*1000)));
+    }
+    private void addLiveServerLog(LinearLayout panel){
+        panel.addView(label("Updates automatically. Scroll up to read earlier output; return to the bottom to follow new lines.",13,MUTED));
+        serverLogBody=label("Reading server output…",12,TEXT);serverLogBody.setTypeface(Typeface.MONOSPACE);
+        serverLogScroll=new ScrollView(this);serverLogScroll.addView(serverLogBody);panel.addView(serverLogScroll,new LinearLayout.LayoutParams(-1,dp(260)));
+        trackServerLogTouches(serverLogScroll,serverLogBody);
+    }
+    private int buildStep;
+    private String buildEvidence="", buildDatabaseFor="", buildDatabaseMode="";
+    private static final String[] BUILD_STEPS={"Source","Build","Stage database","Check staging","Deploy"};
+
+    private static final String[] BUILD_TITLES={"Fetch or import source","Build this source with jemalloc","Prepare database and stage build","Check staged build and database","Deploy the checked pair"};
+    private Button selectedStepButton;
+
+    private void openBuildStep(int step){
+        buildEvidence="";
+        buildStep=step;
+        navigate("Build","");
+    }
+
+    private void selectBuildStep(int step) {
+        buildStep=step;
+        draw();
+        if(selectedStepButton!=null&&!selectedStepButton.isInTouchMode())selectedStepButton.requestFocus();
+    }
+
+    private void updateBuildStep(JSONObject selected, boolean hasSource, JSONObject build, boolean built,
+                                 JSONObject staged, boolean hasStaged, JSONObject deployed) throws JSONException {
+        String source=selected.optString("snapshot_id",hasSource?"imported":"");
+        String buildId=built?build.optString("build_id"):"";
+        String stage=hasStaged?staged.optString("generation"):"";
+        String state=staged.optBoolean("stale_database")?"stale":staged.optString("state");
+        String active=deployed.optString("generation");
+        JSONArray now=new JSONArray(Arrays.asList(source,buildId,stage,state,active));
+        if(!buildEvidence.isEmpty()){
+            JSONArray previous=new JSONArray(buildEvidence);
+            if(!active.isEmpty()&&!active.equals(previous.optString(4)))buildStep=5;
+            else if(!stage.isEmpty()&&(!stage.equals(previous.optString(2))||!state.equals(previous.optString(3))))buildStep=("checked".equals(state)||"deployed".equals(state))?5:4;
+            else if(!buildId.isEmpty()&&!buildId.equals(previous.optString(1)))buildStep=3;
+            else if(hasSource&&!source.equals(previous.optString(0)))buildStep=2;
+        }
+        if(buildStep<1||buildStep>5){
+            if(hasStaged)buildStep=("checked".equals(state)||"deployed".equals(state))?5:4;
+            else if(built)buildStep=buildId.equals(deployed.optString("build_id"))&&sameSource(selected,object(build,"selected_source"))?5:3;
+            else if(hasSource||"passed".equals(build.optString("state")))buildStep=2;
+            else buildStep=1;
+        }
+        buildEvidence=now.toString();
+    }
+
+    private LinearLayout buildStepPanel(boolean[] complete){
+        LinearLayout steps=column();
+        HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);strip.setFillViewport(true);strip.addView(steps);
+        LinearLayout detail=panel(BUILD_TITLES[buildStep-1]);
+        LinearLayout workspace=new LinearLayout(this) {
+            private int lastMode=-1,stripWidth=-1;
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                float density=getResources().getDisplayMetrics().density;
+                boolean wide=View.MeasureSpec.getSize(widthSpec)/(density*Math.max(1f,getResources().getConfiguration().fontScale))>=570;
+                int mode=wide?HORIZONTAL:VERTICAL;
+                if(mode!=lastMode){
+                    lastMode=mode;stripWidth=-1;setOrientation(mode);steps.setOrientation(wide?VERTICAL:HORIZONTAL);
+                    LinearLayout.LayoutParams rail=new LinearLayout.LayoutParams(wide?dp(142):-1,-2);
+                    rail.rightMargin=wide?dp(10):0;strip.setLayoutParams(rail);
+                    detail.setLayoutParams(wide?new LinearLayout.LayoutParams(0,-2,1):new LinearLayout.LayoutParams(-1,-2));
+                    for(int index=0;index<steps.getChildCount();index++){
+                        Button item=(Button)steps.getChildAt(index);
+                        item.setGravity(wide?Gravity.START|Gravity.CENTER_VERTICAL:Gravity.CENTER);
+                        LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(wide?-1:-2,-2);
+                        slot.setMargins(0,dp(2),dp(3),dp(3));item.setLayoutParams(slot);
+                    }
+                }
+                super.onMeasure(widthSpec,heightSpec);
+            }
+            @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
+                super.onLayout(changed,left,top,right,bottom);
+                if(strip.getWidth()!=stripWidth){
+                    stripWidth=strip.getWidth();
+                    View current=steps.getChildAt(buildStep-1);
+                    int offset=current.getLeft()-(stripWidth-current.getWidth())/2;
+                    strip.scrollTo(lastMode==VERTICAL?Math.max(0,offset):0,0);
+                }
+            }
+        };
+        workspace.setBaselineAligned(false);workspace.addView(strip);workspace.addView(detail);
+        content.addView(workspace,new LinearLayout.LayoutParams(-1,-2));
+        for(int i=0;i<BUILD_STEPS.length;i++){
+            final int step=i+1;boolean active=buildStep==step;
+            Button item=new Button(this);
+            item.setAllCaps(false);
+            item.setText((complete[i]?"✓ ":"")+step+"  "+BUILD_STEPS[i]);
+            item.setTextSize(14);item.setMinHeight(dp(48));item.setPadding(dp(8),dp(4),dp(8),dp(4));
+            item.setTextColor(active?ACCENT:TEXT);item.setSelected(active);
+            item.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+            item.setBackground(LauncherChrome.surface(this,active?0xff233b49:LauncherChrome.INK,active?LauncherChrome.TEAL:LauncherChrome.BORDER));
+            item.setContentDescription("Step "+step+", "+BUILD_STEPS[i]+(active?", current":"")+(complete[i]?", complete":""));
+            item.setTag(READ_ONLY_CONTROL);item.setOnClickListener(v->selectBuildStep(step));
+            steps.addView(item);if(active)selectedStepButton=item;
+        }
+        return detail;
+    }
+
+    private void buildPage() throws Exception {
+        ServerRuntime sr=ServerRuntime.get(this);serverAliveUi=sr.alive();boolean idle=!sr.alive()&&!ClientRuntime.get(this).alive();
+        JSONObject workspace=sr.buildState(),selected=object(workspace,"selected_source"),build=object(workspace,"build"),staged=object(workspace,"staged"),deployed=object(workspace,"deployed"),sql=object(workspace,"database_import");
+        JSONObject builtSource=object(build,"selected_source"),stagedSource=object(staged,"selected_source");
+        String buildId=build.optString("build_id"),stagedBuildId=staged.optString("build_id"),stagedId=staged.optString("generation");
+        boolean earlySoloBuild=build.optInt("solo_world",0)==1;
+        boolean built=!earlySoloBuild&&"passed".equals(build.optString("state"))&&!buildId.isEmpty()&&"jemalloc".equals(build.optString("allocator"));
+        boolean hasStaged=!stagedId.isEmpty()&&!stagedBuildId.isEmpty();
+        File report=new File(storage(this),"server/current/source-report.txt");
+        String activeId=deployed.optString("generation");
+        boolean alreadyDeployed=hasStaged&&stagedId.equals(activeId);
+        String stagedFrom=staged.isNull("staged_from_generation")?"":staged.optString("staged_from_generation");
+        boolean deploymentChanged=hasStaged&&!alreadyDeployed&&staged.has("staged_from_generation")&&!stagedFrom.equals(activeId);
+        boolean needsNewStage=staged.optBoolean("stale_database")||deploymentChanged;
+        boolean checked=hasStaged&&!alreadyDeployed&&!needsNewStage&&"checked".equals(staged.optString("state"));
+        updateBuildStep(selected,report.exists(),build,built,staged,hasStaged,deployed);
+        SharedPreferences prefs=getSharedPreferences("server",0);
+        String modeKey=buildId+"/"+activeId;
+        if(!modeKey.equals(buildDatabaseFor)){buildDatabaseMode="";buildDatabaseFor=modeKey;}
+
+        boolean matchingBuild=built&&sameSource(selected,builtSource);
+        String selectedLabel=selected.optString("ref");
+        if(selectedLabel.isEmpty())selectedLabel=report.exists()?"Imported source":"Choose source";
+        String status="Step "+buildStep+" of 5   ·   "+selectedLabel+"   ·   "
+                +(alreadyDeployed?"Deployed":checked?"Staging checked":hasStaged?(needsNewStage?"Database copy stale":"Staged pair ready"):built?"Build ready":report.exists()?"Source ready":"Awaiting source");
+        content.addView(label(status,14,ACCENT));
+        button(content,"Preview update",()->startActivityForResult(new Intent(this,BuildUpdateActivity.class),BuildUpdateActivity.REQUEST),true);
+        LinearLayout detail=buildStepPanel(new boolean[]{report.exists(),matchingBuild,hasStaged&&!needsNewStage,checked||alreadyDeployed,alreadyDeployed});
+        String stagedDescription=hasStaged?"STAGED PAIR\nBuild ID: "+stagedBuildId+"\nGeneration: "+stagedId+"\n"+sourceIdentity(stagedSource)+"\nDatabase: "+staged.optString("database","unknown")+"\nDatabase source: "+databaseModeLabel(staged.optString("database_mode"))+"\n"+staged.optInt("accounts")+" accounts · "+staged.optInt("characters")+" characters\nExpected client: "+staged.optString("expected_client","unknown")+"\nPrepared: "+receiptTime(staged,"created_at"):"No staged build/database pair yet. Complete step 3 first.";
+        if(buildStep==1){
+            LinearLayout source=detail;
+            source.addView(label("FETCHED SOURCE\n"+sourceIdentity(selected),13,TEXT));
+            EditText repo=loginField(source,"GitHub repository",getSharedPreferences("server",0).getString("repository","https://github.com/LandSandBoat/server"),android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);repo.setContentDescription("Source GitHub repository");
+            EditText ref=loginField(source,"Branch, tag or exact commit",getSharedPreferences("server",0).getString("ref","base"),android.text.InputType.TYPE_CLASS_TEXT);ref.setContentDescription("Source branch tag or commit");
+            source.addView(label("Editing these fields does not change the fetched source until you tap Fetch.",12,MUTED));
+            button(source,"Fetch this source",()->{String repository=repo.getText().toString().trim(),revision=ref.getText().toString().trim();getSharedPreferences("server",0).edit().putString("repository",repository).putString("ref",revision).apply();run("Fetching source snapshot",(ctx,p)->SourceImport.download(new File(storage(ctx),"server"),repository,revision,p));}).setEnabled(idle);
+            button(source,"Fetch supported solo source",()->{
+                String repository="https://github.com/LandSandBoat/server";
+                String revision="6d5a5137024e21602e37032f6e55a682971329be";
+                repo.setText(repository);ref.setText(revision);
+                getSharedPreferences("server",0).edit().putString("repository",repository).putString("ref",revision).apply();
+                run("Fetching supported solo source",(ctx,p)->SourceImport.download(new File(storage(ctx),"server"),repository,revision,p));
+            }).setEnabled(idle);
+            button(source,"Import source / existing server ZIP",()->pick("source")).setEnabled(idle);
+            if(report.exists())button(source,"View fetched source report",()->{try{showText("Fetched source report",FilesEx.read(report,8192));}catch(Exception e){error(e);}},true);
+            if(report.exists())button(source,"Continue to Build",()->selectBuildStep(2),true);
+        }else if(buildStep==2){
+            LinearLayout compile=detail;
+            compile.addView(label("The first build saves compiled files on this device. Later builds compile only affected native code. Lua and SQL updates can reuse every server binary.",13,MUTED));
+            compile.addView(label("Workers  j"+Math.max(1,Math.min(16,prefs.getInt("jobs",2)))+"   ·   Solo features  "+(prefs.getBoolean("solo_world",false)?"On":"Off"),15,TEXT));
+            button(compile,"Change build defaults",()->openSettings("build-defaults","jobs"),true);
+            if(!sr.toolsCurrent())button(compile,sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle);
+            button(compile,"Build fetched source with jemalloc",()->run("Building fetched source with jemalloc",(ctx,p)->ServerRuntime.get(ctx).performBuild("build-source","","","",p))).setEnabled(sr.toolsCurrent()&&report.exists()&&idle);
+            if(earlySoloBuild)compile.addView(label("Rebuild this early solo server to apply the squad startup fix. Then prepare a new copy of your current player data in step 3.",13,ACCENT));
+            if(build.optInt("solo_world",0)==2)compile.addView(label("This is the 0.8.1 solo server. Rebuild and copy your current player data to use multiple active mates, Ventures and the new world features.",13,ACCENT));
+            if(build.optInt("solo_world",0)==3)compile.addView(label("This is the 0.8.2 solo server. Rebuild with handheld solo features and copy your current player data to enable the Squadmates game menu.",13,ACCENT));
+            if(build.optInt("solo_world",0)==4)compile.addView(label("For live map, inventory and full squad controls on the second screen, rebuild with handheld solo features. Choose Keep current player data in step 3 and deploy the checked pair.",13,ACCENT));
+            if(build.optInt("solo_world",0)==5)compile.addView(label("Run Step 2 with handheld solo features for the quest and guild updates. Choose Keep current player data in Step 3 to bring your progress forward.",13,ACCENT));
+            if(build.optInt("solo_world",0)==6)compile.addView(label("This is the 0.8.8 solo server. Run Step 2 with handheld solo features for parties, squad tactics, item storage, guilds, Solo rules and the Pit. It reuses most compiled files. Choose Keep current player data in Step 3.",13,ACCENT));
+            if(!earlySoloBuild&&!built&&buildId.isEmpty()&&"passed".equals(build.optString("state"))&&"jemalloc".equals(build.optString("allocator"))){
+                compile.addView(label("A successful build from the previous app version is available. Verify its saved binaries and assign a build ID to reuse it without compiling again.",13,ACCENT));
+                button(compile,"Verify and reuse previous successful build",()->run("Verifying previous jemalloc build",(ctx,p)->ServerRuntime.get(ctx).performBuild("adopt-build","","","",p))).setEnabled(sr.toolsCurrent()&&idle);
+            }
+            if(built){
+                compile.addView(label(build.optInt("solo_world",0)>0?"Handheld solo features included":"Standard world build",13,ACCENT));
+                String summary=nativeBuildSummary(build);
+                if(!summary.isEmpty())compile.addView(label(summary,13,TEXT));
+                compile.addView(label("COMPLETED BUILD\nBuild ID: "+buildId+"\nAllocator: jemalloc · Workers: j"+build.optInt("jobs",2)+"\nCompleted: "+receiptTime(build,"finished_at")+"\n"+sourceIdentity(builtSource),13,TEXT));
+                if(!sameSource(selected,builtSource))compile.addView(label("This completed build is from a different or unverified source snapshot. Step 3 stages the build ID above, not the newly fetched source.",14,ACCENT));
+            }else compile.addView(label(buildId.isEmpty()?"No identified successful build yet. Build the fetched source or verify an available previous build before preparing its database.":"Latest build status: "+build.optString("state","unknown")+". Finish a successful jemalloc build before staging.",13,MUTED));
+            if(built)button(compile,"Continue to Stage database",()->selectBuildStep(3),true);
+        }else if(buildStep==3){
+            LinearLayout database=detail;
+            database.addView(label(built?"Build to stage: "+buildId+"\n"+sourceIdentity(builtSource):"Build to stage: none",13,TEXT));
+            button(database,"Import database backup (.sql / .sql.gz)",()->pick("server-sql")).setEnabled(idle);
+            database.addView(label(sql.optBoolean("available")?"Imported SQL: "+sql.optString("label","selected backup")+" · "+sql.optLong("bytes")/1048576+" MiB\nSHA-256: "+sql.optString("sha256","not recorded"):"Imported SQL: none. A server source ZIP does not include live accounts or characters.",13,MUTED));
+            database.addView(label("Fresh / imported database  "+prefs.getString("database","xidb")+"\nLocal map process for all zones  "+(prefs.getBoolean("local_zones",true)?"On":"Off"),14,TEXT));
+            button(database,"Change database defaults",()->openSettings("build-defaults","database"),true);
+            if(deployed.has("generation"))database.addView(label("Keep current player data uses the active database name: "+deployed.optString("database","unknown"),12,MUTED));
+            final String[] modes={"copy-current","import","fresh"};
+            Spinner mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Keep current player data · copy and update","Replace player data · use imported SQL","Replace player data · create fresh database"}));mode.setContentDescription("Staged database source");
+            String preferred=buildDatabaseMode.isEmpty()?(deployed.has("generation")?"copy-current":sql.optBoolean("available")?"import":"fresh"):buildDatabaseMode;int modeIndex=Arrays.asList(modes).indexOf(preferred);mode.setSelection(modeIndex<0?0:modeIndex);database.addView(mode);
+            TextView modeExplanation=label("",13,ACCENT);database.addView(modeExplanation);
+            Button prepare=button(database,"Prepare database and stage this build",()->{
+                final String choice=modes[mode.getSelectedItemPosition()];
+                String message="Build ID: "+buildId+"\n"+sourceIdentity(builtSource)+"\n\n"+databaseModeLabel(choice)+".\n\n"+(choice.equals("copy-current")?"Copies your current accounts and characters, then applies this build's database updates.":choice.equals("import")?"When deployed, accounts and characters become those in the imported backup.":"When deployed, current player data is replaced by the data supplied by this build's SQL. Existing progress is not copied.")+"\n\nThis step prepares a separate server/database pair. Deploy in step 5 after checking it.";
+                confirm("Prepare this build and database",message,()->run("Preparing database and staging build",(ctx,p)->ServerRuntime.get(ctx).performBuild("stage-build",buildId,"",choice,p)));
+            });
+            Runnable updateMode=()->{
+                String choice=modes[mode.getSelectedItemPosition()];buildDatabaseMode=choice;
+                boolean available=choice.equals("fresh")||choice.equals("import")&&sql.optBoolean("available")||choice.equals("copy-current")&&deployed.has("generation");
+                modeExplanation.setText(!available?(choice.equals("import")?"Import an SQL backup first.":"No current deployment to copy. Choose imported SQL or a fresh database."):choice.equals("copy-current")?"Preserves player data by updating a separate copy. Downloads any missing map files before staging.":choice.equals("import")?"Deployment will replace current player data with the imported backup.":"Deployment will replace current player data with this build's SQL data. Existing progress is not copied.");
+                prepare.setEnabled(built&&available&&sr.toolsCurrent()&&idle&&!WorkService.busy);
+            };
+            mode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View view,int position,long id){updateMode.run();}public void onNothingSelected(AdapterView<?> parent){}});updateMode.run();
+            if(hasStaged)button(database,"Continue to Check staging",()->selectBuildStep(4),true);
+        }else if(buildStep==4){
+            LinearLayout check=detail;
+            check.addView(label(stagedDescription,13,TEXT));
+            if(hasStaged){
+                JSONObject meshes=object(staged,"meshes");
+                check.addView(label("Staged meshes: navmeshes · "+(meshes.optBoolean("navmeshes")?"present":"missing or not recorded")+"\nximeshes · "+(meshes.optBoolean("ximeshes")?"present":"missing or not recorded")+"\nStaging checks required map file headers. World navigation still needs a gameplay test.",13,MUTED));
+                JSONObject pair=object(staged,"client_pair");String expected=staged.optString("expected_client"),recorded=pair.optString("client_version");
+                boolean versionsKnown=expected.matches("[0-9]{8}_[0-9]+")&&recorded.matches("[0-9]{8}_[0-9]+");
+                check.addView(label("Client version recorded when staged: "+(recorded.isEmpty()?"unknown":recorded)+"\n"+(versionsKnown?(expected.equals(recorded)?"Recorded client version matches this build's expected version.":"Version mismatch: this build expects "+expected+". Update or choose a matching client before connecting."):"Client/server version match is unverified.")+"\nA matching version still needs a client and loader connection test.",13,versionsKnown&&!expected.equals(recorded)?ACCENT:MUTED));
+            }
+            if(!stagedFrom.isEmpty())check.addView(label("Based on deployed generation: "+stagedFrom,12,MUTED));
+            if(hasStaged&&!stagedBuildId.equals(buildId))check.addView(label("The staged pair uses an earlier build. Check and Deploy use the staged build ID shown here.",14,ACCENT));
+            check.addView(label(hasStaged?"Staging check: "+staged.optString("state","not checked"):"Staging check: not run",14,ACCENT));
+            if(staged.has("checked_at"))check.addView(label("Last checked: "+receiptTime(staged,"checked_at"),12,MUTED));
+            if(!staged.optString("check_error").isEmpty())check.addView(label("Check needs attention: "+staged.optString("check_error"),13,ACCENT));
+            if(staged.optBoolean("stale_database"))check.addView(label("Current player data changed after staging. Prepare a new database copy before deployment.",14,ACCENT));
+            if(deploymentChanged)check.addView(label("The active deployment changed after staging. Prepare a new pair before deploying.",14,ACCENT));
+            if(alreadyDeployed)check.addView(label("This checked pair is already deployed.",14,ACCENT));
+            button(check,"Check staged build and database",()->run("Checking staged server and database",(ctx,p)->ServerRuntime.get(ctx).performBuild("check-staged",stagedBuildId,stagedId,"",p))).setEnabled(hasStaged&&!alreadyDeployed&&!needsNewStage&&sr.toolsCurrent()&&idle);
+            check.addView(label("Checks the staged files, required map assets, all required binaries and jemalloc, database contents, and saved source identity. Confirm the expected client version shown above matches your client and loader before connecting.",13,MUTED));
+            if(checked)button(check,"Continue to Deploy",()->selectBuildStep(5),true);
+            if(needsNewStage)button(check,"Prepare a new database copy",()->selectBuildStep(3),true);
+        }else{
+            LinearLayout deploy=detail;
+            deploy.addView(label(hasStaged?"Deploy build: "+stagedBuildId+"\nDatabase: "+staged.optString("database","unknown")+"\nDatabase generation: "+stagedId+"\n"+databaseModeLabel(staged.optString("database_mode")):deployed.has("generation")?"Active generation: "+activeId:"Nothing is staged for deployment.",13,TEXT));
+            if(alreadyDeployed)deploy.addView(label("This generation is active.",15,ACCENT));
+            else if(needsNewStage)button(deploy,"Prepare a new database copy",()->selectBuildStep(3),true);
+            button(deploy,"Deploy checked build and database",()->confirm("Replace current server and database",stagedDescription+"\n\nThis exact staged pair will replace the current server and database. Player data will become the staged counts shown above. The current pair is retained for rollback. Deployment checks this pair again and never rebuilds from newly fetched source.",()->run("Deploying checked server and database",(ctx,p)->ServerRuntime.get(ctx).performBuild("deploy-staged",stagedBuildId,stagedId,"",p)))).setEnabled(checked&&sr.toolsCurrent()&&idle);
+            deploy.addView(label("After deployment, start the managed server from the Server tab. Match its expected client version before connecting.",13,MUTED));
+            if(deployed.has("generation"))button(deploy,"Open Server",()->navigate("Server",""),true);
+        }
+        LinearLayout summary=featuredCard("Workspace artifacts");
+        String sourceRef=selected.optString("commit");
+        if(sourceRef.isEmpty())sourceRef=selected.optString("snapshot_id",report.exists()?"unverified import":"none");
+        summary.addView(label("Selected source  "+sourceRef+"\nCompleted build  "+(built?buildId:"none")+"\nStaged build  "+(hasStaged?stagedBuildId:"none")+"\nStaged generation  "+(hasStaged?stagedId:"none")+"\nStaging check  "+(hasStaged?needsNewStage?"requires a new database copy":staged.optString("state","pending"):"pending"),14,TEXT));
+        if(deployed.has("generation")){
+            summary.addView(label("CURRENT DEPLOYMENT\nGeneration: "+deployed.optString("generation")+"\nBuild: "+deployed.optString("build_id","legacy deployment")+"\nDatabase: "+deployed.optString("database","unknown")+"\nExpected client: "+deployed.optString("expected_client","unknown")+"\nLast saved count: "+deployed.optInt("accounts")+" accounts · "+deployed.optInt("characters")+" characters",13,TEXT));
+            JSONObject activeSource=object(deployed,"selected_source");if(activeSource.length()>0)summary.addView(label(sourceIdentity(activeSource),12,MUTED));
+        }else summary.addView(label("Current deployment: none",14,MUTED));
+        LinearLayout live=featuredCard("Live build progress");serverStatus=label(sr.status,14,ACCENT);live.addView(serverStatus);addLiveServerLog(live);
+        LinearLayout tools=card("Server build tools");
+        button(tools,sr.toolsCurrent()?"Server runtime ready":sr.installed()?"Update server runtime and build tools":"Install server runtime and build tools",()->run("Installing server runtime",(ctx,p)->ServerRuntime.get(ctx).install(p))).setEnabled(idle&&!sr.toolsCurrent());
+        if(!sr.toolsCurrent())tools.addView(label("Install or update the ARM64 compiler, MariaDB and jemalloc before building. Existing source and deployed databases are retained.",13,MUTED));
+        button(tools,sr.compilerCacheInstalled()?"Compiler cache installed":"Install compiler cache",()->run("Installing compiler cache",(ctx,p)->ServerRuntime.get(ctx).perform("install-build-cache",false,p))).setEnabled(idle&&sr.toolsCurrent()&&!sr.compilerCacheInstalled());
+        tools.addView(label("Optional 2 GiB compiler cache. It can speed up recompilation when a new build workspace is needed. Step 2 reuses its saved build files automatically.",12,MUTED));
+        LinearLayout existing=card("Advanced: imported compiled server");
+        existing.addView(label("For an existing server ZIP that already contains matching Linux ARM64 binaries. This path uses the fetched/imported snapshot in step 1 and the imported SQL backup, not the completed build in step 2.",13,MUTED));
+        button(existing,"Deploy imported binaries with imported SQL",()->confirm("Deploy imported binaries and SQL",sourceIdentity(selected)+"\n\nUses binaries inside this selected snapshot and the imported SQL backup. Current accounts and characters will be replaced by those in the backup; the current server/database pair is retained for rollback.",()->run("Deploying imported server and SQL",(ctx,p)->ServerRuntime.get(ctx).perform("deploy",false,p)))).setEnabled(sr.toolsCurrent()&&report.exists()&&sql.optBoolean("available")&&idle);
+        button(existing,"Export Termux packaging helper",()->create("server-helper","export-existing-lsb.py"));
+        existing.addView(label("Run inside your existing server's Linux distro: python3 export-existing-lsb.py /path/to/server. It creates a server ZIP and SQL.gz.",13,MUTED));
+    }
+    private void diagnosticsPage() throws IOException {
+        LinearLayout latest=featuredCard("Latest operation");latest.addView(label(OperationProgress.current().summary(),14,TEXT));button(latest,"Live progress details",this::showProgressDetails,true);
+        latest.addView(label("Older failures belong to earlier operations. A clean client exit is shown as completed; it does not by itself verify world entry.",13,MUTED));
+        button(latest,"Client repairs",()->navigate("Advanced","Launcher repairs"),true);
+        supportTile();
+        LinearLayout live=featuredCard("Live server log");
+        addLiveServerLog(live);
+        LinearLayout d = card("Support and validation");
+        d.addView(label("Support ZIPs contain the reference profile, key-file hashes, import summary, saved server/region, and app operation/probe logs. They exclude game payloads, Wine registry hives, and account passwords.", 14, MUTED));
+        button(d, "View client inventory", () -> { try { showText("Client inventory", store(this).inventory()); } catch (Exception e) { error(e); } });
+        button(d, "View repair script", () -> { try { File f = new File(getFilesDir(), "repair-preview.txt"); showText("Repair recipe · not yet executed", f.exists() ? FilesEx.read(f, 32768) : "Use Tools → Client repairs → External launcher and repair tools to preview the script."); } catch (Exception e) { error(e); } });
+        button(d, "View historical operation log", () -> { try { File f = new File(getFilesDir(), "operations.log"); showText("Historical operations · includes earlier failures", f.exists() ? FilesEx.read(f, 262144) : "No operations yet"); } catch (Exception e) { error(e); } });
+        LinearLayout next = card("Runtime status");
+        next.addView(label("Client files: managed import available\nRegistry/COM repair: in-app staged initialization\nWindows runtime: Box64 fallback and verified FEX v3 world play\nDisplay, D3D8 and audio: Tools → Runtime installation and checks\nFFXI registration/COM: staged preparation on Client tab\nLogin: open Play to launch your prepared client\nController: Settings → Controller\nServer: isolated source/database deployment\n\nA successful import means the file layout and selected PE headers passed checks. It does not mean the client has launched.", 14, TEXT));
+    }
+    private void pick(String kind) { pending = kind; Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"); startActivityForResult(i, PICK); }
+    private void create(String kind, String name) { pending = kind; Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kind.equals("profile") ? "application/json" : kind.equals("server-helper")?"text/x-python":kind.equals("server-db")?"application/gzip":"application/zip").putExtra(Intent.EXTRA_TITLE, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION); startActivityForResult(i, CREATE); }
+    @Override protected void onActivityResult(int request, int response, Intent data) {
+        super.onActivityResult(request, response, data);
+        if(request==BuildUpdateActivity.REQUEST){
+            if(response==RESULT_OK && data!=null){
+                int step=data.getIntExtra(BuildUpdateActivity.STEP,-1);
+                if(step==0)navigate("Play","");
+                else if(step>=1 && step<=BUILD_STEPS.length)openBuildStep(step);
+            }
+            return;
+        }
+        if ((request != PICK && request != CREATE) || response != RESULT_OK || data == null || data.getData() == null) { pending = ""; return; }
+        final Uri uri = data.getData(); final String kind = pending; pending = ""; final boolean preserveFiles = getSharedPreferences("preparation", MODE_PRIVATE).getBoolean("preserve_on_import", true);
+        final int grant = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        final int existingGrant = ExportedBackups.persistedFlags(this, uri);
+        try { getContentResolver().takePersistableUriPermission(uri, grant); } catch (SecurityException ignored) { }
+        final Context exportContext = getApplicationContext();
+        run(request == PICK ? "Reading selected file" : "Writing export", new WorkService.Job() {
+            private boolean keepGrant, released;
+            private synchronized void release(Context ctx) {
+                if (released) return;
+                released = true;
+                int flags = grant & ~existingGrant;
+                if (!keepGrant && flags != 0) try { ctx.getContentResolver().releasePersistableUriPermission(uri, flags); } catch (SecurityException ignored) {}
+            }
+            @Override public void close() { release(exportContext); }
+            @Override public String run(Context ctx, SafeZip.Progress p) throws Exception {
+            try {
+            if (request == PICK) {
+                try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("Cannot open the selected document");
+                    switch (kind) {
+                        case "client": store(ctx).importClient(in, false, preserveFiles, p); return store(ctx).hasPendingImport() ? "Extraction complete. Choose the PlayOnline version on the Client tab to finish import." : "Client imported and validated. The previous copy, if any, is retained.";
+                        case "restore": {String result=SessionBackup.restore(ctx,in,p);SetupGuide.restored(ctx);return result+" Open Play to continue with the restored setup.";}
+                        case "restore-legacy": store(ctx).importClient(in, true, false, p); return store(ctx).hasPendingImport() ? "Backup extracted. Choose the PlayOnline version on the Client tab to finish restore." : "Legacy client backup restored and validated.";
+                        case "prerequisite": return ClientRuntime.get(ctx).importPrerequisite(in);
+                        case "loader": {
+                            ClientRuntime runtime=ClientRuntime.get(ctx);
+                            if(runtime.alive())throw new IOException("Stop the client and runtime before importing xiloader");
+                            JSONObject prepared=runtime.preparationState();
+                            if(prepared.has("current")&&prepared.has("candidate"))throw new IOException("Finish or discard the staged client preparation or update before importing xiloader");
+                            runtime.importLoader(in,p);
+                            JSONObject selection=runtime.loaderSelectionState();
+                            if(selection.optBoolean("prepared_available"))return runtime.applyImportedLoader(selection.getString("imported_sha256"),p);
+                            return "32-bit xiloader imported. Prepare the client before testing login.";
+                        }
+                        case "server-sql": return ServerRuntime.get(ctx).importDatabase(in,p);
+                        case "source": if(ServerRuntime.get(ctx).alive())throw new IOException("Stop the managed server before importing source"); return SourceImport.stage(new File(storage(ctx), "server"), in, "User-selected ZIP (revision unverified)", p);
+                        default: throw new IOException("File operation was lost; please select it again");
+                    }
+                }
+            }
+            JSONObject workingCombination=kind.equals("working-backup")?InstallationSummary.snapshot(ctx):null;
+            try (OutputStream out = ctx.getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException("Cannot write to the selected destination");
+                switch (kind) {
+                    case "server-helper": try(InputStream helper=ctx.getAssets().open("server/export_existing.py")){byte[] b=new byte[8192];int n;while((n=helper.read(b))!=-1)out.write(b,0,n);} break;
+                    case "server-db": ServerRuntime.get(ctx).exportDatabase(out,p); break;
+                    case "backup": SessionBackup.export(ctx,out,p); break;
+                    case "working-backup": SessionBackup.export(ctx,out,p,workingCombination);break;
+                    case "prepared": case "launcher": store(ctx).exportPrepared(out, profile(ctx), windowsLauncher(ctx), kind.equals("prepared"), p); break;
+                    case "profile": out.write(profile(ctx).getBytes(StandardCharsets.UTF_8)); break;
+                    case "support": support(ctx, out); break;
+                    default: throw new IOException("Export operation was lost; please select it again");
+                }
+            } catch (Exception e) { try { DocumentsContract.deleteDocument(ctx.getContentResolver(), uri); } catch (Exception ignored) { } throw e; }
+            String receiptWarning="";
+            if(ExportedBackups.trackedKind(kind)){
+                keepGrant=true; // Only after the completed stream has closed successfully.
+                try{ExportedBackups.record(ctx,uri,kind);}
+                catch(Exception error){receiptWarning=" The export is saved, but its storage-browser receipt could not be recorded. Use Locate existing backup in Backups and storage.";}
+            }
+            if(workingCombination!=null){
+                try{InstallationSummary.recordSaved(ctx,workingCombination,uri.toString());}
+                catch(Exception error){return "Working-combination backup saved, but its local summary could not be recorded. Keep the selected ZIP for recovery.";}
+                return "Working combination saved. Find the selected ZIP under Backups and storage → Exports. Restore it to recover the client, loader, server, database and settings together."+receiptWarning;
+            }
+            return "Export completed: " + kind + "."+receiptWarning;
+            } finally { release(ctx); }
+            }
+        });
+    }
+    private static byte[] windowsLauncher(Context ctx) throws IOException {
+        try (InputStream in = ctx.getAssets().open("LSB-FFXI.exe")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[32768]; int n;
+            while ((n = in.read(buffer)) != -1) { if (out.size() + n > 2 * 1048576) throw new IOException("Windows launcher asset exceeds 2 MiB"); out.write(buffer, 0, n); }
+            return out.toByteArray();
+        }
+    }
+    private static void support(Context ctx, OutputStream out) throws Exception {
+        ClientStore s = store(ctx);
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            ClientRuntime.get(ctx).exportLogs(zip);
+            ServerRuntime.get(ctx).exportLogs(zip);
+            SafeZip.entry(zip, "runtime-profile.json", profile(ctx)); SafeZip.entry(zip, "inventory.json", s.inventory()); SafeZip.entry(zip, "summary.txt", s.summary()); SafeZip.entry(zip, "session.properties", s.config().properties());
+            SafeZip.entry(zip, "playonline-candidates.txt", String.join("\n", s.playOnlineChoices()) + "\n");
+            if (s.hasPendingImport()) SafeZip.entry(zip, "pending-playonline.txt", "Waiting for PlayOnline selection\n" + String.join("\n", s.pendingChoices()) + "\n");
+            SafeZip.entry(zip, "device.txt", "app="+appVersion(ctx)+"\nandroid=" + Build.VERSION.RELEASE + "\nsdk=" + Build.VERSION.SDK_INT + "\nmodel=" + Build.MODEL + "\nabis=" + Arrays.toString(Build.SUPPORTED_ABIS) + "\nfreeBytes=" + storage(ctx).getUsableSpace() + "\ninAppRuntime=prepared_client_launch\n");
+            for (String name : new String[]{"operations.log", "server-probe.txt", "repair-preview.txt"}) { File f = new File(ctx.getFilesDir(), name); if (f.exists()) SafeZip.entry(zip, name, FilesEx.read(f, 262144)); }
+            File report = new File(storage(ctx), "server/current/source-report.txt"); if (report.exists()) SafeZip.entry(zip, "source-report.txt", FilesEx.read(report, 8192));
+        }
+    }
+    private void run(String title, WorkService.Job job) { if(ClientRuntime.get(this).alive()){try{job.close();}catch(Exception ignored){}toast("Stop the runtime before file operations or exports.");return;} if (!WorkService.submit(getApplicationContext(), title, job)) toast("An operation is already running or could not start."); draw(); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    private void error(Exception e) { new AlertDialog.Builder(this).setTitle("Unable to continue").setMessage(e.getMessage()).setPositiveButton("OK", null).show(); }
+    private void confirm(String title, String message, Runnable action) { new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Cancel", null).setPositiveButton("Continue", (d, w) -> action.run()).show(); }
+    private void showText(String title, String text) { TextView view = label(text, 13, TEXT); view.setTypeface(Typeface.MONOSPACE); view.setPadding(dp(16), dp(8), dp(16), dp(8)); ScrollView scroll = new ScrollView(this); scroll.addView(view); new AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close", null).show(); }
+    private void showLiveServerLog(){
+        if(serverLogDialog!=null)serverLogDialog.dismiss();
+        serverLogDialogBody=label("Reading server output…",12,TEXT);serverLogDialogBody.setTypeface(Typeface.MONOSPACE);serverLogDialogBody.setPadding(dp(16),dp(8),dp(16),dp(8));
+        serverLogDialogScroll=new ScrollView(this);serverLogDialogScroll.addView(serverLogDialogBody);
+        trackServerLogTouches(serverLogDialogScroll,serverLogDialogBody);
+        serverLogDialog=new AlertDialog.Builder(this).setTitle("Live server operation log").setView(serverLogDialogScroll).setPositiveButton("Close",null).create();
+        serverLogDialog.setOnDismissListener(dialog->{serverLogDialog=null;serverLogDialogBody=null;serverLogDialogScroll=null;});serverLogDialog.show();
+        logReadAfter=0;renderServerLogs();requestServerLogs();
+    }
+    private void renderServerLogs(){
+        ServerRuntime runtime=ServerRuntime.get(this);
+        ServerRuntime.LogSnapshot snapshot=serverLogSnapshot;
+        if(snapshot!=null&&snapshot.epoch!=runtime.logEpoch())snapshot=null;
+        String latest=snapshot!=null&&snapshot.running&&runtime.hasLogOperation()&&(WorkService.busy||OperationProgress.server.running)?snapshot.latest:"";
+        if(latestServerOutput!=null){String line=!latest.isEmpty()?"Latest server output: "+latest:OperationProgress.current().running?"Latest update: "+OperationProgress.current().step:"";latestServerOutput.setVisibility(line.isEmpty()?View.GONE:View.VISIBLE);latestServerOutput.setText(line);}
+        if(progressDetails!=null)progressDetails.setText(OperationProgress.current().details()+(latest.isEmpty()?"":"\n\nLatest server output\n"+latest));
+        String text=snapshot==null?"Reading server output…":snapshot.text;
+        updateServerLogView(serverLogBody,serverLogScroll,text);updateServerLogView(serverLogDialogBody,serverLogDialogScroll,text);
+    }
+    private void updateServerLogView(TextView view,ScrollView scroll,String text){
+        if(view==null||text.contentEquals(view.getText()))return;
+        boolean follow=!scroll.canScrollVertically(1);final int beforeY=scroll.getScrollY();
+        final long gesture=logScrollGeneration,lifecycle=logViewGeneration;view.setText(text);
+        if(follow)scroll.post(()->{
+            if(resumed&&lifecycle==logViewGeneration&&gesture==logScrollGeneration&&beforeY==scroll.getScrollY()&&(scroll==serverLogScroll||scroll==serverLogDialogScroll))
+                // Scroll without moving keyboard/selection focus into the log.
+                scroll.scrollTo(0,Math.max(0,view.getBottom()+scroll.getPaddingBottom()-scroll.getHeight()));
+        });
+    }
+    private void trackServerLogTouches(ScrollView scroll,TextView body){
+        // A gesture over selectable text also belongs to this inner scroll area.
+        View.OnTouchListener listener=(view,event)->{
+            logScrollGeneration++;
+            ViewParent parent=scroll.getParent();if(parent!=null)parent.requestDisallowInterceptTouchEvent(event.getActionMasked()!=MotionEvent.ACTION_UP&&event.getActionMasked()!=MotionEvent.ACTION_CANCEL);
+            return false;
+        };
+        scroll.setOnTouchListener(listener);body.setOnTouchListener(listener);
+    }
+    private void requestServerLogs(){
+        if(!resumed||SessionBackup.active||!SessionBackup.recoveryError.isEmpty()||serverLogReadPending||SystemClock.uptimeMillis()<logReadAfter)return;
+        ServerRuntime runtime=ServerRuntime.get(this);
+        if(!(runtime.hasLogOperation()&&(WorkService.busy||OperationProgress.server.running))&&serverLogBody==null&&serverLogDialogBody==null)return;
+        if(serverLogReader==null)serverLogReader=Executors.newSingleThreadExecutor();
+        serverLogReadPending=true;logReadAfter=SystemClock.uptimeMillis()+1000;final long viewGeneration=logViewGeneration;
+        serverLogReader.execute(()->{
+            ServerRuntime.LogSnapshot snapshot=runtime.liveLog();
+            handler.post(()->{serverLogReadPending=false;if(resumed&&viewGeneration==logViewGeneration&&snapshot.epoch==runtime.logEpoch()){serverLogSnapshot=snapshot;renderServerLogs();}});
+        });
+    }
+}
