@@ -39,21 +39,40 @@ def threads(pid):
         return set()
 
 
+def status(name, path=Path('/proc/self/status')):
+    """One line of what the kernel says about this process. Empty if it is not there."""
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith(name + ':'):
+                return line.partition(':')[2].strip()
+    except OSError:
+        pass
+    return ''
+
+
 def tracer():
     """The server's own PRoot, which works for these processes. Zero without one."""
+    pid = status('TracerPid')
+    return int(pid) if pid.isdigit() else 0
+
+
+def allowed():
+    """Every core that this process may use. sched_getaffinity leaves out the ones that
+    Android has put to sleep, and what it leaves out would be lost for the whole session."""
+    cores = set()
     try:
-        for line in Path('/proc/self/status').read_text().splitlines():
-            if line.startswith('TracerPid:'):
-                return int(line.split()[1])
-    except (OSError, ValueError, IndexError):
-        pass
-    return 0
+        for part in status('Cpus_allowed_list').split(','):
+            first, _, last = part.partition('-')
+            cores.update(range(int(first), int(last or first) + 1))
+    except ValueError:
+        cores = set()
+    return cores or os.sched_getaffinity(0)
 
 
 def apply(pids, folder=CPUS):
     """Lower every thread of these processes; later threads inherit from them."""
-    allowed = os.sched_getaffinity(0)
-    cores = server_cores(speeds(allowed, folder))
+    every = allowed()
+    cores = server_cores(speeds(every, folder))
     done, failed = set(), 0
     for pid in [*pids, *filter(None, [tracer()])]:
         for _ in range(4):  # a thread can start while this walks the list
@@ -71,4 +90,4 @@ def apply(pids, folder=CPUS):
                 except OSError:
                     failed += 1
     return dict(requested=True, nice=NICE, threads=len(done), failed=failed,
-                server_cores=sorted(cores or ()), game_cores=sorted(allowed - cores) if cores else [])
+                server_cores=sorted(cores or ()), game_cores=sorted(every - cores) if cores else [])

@@ -25,33 +25,35 @@ class Report:
     """Packs a report byte by byte, independently of the game side."""
     def __init__(self,normal=1000,stall=30,long=2,rate=RATE):
         self.head=dict.fromkeys(fp.FIELDS,0)
-        self.head.update(magic=0x31505346,version=1,size=fp.SIZE,sequence=8,state=15,tsc_start=1000,qpc_start=500*10**7,
+        self.head.update(magic=0x31505346,version=2,size=fp.SIZE,sequence=8,state=15,tsc_start=1000,qpc_start=500*10**7,
             tsc_now=1000+100*RATE,qpc_now=600*10**7,qpc_frequency=10**7,ticks_per_second=rate,calls=5,stall_ms=48,long_ms=250,
             normal_frames=normal,stall_frames=stall,long_frames=long,frames=normal+stall+long,stalls=stall+long)
-        self.slots,self.sites,self.stalls,self.times,self.others=[],[],[],[],[]
+        self.slots,self.sites,self.stalls,self.times,self.others,self.aparts=[],[],[],[],[],[]
     def average(self,kind,**ms):
         for key,value in ms.items():self.head[kind+'_'+key]=int(value*1000*self.head[kind+'_frames'])
     def slot(self,dll,name,ordinal=0,muted=0,path=0,kind=0):
         self.slots.append((1,kind,muted,path,ordinal,dll,name));return len(self.slots)-1
-    def site(self,slot,where,usual=0,stalled=0,stalls=0,slow=0,interval=0,level=0,total=None,shape=(0,0,0,0,b'')):
+    def site(self,slot,where,usual=0,stalled=0,stalls=0,slow=0,interval=0,level=0,total=None,shape=(0,0,0,0,b''),own=0,own_stalled=0):
         total=int(usual*1000*self.head['normal_frames']+stalled*1000*self.head['stall_frames']) if total is None else total
         self.sites.append((slot,where,10,slow,total,60000,int(usual*1000*self.head['normal_frames']),int(stalled*1000*self.head['stall_frames']),
-            0,int(interval*1000*max(0,slow-1)),max(0,slow-1),stalls,shape[0],shape[1],shape[2],shape[3],shape[4],level))
+            0,int(interval*1000*max(0,slow-1)),int(own*1000*self.head['normal_frames']),int(own_stalled*1000*self.head['stall_frames']),
+            max(0,slow-1),stalls,shape[0],shape[1],shape[2],shape[3],shape[4],level))
     def stall(self,frame,start_ms,ms,calls=(),gaps=()):
         self.stalls.append((frame,7,1000+int(start_ms*1000),int(ms*1000),int(sum(c[3] for c in calls)*1000),0,0,calls,gaps))
     def bytes(self):
         data=bytearray(fp.SIZE);self.head['slots']=len(self.slots);self.head['sites']=len(self.sites)
         fp.HEADER.pack_into(data,0,*(self.head[k] for k in fp.FIELDS))
-        for i,(whole,work) in enumerate(self.times):struct.pack_into('<HH',data,1296+4*i,whole,work)
-        for i,row in enumerate(self.slots):struct.pack_into('<4BI20s44s',data,66832+72*i,*row)
-        for i,row in enumerate(self.sites):struct.pack_into('<4I6Q3IH2B4sI',data,140560+88*(i*7%2048),*row)
+        for i,(whole,work) in enumerate(self.times):struct.pack_into('<HH',data,1304+4*i,whole,work)
+        for i,row in enumerate(self.slots):struct.pack_into('<4BI20s44s',data,66840+72*i,*row)
+        for i,row in enumerate(self.sites):struct.pack_into('<4I8Q3IH2B4sI',data,140568+104*(i*7%2048),*row)
         for i,row in enumerate(self.stalls):
-            at=320784+264*i;struct.pack_into('<2IQ4I',data,at,*row[:7])
+            at=353560+264*i;struct.pack_into('<2IQ4I',data,at,*row[:7])
             for n,(slot,where,depth,ms,*begin) in enumerate(row[7]):struct.pack_into('<8I',data,at+32+32*n,slot,where,depth,int(ms*1000),int(ms*1000),int(1000*sum(begin)),1,60)
             for n,(a,b,c,d,ms,*begin) in enumerate(row[8]):struct.pack_into('<6I',data,at+192+24*n,a,b,c,d,int(ms*1000),int(1000*sum(begin)))
         self.head['others']=max(self.head['others'],len(self.others));struct.pack_into('<I',data,268,self.head['others'])
         for i,(slot,where,thread,start_ms,ms) in enumerate(self.others):
-            struct.pack_into('<4IQIH2B4sI',data,455952+40*i,slot,where,thread,int(ms*1000),1000+int(start_ms*1000),0xabc,20,ord('d'),2,b'dat',0)
+            struct.pack_into('<4IQIH2B4sI',data,488728+40*i,slot,where,thread,int(ms*1000),1000+int(start_ms*1000),0xabc,20,ord('d'),2,b'dat',0)
+        for i,(start_ms,end_ms) in enumerate(self.aparts):struct.pack_into('<2Q',data,529688+16*i,1000+int(start_ms*1000),1000+int(end_ms*1000))
         return bytes(data)
 
 
@@ -76,11 +78,11 @@ class LayoutContracts(unittest.TestCase):
         def stated(expression):
             return int(re.search(re.escape(expression)+r'==(\d+)',source).group(1))
         self.assertEqual(stated('sizeof(Report)'),fp.SIZE)
-        for name,value in dict(tsc_start=32,of=88,slots=232,frame_ms=fp.HEADER.size,frame_times=fp.TIMES_AT,slot=fp.SLOTS_AT,site=fp.SITES_AT,stall=fp.STALLS_AT,other=fp.OTHERS_AT).items():
+        for name,value in dict(tsc_start=32,of=88,slots=232,frame_ms=fp.HEADER.size,frame_times=fp.TIMES_AT,slot=fp.SLOTS_AT,site=fp.SITES_AT,stall=fp.STALLS_AT,other=fp.OTHERS_AT,apart=fp.APARTS_AT).items():
             self.assertEqual(stated('offsetof(Report,'+name+')'),value,name)
         for name,value in dict(Call=fp.CALL.size,Gap=fp.GAP.size,Stall=fp.STALL_SIZE,Site=fp.SITE.size,Slot=fp.SLOT.size,OtherCall=fp.OTHER.size).items():
             self.assertEqual(stated('sizeof('+name+')'),value,name)
-        for name,value in dict(FP_SLOTS=fp.SLOTS,FP_SITES=fp.SITES,FP_STALLS=fp.STALLS,FP_FRAMES=fp.FRAMES,FP_CALLS=fp.CALLS,FP_GAPS=fp.GAPS,FP_OTHERS=fp.OTHERS,FP_HISTOGRAM=fp.HISTOGRAM,FP_VERSION=fp.VERSION).items():
+        for name,value in dict(FP_SLOTS=fp.SLOTS,FP_SITES=fp.SITES,FP_STALLS=fp.STALLS,FP_FRAMES=fp.FRAMES,FP_CALLS=fp.CALLS,FP_GAPS=fp.GAPS,FP_OTHERS=fp.OTHERS,FP_HISTOGRAM=fp.HISTOGRAM,FP_APART=fp.APARTS,FP_VERSION=fp.VERSION).items():
             self.assertEqual(int(re.search(r'#define '+name+r' (\d+)u',source).group(1)),value,name)
         self.assertIn('#define FP_MAGIC 0x%xu'%fp.MAGIC,source)
 
@@ -113,6 +115,24 @@ class Findings(unittest.TestCase):
         self.assertEqual(found['finding']['cause'],'game_code')
         self.assertEqual((found['finding']['after'],found['finding']['before']),('d3d8.device!EndScene FFXiMain+0x1','dinput8.device!Poll polcore+0x2'))
         self.assertEqual(found['own_code'][0]['stalls'],20)
+
+    def test_the_games_own_code_is_listed_by_place(self):
+        r=slow_call();lock=r.slot(b'd3d8.vertices',b'Lock');first=fp.analyse(r.bytes())
+        self.assertEqual(first['busiest_code'],[]);self.assertNotIn('frames_left_out_to_compare',first)
+        r.site(lock,MAIN|0x2dd38,usual=.1,own=4.5,own_stalled=9);r.site(lock,MAIN|0x600,usual=.1,own=.01,own_stalled=12);r.site(lock,MAIN|0x700,own=.01)
+        found=fp.analyse(r.bytes())['busiest_code']
+        self.assertEqual(found,[dict(after='d3d8.vertices!Lock FFXiMain+0x600',times=10,ms_per_frame=.01,ms_per_stall=12.0),
+                                dict(after='d3d8.vertices!Lock FFXiMain+0x2dd38',times=10,ms_per_frame=4.5,ms_per_stall=9.0)])
+
+    def test_the_seconds_of_a_comparison_are_told_and_left_out(self):
+        r=slow_call();r.head.update(compared=700,aparts=2);r.aparts=[(20000,26000),(35000,41000)]
+        d=fp.Decoder(r.bytes());self.assertEqual([(round(a,3),round(b,3)) for a,b in d.aparts()],[(520.0,526.0),(535.0,541.0)])
+        seen=[]
+        class Sampler:
+            def explain(self,windows,loading):seen.append((windows,loading));return {}
+            def during(self,spans):return None
+        found=fp.analyse(r.bytes(),Sampler());self.assertEqual(found['frames_left_out_to_compare'],700)
+        self.assertEqual((len(seen[0][0]),len(seen[0][1]),seen[0][1][2:]),(30,4,d.aparts()))  # loading, and both stretches
 
     def waiting(self):
         """Ten stalls of 92 ms, in which the main thread only sleeps."""
@@ -168,7 +188,7 @@ class Findings(unittest.TestCase):
             path.write_bytes(good.bytes()[:-1]);self.assertIsNone(fp.snapshot(path))
             good.head['sequence']=9;path.write_bytes(good.bytes())
             with mock.patch('time.sleep'):self.assertIsNone(fp.snapshot(path))
-        for key,value in (('magic',1),('version',2),('size',5)):
+        for key,value in (('magic',1),('version',1),('size',5)):
             wrong=slow_call();wrong.head[key]=value
             with self.assertRaises(ValueError):fp.analyse(wrong.bytes())
 
@@ -189,6 +209,9 @@ class KernelSamples(unittest.TestCase):
         self.assertGreater(r['during_stalls']['stopped_by_proot_percent'],85);self.assertGreater(r['during_stalls']['same_cpu_as_server_percent'],85)
         self.assertEqual(r['other_frames']['stopped_by_proot_percent'],0.0);self.assertEqual(list(r['other_frames']['cpus']),['3'])
         self.assertLess(r['during_stalls']['samples']+r['other_frames']['samples'],970)  # loading is in neither
+        # What PRoot had stopped the game for: signals here, and one system call.
+        s.call[5]=56;stops=s.explain([(50+n-.001,50+n+.095) for n in range(10)]);named=stops['during_stalls']['stopped_in']
+        self.assertEqual((named[s.label(56)],set(named),stops['other_frames']['stopped_in']),(1,{'signal',s.label(56)},{}));self.assertGreater(named['signal'],80)
     def test_a_wait_names_the_thread_that_was_working(self):
         r=Findings.waiting(self)
         # Both sides on one clock: the first stall starts at 50 s, then one every second.

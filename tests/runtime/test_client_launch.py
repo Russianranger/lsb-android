@@ -79,13 +79,13 @@ class LaunchContracts(unittest.TestCase):
         writer=SimpleNamespace(events=supervisor.PrivateEvents())
         writer.events.feed(b'0034:warn:module:load_dll Failed to load module L"secret.dll"; status=c0000135\n')
         process=SimpleNamespace(stdin=io.BytesIO(),poll=lambda:None)
-        s=SimpleNamespace(wine_command=lambda *a:supervisor.Supervisor.wine_command(SimpleNamespace(engine='box64'),*a),req={},state={},env={'WINEDLLOVERRIDES':''},logs=[writer],
+        s=SimpleNamespace(wine_command=lambda *a:supervisor.Supervisor.wine_command(SimpleNamespace(engine='box64'),*a),req={'session_id':'0'*36,'fast_core':True},state={},env={'WINEDLLOVERRIDES':''},logs=[writer],
                           stopped=Mock(side_effect=[None,supervisor.Stopped()]),
                           spawn=Mock(return_value=process),status=Mock())
         report={};manifest={'loader':'FINAL FANTASY XI/xiloader.exe','region':'US','game':'FINAL FANTASY XI'}
-        snapshots=[]
+        snapshots=[];cores=Mock(fast=7,prepare=Mock(return_value={'LSB_GAME_CORES':'7f'}))
         with patch.object(client_launch,'check',return_value=(manifest,report,['--server','--username','--password','--lang'])),\
-             patch.object(client_launch,'Path'),\
+             patch.object(client_launch,'Path'),patch('game_cores.GameCores',return_value=cores) as placed,\
              patch.object(client_launch,'record',side_effect=lambda s,r:snapshots.append(copy.deepcopy(r))),\
              patch.object(client_launch.sys,'stdin',SimpleNamespace(buffer=io.BytesIO(b'LSBLOGIN1\n127.0.0.1\naccount\npassword\n'))):
             with self.assertRaises(supervisor.Stopped):client_launch.run(s,Mock())
@@ -93,6 +93,9 @@ class LaunchContracts(unittest.TestCase):
         self.assertNotIn('secret',str(snapshots))
         self.assertNotIn('password',str(snapshots))
         self.assertEqual(s.spawn.call_args.args[0][-2:], [r'D:\FINAL FANTASY XI','1'])
+        # The cores belong to every launch, also one with the game's own timing.
+        placed.assert_called_once_with('0'*36,True);self.assertEqual(s.spawn.call_args.kwargs['env']['LSB_GAME_CORES'],'7f')
+        self.assertEqual([call[0] for call in cores.method_calls],['prepare','started','finish'])
 
     def test_version_registry_failure_has_specific_message(self):
         reason,message=client_launch.exit_problem({'phase':'version_configuration_failed','win32_error':5},[])

@@ -24,6 +24,9 @@ def test_frame_profile(source, check):
                 check(report['stalled_frames'] <= 3, 'a steady loop is not reported as stalling')
                 continue
             check(finding['cause'] == cause and finding['explains_percent'] >= 70, 'the cause of the stalls is named: '+str(finding))
+            if kind in 'lg':
+                code = report['busiest_code'][0]
+                check(code['after'] == finding['after'] and code['ms_per_stall'] > 40 > 5 > code['ms_per_frame'], 'with the time that the code after that call takes: %s' % code)
             if kind == 's':
                 check(finding['worker_call'].endswith('!ReadFile'), 'and the call that its worker was stuck in')
             if kind in 'cws':

@@ -158,7 +158,7 @@ static int crash(void){
     __asm__ volatile("movl %%fs:0,%0":"=r"(frame.previous));__asm__ volatile("movl %0,%%fs:0"::"r"(&frame):"memory");
     RaiseException(0xe06d7363,0,0,NULL);
     __asm__ volatile("movl %0,%%fs:0"::"r"(frame.previous):"memory");
-    printf("LSB_RATE crash expected=%d noted=%u at=%lx\n",expected,(unsigned)shared[45240/4],(unsigned long)((uintptr_t)fail-(uintptr_t)GetModuleHandleA(NULL)));fflush(stdout);
+    printf("LSB_RATE crash expected=%d noted=%u at=%lx\n",expected,(unsigned)shared[45304/4],(unsigned long)((uintptr_t)fail-(uintptr_t)GetModuleHandleA(NULL)));fflush(stdout);
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
     return deep((volatile int*)8);
 }

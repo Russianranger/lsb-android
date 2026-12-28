@@ -200,14 +200,24 @@ def check(s):
     return manifest,report,flags
 
 
-def observe(s,report,manifest,loader):
+def rate_options(req,fast_core):
+    """What the frame rate control does beside the frame rate. A recording also compares:
+    it goes without one speed-up at a time for some seconds."""
+    from frame_rate import COMPARE_CORE,COMPARE_VISIBILITY,VISIBILITY
+    options,recording=0,req.get('frame_profile',False)
+    if req.get('quick_visibility',False):options|=VISIBILITY|(COMPARE_VISIBILITY if recording else 0)
+    if recording and fast_core is not None:options|=COMPARE_CORE
+    return options
+
+
+def observe(s,report,manifest,loader,fast_core=None):
     """Pick the loader image for this launch. The import itself is never edited:
     observers load through a temporary copy that is removed after the run."""
     from startup_image import OBSERVERS, PROFILE, RATE, TRACE, prepare
     trace,optional=s.req.get('startup_trace',False),{}
     if s.req.get('frame_rate','client')!='client':
         from frame_rate import FrameRate
-        optional[RATE]=FrameRate(s.req['session_id'],s.req['frame_rate'])
+        optional[RATE]=FrameRate(s.req['session_id'],s.req['frame_rate'],options=rate_options(s.req,fast_core))
     if s.req.get('frame_profile',False):
         from frame_profile import FrameProfile
         optional[PROFILE]=FrameProfile(s.req['session_id'])
@@ -255,7 +265,9 @@ def run(s, display):
         payload,host=credentials(sys.stdin.buffer)
         manifest,report,flags=check(s)
         loader=manifest['loader']
-        traced_loader,helpers=observe(s,report,manifest,loader)
+        from game_cores import GameCores
+        cores=GameCores(s.req['session_id'],s.req.get('fast_core',False));helpers=(cores,)
+        traced_loader,observers=observe(s,report,manifest,loader,cores.fast);helpers+=observers
         if traced_loader is not None:loader=traced_loader.relative_to('/client').as_posix()
         profile=s.req.get('display_profile','preserve')
         report.update(server=host,status='starting',display_profile=profile);record(s,report)

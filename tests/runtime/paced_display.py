@@ -2,11 +2,14 @@
 
 A small Windows program with a model of the client's pacer runs under the frame
 rate control on the real display path: DXVK, X server, capture. Each frame has a
-colour of its own, so the reader knows which ones arrived. No game files.
+colour of its own, so the reader knows which ones arrived. Then a model of the client's
+visibility check runs with real pictures. No game files.
 """
 import json,mmap,os,re,socket,statistics,struct,threading,time
 from pathlib import Path
-from paced_frames import FrameRate,session
+from frame_rate import visibility
+from paced_frames import FrameRate,expect,session,visibility_case
+import visible_characters
 
 SESSION,LOGS=Path('/session'),Path('/logs')
 # Milliseconds and shares that a shared CI machine can be held to; the numbers are in the log.
@@ -35,6 +38,7 @@ def main():
         worker=threading.Thread(target=reader,args=(seen,stop),daemon=True);worker.start()
         try:s.wait(s.spawn(s.wine_command(r'Z:\fixtures\frame-rate-check.exe',shared,'screen'),'paced-display.log'),120,'Paced frames');s.logs[-1].thread.join(3)
         finally:stop.set();worker.join(6);rate.finish()
+        pictures=[(text,visibility(data)) for text,data,_ in (visibility_case(s,case,'visibility-screen.exe') for case in ('wait','answer'))]
     text=(LOGS/'paced-display.log').read_text(errors='replace');result=re.search(r'^LSB_RATE screen frames=(\d+) fps=([\d.]+) longest=([\d.]+) late=(\d+)',text,re.M)
     assert result,text[-3000:]
     total,fps=int(result[1]),float(result[2]);played=sorted(n for n in seen if n>=60)
@@ -45,6 +49,8 @@ def main():
     print(json.dumps(report),flush=True);print(json.dumps({k:v for k,v in json.loads((LOGS/'frame-rate.json').read_text()).items() if k!='timeline'}),flush=True)
     assert fps>LEAST_FPS and report['taken_percent']>100*LEAST_TAKEN and report['taken_fps']>LEAST_FPS*LEAST_TAKEN,report
     print('PASS: 60 paced Direct3D 8 frames a second reach the shared pixels',flush=True)
+    for _,sight in pictures:print(json.dumps(sight),flush=True)
+    visible_characters.judge_real_pictures(*pictures,expect)
 
 
 if __name__=='__main__':main()

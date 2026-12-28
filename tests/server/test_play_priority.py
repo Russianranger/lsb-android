@@ -40,6 +40,20 @@ class CoreChoiceTests(unittest.TestCase):
             self.assertIsNone(play_priority.speeds({0, 1, 2}, folder))
 
 
+    def test_cores_that_are_asleep_count_too(self):
+        # As on the Thor: the kernel's answer to the system call leaves out sleeping cores, its status file does not.
+        with mock.patch('os.sched_getaffinity', return_value={0, 1, 2, 3, 4, 6}), mock.patch.object(play_priority, 'speeds', return_value=THOR) as speeds:
+            for text, expected in (('0-7', set(range(8))), ('0-2,5\n', {0, 1, 2, 5}), ('3', {3}), ('', {0, 1, 2, 3, 4, 6}), ('x-y', {0, 1, 2, 3, 4, 6})):
+                with mock.patch.object(play_priority, 'status', side_effect=lambda name: text if name == 'Cpus_allowed_list' else ''):
+                    self.assertEqual(play_priority.allowed(), expected)
+                    receipt = play_priority.apply([])
+                    speeds.assert_called_with(expected, play_priority.CPUS)
+                    if len(expected) == 8:
+                        self.assertEqual((receipt['server_cores'], receipt['game_cores']), ([0, 1, 2, 3, 4], [5, 6, 7]))
+        self.assertEqual(play_priority.allowed(), os.sched_getaffinity(0), 'no core sleeps here')
+        self.assertEqual(play_priority.status('Cpus_allowed_list', Path('/nowhere')), '')
+
+
 class RealProcessTests(unittest.TestCase):
     def setUp(self):
         program = 'import threading,time\nfor _ in range(3):threading.Thread(target=time.sleep,args=(30,),daemon=True).start()\nprint("up",flush=True);time.sleep(30)'

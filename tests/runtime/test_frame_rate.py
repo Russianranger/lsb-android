@@ -26,7 +26,7 @@ class Report:
     def __init__(self,seconds=60,at_30=(),state=31,unavailable=0,**fields):
         self.fields=dict(magic=fr.MAGIC,version=fr.VERSION,size=fr.SIZE,sequence=2,mode=2,heat=0,frame_ns=0,steer=0,process=7,thread=8,
                          state=state,unavailable=unavailable,target=1,hold=0,world=1,first=2,windows=seconds,events=0,loads=1,repaired=0,
-                         late30=0,late60=0,short=500,full=3,margin=300_000,oversleep=120_000,failures=0,unused=0,second=SECOND,played=0,moved=0)
+                         late30=0,late60=0,short=500,full=3,margin=300_000,oversleep=120_000,failures=0,part=0,second=SECOND,played=0,moved=0)
         self.frames,self.times,self.works=[0,0],[0,0],[0,0]
         self.work,self.whole=([[0]*fr.BUCKETS for _ in range(2)] for _ in range(2))
         self.rows,self.events=[],[]
@@ -36,7 +36,7 @@ class Report:
             self.frames[fast]+=count;self.times[fast]+=SECOND;self.works[fast]+=count*work*SECOND//100_000
             self.work[fast][min(63,work//50)]+=count;self.whole[fast][16 if fast else 33]+=count
         self.fields.update(played=seconds*SECOND,moved=seconds*SECOND,**fields)
-        self.chores=dict.fromkeys(fr.CHORE_FIELDS,0);self.crash=[(0,0,0,0)]
+        self.chores=dict.fromkeys(fr.CHORE_FIELDS,0);self.sight=dict.fromkeys(fr.SIGHT_FIELDS,0);self.crash=[(0,0,0,0)]
     def change(self,window,to,hold):self.events.append((window,to,hold,432,2150,0));self.fields['events']+=1
     def bytes(self):
         data=fr.HEADER.pack(*self.fields.values())+fr.TOTALS.pack(*self.frames,*self.times,*self.works)
@@ -45,7 +45,7 @@ class Report:
         for n,row in enumerate(self.rows):rows[n%fr.WINDOWS]=row
         events=[(0,)*6]*fr.EVENTS
         for n,event in enumerate(self.events):events[n%fr.EVENTS]=event
-        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)+fr.CHORES.pack(*self.chores.values(),0,0)+(
+        return data+b''.join(fr.WINDOW.pack(*r) for r in rows)+b''.join(fr.EVENT.pack(*e) for e in events)+fr.CHORES.pack(*self.chores.values(),0,0)+fr.SIGHT.pack(*self.sight.values(),0,0)+(
             fr.CRASH.pack(*self.crash[0])+b''.join(fr.PLACE.pack(*place) for place in self.crash[1:])).ljust(fr.SIZE-fr.CRASH_AT,b'\0')
 
 
@@ -56,12 +56,16 @@ class Reading(unittest.TestCase):
         self.assertEqual((fr.MAGIC,fr.VERSION,fr.WINDOWS,fr.EVENTS,fr.BUCKETS),tuple(value('FR_'+n) for n in ('MAGIC','VERSION','WINDOWS','EVENTS','BUCKETS')))
         self.assertIn('sizeof(Report)==%d'%fr.SIZE,source);self.assertIn('offsetof(Report,mode)==%d'%fr.CONTROL_AT,source)
         self.assertIn('offsetof(Report,work_half_ms)==%d'%(fr.HEADER.size+fr.TOTALS.size),source)
-        self.assertIn('offsetof(Report,chores)==%d'%fr.CHORES_AT,source);self.assertIn('offsetof(Report,crash)==%d'%fr.CRASH_AT,source)
+        for name,at in dict(chores=fr.CHORES_AT,sight=fr.SIGHT_AT,crash=fr.CRASH_AT,options=fr.OPTIONS_AT,part=fr.PART_AT).items():self.assertIn('offsetof(Report,%s)==%d'%(name,at),source)
         note=(ROOT/'windows/crash-note.h').read_text();self.assertIn('#define CRASH_PLACES %du'%fr.PLACES,note)
-        self.assertIn('sizeof(CrashNote)==%d'%(fr.SIZE-fr.CRASH_AT),note);self.assertIn('enum {CRASH_READING=1,CRASH_WRITING=2,CRASH_RUNNING=4,CRASH_NEAR_ZERO=8,CRASH_MAIN_THREAD=16}',note)
-        java=(ROOT/'app/src/main/java/io/github/russianranger/lsb/FrameRateControl.java').read_text();self.assertIn('BYTES = %d,'%fr.SIZE,java)
-        fields=re.search(r'typedef struct \{([^}]*)\} Chores;',source)[1].replace('uint32_t','').replace(';',',')
-        self.assertEqual([f.strip() for f in fields.split(',') if f.strip()],[*fr.CHORE_FIELDS,'unused[2]'])
+        self.assertIn('sizeof(CrashNote)==%d'%(fr.OPTIONS_AT-fr.CRASH_AT),note);self.assertIn('enum {CRASH_READING=1,CRASH_WRITING=2,CRASH_RUNNING=4,CRASH_NEAR_ZERO=8,CRASH_MAIN_THREAD=16}',note)
+        java=(ROOT/'app/src/main/java/io/github/russianranger/lsb/FrameRateControl.java').read_text();self.assertIn('BYTES = %d,'%fr.SIZE,java);self.assertIn(' OPTIONS = %d,'%fr.OPTIONS_AT,java)
+        for name,known in (('Chores',fr.CHORE_FIELDS),('Sight',fr.SIGHT_FIELDS)):
+            fields=re.search(r'typedef struct \{([^}]*)\} '+name+';',source)[1].replace('uint32_t','').replace(';',',')
+            self.assertEqual([f.strip() for f in fields.split(',') if f.strip()],[*known,'unused[2]'])
+        self.assertIn('enum {OPTION_VISIBILITY=%d,OPTION_COMPARE_VISIBILITY=%d,OPTION_COMPARE_CORE=%d}'%(fr.VISIBILITY,fr.COMPARE_VISIBILITY,fr.COMPARE_CORE),source)
+        self.assertIn('enum {PART_ALL,PART_NO_VISIBILITY,PART_NO_CORE}',source);self.assertEqual(fr.PARTS,{1:'visibility',2:'fast_core'})
+        self.assertIn('enum {SIGHT_WATCHED=1,SIGHT_ANSWERED=2,SIGHT_FAILED=4}',(ROOT/'windows/visibility.h').read_text())
         parts=re.search(r'enum \{(CHORE_NETWORK[^}]*)\}',(ROOT/'windows/game-chores.h').read_text())[1]
         self.assertEqual(parts,'CHORE_NETWORK=1,CHORE_WINDOW=2,CHORE_INPUT=4,CHORE_LOCKS=8')
         self.assertIn('enum {MODE_30,MODE_60,MODE_AUTO,MODES}',source);self.assertEqual(fr.MODES,{'30':0,'60':1,'auto':2})
@@ -105,8 +109,34 @@ class Reading(unittest.TestCase):
             self.assertNotIn('at_60',r)
         self.assertEqual(fr.analyse(Report(seconds=0,state=1,unavailable=99).bytes())['reason'],'Unknown reason 99.')
         # Loaded, but the game has not reached its frames yet.
-        report=fr.analyse(Report(seconds=0,state=3).bytes());idle=report.pop('chores')
+        report=fr.analyse(Report(seconds=0,state=3).bytes());idle=report.pop('chores');sight=report.pop('visibility')
         self.assertEqual(report,dict(state='attached',mode='auto',hot=False));self.assertFalse(any(part['active'] for part in idle.values()))
+        self.assertEqual((sight['active'],sight['checks'],sight['read_us'],sight['own_way_ms']),(False,0,None,None))
+
+    def test_the_two_ways_of_a_visibility_check_are_told_apart(self):
+        report=Report();report.sight.update(state=3,checks=5000,answered=4300,first=40,held=90,exact=600,exact_us=1_380_000,nobody=2,twice=58,characters=37,answer_us=12_900,slowest_us=410,slow=1)
+        self.assertEqual(fr.analyse(report.bytes())['visibility'],dict(active=True,watched=True,checks=5000,from_earlier=4300,first=40,one_more_look=90,read_us=3.0,slowest_us=410,waited_anyway=1,
+                         own_way=600,own_way_ms=2.3,unknown_character=2,twice_in_a_frame=58,characters=37,lost=0,no_room=False))
+
+    def test_a_recording_compares_each_speed_up_at_the_same_place(self):
+        # The place gets busier all the time. Beside that, the game needs 6 ms more per frame without
+        # the first speed-up and 2 ms more without the second. The seconds of a change belong to neither.
+        def session(change=lambda n,row:row):
+            rows=[]
+            for n in range(120):
+                at=n%30;part=1 if 9<=at<15 else 2 if at>=24 else 0;work=1000+5*n+{0:0,1:600,2:200}[part]
+                if n and part!=before:work+=5000  # noqa: F821
+                before=part;frames=min(60,100_000//work);rows.append(change(n,(1000,work,2000,frames,0,60,0,60,part<<1)))
+            return rows
+        report=Report();report.rows=session();report.fields['windows']=120;found=fr.analyse(report.bytes())['compared']
+        self.assertEqual({k:v['stretches'] for k,v in found.items()},{'visibility':4,'fast_core':3})  # nothing comes after the last one
+        self.assertAlmostEqual(found['visibility']['saves_ms'],6,delta=.1);self.assertAlmostEqual(found['fast_core']['saves_ms'],2,delta=.1)
+        first=found['visibility']['each'][0];self.assertEqual((first[0],round(first[2]-first[1],1),first[3]),(9,6.0,60.0));self.assertLess(first[4],60)
+        # Loading in or beside a stretch takes that stretch out. Without comparisons, the report says nothing about them.
+        report.rows=session(lambda n,row:row[:8]+(row[8]|(n in (12,37)),));found=fr.analyse(report.bytes())['compared']
+        self.assertEqual([row[0] for row in found['visibility']['each']],[69,99])
+        self.assertEqual(sum(step[6] for step in fr.analyse(report.bytes())['timeline']),2)
+        self.assertNotIn('compared',fr.analyse(Report().bytes()))
 
     def test_the_last_error_names_places_in_modules_and_nothing_else(self):
         self.assertNotIn('last_error',fr.analyse(Report().bytes()))
@@ -132,6 +162,7 @@ class Lifecycle(unittest.TestCase):
             data=self.shared.read_bytes();self.assertEqual((len(data),struct.unpack_from('<3Ii',data,16)),(fr.SIZE,(number,0,0,0)))
             self.assertEqual(data[:16]+data[32:],bytes(fr.SIZE-16));self.assertEqual((self.report()['state'],self.report()['requested']),('waiting',mode))
             rate.finish();self.assertFalse(self.shared.exists());self.assertEqual(self.report()['state'],'not_loaded')
+        rate=fr.FrameRate('0'*36,'60',self.path,self.path,options=5);rate.prepare();self.assertEqual(struct.unpack_from('<4I',self.shared.read_bytes(),fr.OPTIONS_AT),(5,0,0,0))
 
     def test_reports_follow_the_game_and_survive_its_end(self):
         rate=self.new();rate.prepare();rate.started('game.exe',False)
@@ -180,6 +211,10 @@ class Launch(unittest.TestCase):
         for value in ('90',60,None,True,'',[],{}):
             with self.assertRaises(ValueError):validate_request(dict(self.REQUEST,frame_rate=value))
         with self.assertRaises(ValueError):validate_request(dict(self.REQUEST,action='probe',frame_rate='60'))
+        for name in ('quick_visibility','fast_core'):
+            for value in (True,False):self.assertIs(validate_request(dict(self.REQUEST,**{name:value}))[name],value)
+            for wrong in (dict(self.REQUEST,**{name:1}),dict(self.REQUEST,action='probe',**{name:True})):
+                with self.assertRaises(ValueError):validate_request(wrong)
 
     def test_the_display_takes_each_frame_of_a_paced_game_at_once(self):
         self.assertEqual(display_rates({}),(30,30));self.assertEqual(display_rates({'display_fps':60,'frame_rate':'client'}),(60,60))
@@ -191,20 +226,24 @@ class Launch(unittest.TestCase):
             folder=Path(folder);loader=folder/'xiloader.exe';loader.write_bytes(fixture())
             manifest={'key_files':{'x':hashlib.sha256(loader.read_bytes()).hexdigest()}}
             for dll,_ in OBSERVERS:(folder/dll).write_bytes(dll.encode())
-            def launch(**request):
+            def launch(fast_core=None,**request):
                 s=mock.Mock(req=dict(session_id='0'*36,**request));report={};made={}
                 def part(name):
-                    def make(*args):made[name]=mock.Mock(args=args);return made[name]
+                    def make(*args,**more):made[name]=mock.Mock(args=args,more=more);return made[name]
                     return make
                 with mock.patch.object(client_launch,'client_path',lambda _:loader),mock.patch.object(client_launch,'PROBE',folder),\
                         mock.patch.object(fr,'FrameRate',part('rate')),mock.patch.object(frame_profile,'FrameProfile',part('profile')):
-                    copy,helpers=client_launch.observe(s,report,manifest,'x')
+                    copy,helpers=client_launch.observe(s,report,manifest,'x',fast_core)
                 self.assertEqual(helpers,tuple(made.values()));data=copy.read_bytes() if copy else b''
                 if copy:copy.unlink()
                 self.assertEqual(list(folder.glob('lsb-startup-*')),[])
                 return [dll for dll,_ in OBSERVERS if b'P:\\'+dll.encode() in data],report,made
             for value in ({},{'frame_rate':'client'}):self.assertEqual(launch(**value),([],{},{}))
-            loaded,report,made=launch(frame_rate='auto');self.assertEqual((loaded,set(report),made['rate'].args),(['frame-rate.dll'],{'frame_rate'},('0'*36,'auto')))
+            loaded,report,made=launch(frame_rate='auto');self.assertEqual((loaded,set(report),made['rate'].args,made['rate'].more),(['frame-rate.dll'],{'frame_rate'},('0'*36,'auto'),{'options':0}))
+            # A recording compares what is switched on, and only that.
+            for request,options in ((dict(quick_visibility=True),1),(dict(quick_visibility=True,fast_core=7),1),(dict(frame_profile=True),0),(dict(quick_visibility=True,frame_profile=True),3),
+                                    (dict(quick_visibility=True,frame_profile=True,fast_core=7),7),(dict(frame_profile=True,fast_core=0),4)):
+                self.assertEqual(launch(frame_rate='60',**request)[2]['rate'].more,{'options':options},request)
             self.assertEqual(report['frame_rate']['observer_sha256'],hashlib.sha256(b'frame-rate.dll').hexdigest())
             loaded,report,made=launch(frame_rate='60',frame_profile=True,startup_trace=True)
             self.assertEqual((loaded,set(report),list(made)),([dll for dll,_ in (TRACE,RATE,PROFILE)],{'startup_trace','frame_rate','frame_profile'},['rate','profile']))

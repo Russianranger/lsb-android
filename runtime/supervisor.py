@@ -49,7 +49,7 @@ def verify_bundle(folder):
 
 def validate_request(req):
     if req.get('format')!=1 or req.get('renderer') not in ('turnip26','turnip24','software'):raise ValueError('Unsupported runtime request')
-    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
+    if set(req)-{'format','renderer','audio','session_id','action','display_profile','startup_trace','frame_profile','frame_rate','quick_visibility','fast_core','gamepad','display_fps','dxvk_hud','dxvk_diagnostics','native_surface','dxvk_version','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','engine','fex_x87','performance_trial','proot_acceleration','network_preflight','repair_diagnostics','updater_hardware_graphics'}:raise ValueError('Unexpected runtime request field')
     if 'network_preflight' in req and (req.get('action')!='update-client' or type(req['network_preflight']) is not bool):raise ValueError('Unsupported network check request')
     if 'repair_diagnostics' in req and (req.get('action')!='update-client' or type(req['repair_diagnostics']) is not bool):raise ValueError('Unsupported repair diagnostics request')
     if 'updater_hardware_graphics' in req and (req.get('action')!='update-client' or type(req['updater_hardware_graphics']) is not bool):raise ValueError('Unsupported updater graphics request')
@@ -60,7 +60,7 @@ def validate_request(req):
     if req.get('dxvk_version','2.5.3') not in ('2.5.3','2.7.1'):raise ValueError('Unsupported DXVK version')
     for key in ('gamepad','dxvk_hud','dxvk_diagnostics','native_surface','shm_upload','turnip_sysmem','dxvk_two_compilers','dxvk_staged_buffers','borderless','fex_x87','proot_acceleration'):
         if key in req and not isinstance(req[key],bool):raise ValueError('Unsupported '+key+' setting')
-    for key,label in (('startup_trace','startup trace'),('frame_profile','frame profile')):
+    for key,label in (('startup_trace','startup trace'),('frame_profile','frame profile'),('quick_visibility','visibility check'),('fast_core','processor core')):
         if key in req and (req.get('action')!='launch' or not isinstance(req[key],bool)):raise ValueError('Unsupported '+label+' setting')
     if 'display_profile' in req and (req.get('action')!='launch' or req['display_profile'] not in ('windowed720','windowed540','preserve','restore')):raise ValueError('Unsupported FFXI display setting')
     if req.get('action','probe') not in ('probe','initialize','installer','launch','check-launcher','repair-launcher','gamepad-config','update-client','verify-client-update'):raise ValueError('Unsupported runtime action')

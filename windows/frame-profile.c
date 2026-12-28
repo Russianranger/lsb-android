@@ -31,7 +31,7 @@
 #include <dsound.h>
 
 #define FP_MAGIC 0x31505346u /* "FSP1" */
-#define FP_VERSION 1u
+#define FP_VERSION 2u
 #define FP_SLOTS 1024u
 #define FP_SITES 2048u
 #define FP_STALLS 512u
@@ -49,9 +49,10 @@
 #define FP_OTHERS 1024u      /* slow calls of other threads, newest kept */
 #define FP_OTHER_THREADS 64u
 #define FP_OTHER_DEPTH 16u
+#define FP_APART 64u         /* stretches in which the frame rate control compares */
 
 enum {KIND_CALL,KIND_SLEEP,KIND_WAIT,KIND_PRESENT};
-enum {AFTER_NONE,AFTER_D3D8,AFTER_DEVICE,AFTER_TEXTURE,AFTER_SURFACE,AFTER_VERTICES,AFTER_INDICES,
+enum {AFTER_NONE,AFTER_D3D8,AFTER_DEVICE,AFTER_TEXTURE,AFTER_SURFACE,AFTER_TARGET,AFTER_VERTICES,AFTER_INDICES,
       AFTER_INPUT,AFTER_INPUT_DEVICE,AFTER_SOUND,AFTER_SOUND_BUFFER,AFTER_PROCEDURE};
 enum {FRAME_NORMAL,FRAME_STALL,FRAME_LONG,FRAME_CLASSES};
 enum {MODULE_OTHER,MODULE_MAIN,MODULE_FFXI,MODULE_CORE,MODULES};
@@ -67,6 +68,7 @@ typedef struct {
 } Stall;
 typedef struct {
     uint32_t slot,where,count,slow;uint64_t total,max,usual,stalled,last_slow,interval; /* ticks; by frame class */
+    uint64_t own,own_stalled; /* the game's own code between this call and the next one */
     uint32_t intervals,stalls,shape;uint16_t length;uint8_t drive,depth;char extension[4];uint32_t level;
 } Site;
 typedef struct {uint32_t slot,where,thread,us;uint64_t start;uint32_t shape;uint16_t length;uint8_t drive,depth;char extension[4];uint32_t level;} OtherCall;
@@ -77,18 +79,19 @@ typedef struct {
     uint64_t tsc_start,qpc_start,tsc_now,qpc_now,qpc_frequency,ticks_per_second;
     uint64_t calls;
     struct {uint64_t frames,whole,call,sleep,wait,present;} of[FRAME_CLASSES]; /* ticks */
-    uint32_t slots,sites,frames,stalls,lost_sites,lost_depth,muted,stall_ms,long_ms,others;
+    uint32_t slots,sites,frames,stalls,lost_sites,lost_depth,muted,stall_ms,long_ms,others,compared,aparts;
     uint32_t frame_ms[FP_HISTOGRAM],work_ms[FP_HISTOGRAM];
     uint16_t frame_times[FP_FRAMES][2]; /* 10 us units: whole frame, work */
     Slot slot[FP_SLOTS];
     Site site[FP_SITES];
     Stall stall[FP_STALLS];
     OtherCall other[FP_OTHERS];
+    struct {uint64_t start,end;} apart[FP_APART]; /* the frames in between are in no other number here */
 } Report;
-_Static_assert(sizeof(Call)==32&&sizeof(Gap)==24&&sizeof(Stall)==264&&sizeof(Site)==88&&sizeof(Slot)==72&&sizeof(OtherCall)==40,"layout");
-_Static_assert(offsetof(Report,tsc_start)==32&&offsetof(Report,of)==88&&offsetof(Report,slots)==232&&offsetof(Report,frame_ms)==272,"layout");
-_Static_assert(offsetof(Report,frame_times)==1296&&offsetof(Report,slot)==66832,"layout");
-_Static_assert(offsetof(Report,site)==140560&&offsetof(Report,stall)==320784&&offsetof(Report,other)==455952&&sizeof(Report)==496912,"layout");
+_Static_assert(sizeof(Call)==32&&sizeof(Gap)==24&&sizeof(Stall)==264&&sizeof(Site)==104&&sizeof(Slot)==72&&sizeof(OtherCall)==40,"layout");
+_Static_assert(offsetof(Report,tsc_start)==32&&offsetof(Report,of)==88&&offsetof(Report,slots)==232&&offsetof(Report,frame_ms)==280,"layout");
+_Static_assert(offsetof(Report,frame_times)==1304&&offsetof(Report,slot)==66840,"layout");
+_Static_assert(offsetof(Report,site)==140568&&offsetof(Report,stall)==353560&&offsetof(Report,other)==488728&&offsetof(Report,apart)==529688&&sizeof(Report)==530712,"layout");
 
 static Report report;
 static Report *shared;
@@ -103,11 +106,13 @@ static DWORD game_thread;
 static uint32_t inverse_10us; /* 2^32 / ticks per 10 us, for integer-only scaling */
 static uint64_t slow_ticks,stall_ticks,stall_60_ticks,long_ticks,last_present,last_return;
 static const volatile uint32_t *at_60; /* set by the frame rate control, if there is one */
-static uint32_t last_slot,last_address;
+static const volatile uint32_t *comparing; /* so is this: it goes without a speed-up right now */
+static BOOL compared;static uint32_t frame_number;
+static uint32_t last_slot,last_address,last_site=FP_SITES;
 static struct {uint32_t calls;uint64_t call,sleep,wait,present;Gap gap[FP_GAPS];} frame;
 /* The current frame only: `frame` is the frame number plus one. Zero is before
  * the first frame, and those calls belong to no frame. */
-static struct {uint32_t frame,calls,level,offset,argument;uint64_t sum,longest;} during[FP_SITES];
+static struct {uint32_t frame,calls,level,offset,argument;uint64_t sum,longest,own;} during[FP_SITES];
 static uint16_t touched[FP_SITES];
 static unsigned touched_count;
 static uint32_t stack_low,stack_size; /* the game thread's own stack */
@@ -155,6 +160,7 @@ static TIMED Site *site(uint32_t slot,uint32_t address){
 }
 static TIMED void keep_gap(uint64_t now,uint32_t slot,uint32_t address){
     if(!last_return||!last_present)return;
+    if(last_site<FP_SITES&&during[last_site].frame==frame_number+1)during[last_site].own+=now-last_return;
     uint32_t us=tens(now-last_return)*10;unsigned smallest=0;
     for(unsigned i=1;i<FP_GAPS;i++)if(frame.gap[i].us<frame.gap[smallest].us)smallest=i;
     Gap *g=&frame.gap[smallest];if(us<=g->us)return;
@@ -167,8 +173,8 @@ static TIMED void close_sites(unsigned class,Stall *s){
     if(s)for(unsigned i=0;i<FP_CALLS;i++)s->call[i].us=0;
     for(unsigned t=0;t<touched_count;t++){
         uint32_t k=touched[t];Site *of=&report.site[k];
-        if(class==FRAME_NORMAL)of->usual+=during[k].sum;
-        if(class==FRAME_STALL){of->stalled+=during[k].sum;if(during[k].sum>=slow_ticks)of->stalls++;}
+        if(class==FRAME_NORMAL){of->usual+=during[k].sum;of->own+=during[k].own;}
+        if(class==FRAME_STALL){of->stalled+=during[k].sum;of->own_stalled+=during[k].own;if(during[k].sum>=slow_ticks)of->stalls++;}
         if(!s)continue;
         uint32_t us=tens(during[k].sum)*10;unsigned at=FP_CALLS;
         while(at&&s->call[at-1].us<us)at--;
@@ -180,8 +186,17 @@ static TIMED void close_sites(unsigned class,Stall *s){
     }
     touched_count=0;
 }
+/* A frame that goes without a speed-up says nothing about the stalls that are left. */
+static TIMED void set_apart(uint64_t now){
+    uint32_t n=report.aparts;report.compared++;
+    if(n&&report.apart[n-1].end==last_present)report.apart[n-1].end=now;
+    else if(n<FP_APART){report.apart[n].start=last_present;report.apart[n].end=now;report.aparts=n+1;}
+    close_sites(FRAME_LONG,NULL);
+}
 static TIMED void next_frame(uint64_t now){
-    if(last_present){
+    BOOL before=compared;compared=comparing&&*comparing;
+    if(last_present&&(before||compared))set_apart(now);
+    else if(last_present){
         uint64_t whole=now-last_present,idle=frame.sleep+frame.present;
         uint64_t work=whole>idle?whole-idle:0;
         uint32_t a=tens(whole),b=tens(work),n=report.frames;
@@ -202,12 +217,12 @@ static TIMED void next_frame(uint64_t now){
         }
         close_sites(class,s);if(s)report.stalls++;
         report.frames=n+1;
-        /* A call made thousands of times a frame that never takes long cannot
-         * be a stall. Stop timing it, so that measuring does not cost frames. */
-        if(!(report.frames%64))for(uint32_t i=0;i<report.slots;i++){
-            if(slot_calls[i]>64*1500&&slot_max[i]*10<slow_ticks&&!report.slot[i].muted){report.slot[i].muted=1;report.muted++;}
-            slot_calls[i]=0;
-        }
+    }
+    /* A call made thousands of times a frame that never takes long cannot be a
+     * stall. Stop timing it, so that measuring does not cost frames. */
+    if(last_present&&!(++frame_number%64))for(uint32_t i=0;i<report.slots;i++){
+        if(slot_calls[i]>64*1500&&slot_max[i]*10<slow_ticks&&!report.slot[i].muted){report.slot[i].muted=1;report.muted++;}
+        slot_calls[i]=0;
     }
     __builtin_memset(&frame,0,sizeof(frame));
     last_present=now;
@@ -304,9 +319,9 @@ TIMED uint32_t fp_leave_c(uint32_t sp,uint32_t *value){
         }
         if(level>s->level)s->level=level;
         if(last_present){
-            uint32_t n=(uint32_t)(s-report.site),number=report.frames+1;
+            uint32_t n=(uint32_t)(s-report.site),number=frame_number+1;
             if(during[n].frame!=number){
-                during[n].frame=number;during[n].calls=0;during[n].sum=during[n].longest=0;during[n].level=level;
+                during[n].frame=number;during[n].calls=0;during[n].sum=during[n].longest=during[n].own=0;during[n].level=level;
                 touched[touched_count++]=(uint16_t)n; /* once per site and frame, so it cannot overflow */
             }
             during[n].calls++;during[n].sum+=spent;
@@ -330,7 +345,7 @@ TIMED uint32_t fp_leave_c(uint32_t sp,uint32_t *value){
         s->shape=shape.shape;s->length=shape.length;s->drive=shape.drive;s->depth=shape.depth;__builtin_memcpy(s->extension,shape.extension,4);
     }
     if(after[slot]){uint32_t copy[8];for(unsigned i=0;i<8;i++)copy[i]=stack[level].argument[i];object_ready(slot,copy,value);}
-    if(!level){last_slot=slot;last_address=address;last_return=ticks();}
+    if(!level){last_slot=slot;last_address=address;last_site=s?(uint32_t)(s-report.site):FP_SITES;last_return=ticks();}
     return address;
 }
 /* fp_enter: [esp] thunk, [esp+4] slot, [esp+8] the caller's return address.
@@ -462,7 +477,7 @@ static void device_table(void **table){
     METHOD(IDirect3DDevice8Vtbl,CreateTexture,"d3d8.device",0,AFTER_TEXTURE);
     METHOD(IDirect3DDevice8Vtbl,CreateVertexBuffer,"d3d8.device",0,AFTER_VERTICES);
     METHOD(IDirect3DDevice8Vtbl,CreateIndexBuffer,"d3d8.device",0,AFTER_INDICES);
-    METHOD(IDirect3DDevice8Vtbl,CreateRenderTarget,"d3d8.device",0,0);
+    METHOD(IDirect3DDevice8Vtbl,CreateRenderTarget,"d3d8.device",0,AFTER_TARGET);
     METHOD(IDirect3DDevice8Vtbl,CreateDepthStencilSurface,"d3d8.device",0,0);
     METHOD(IDirect3DDevice8Vtbl,CreateImageSurface,"d3d8.device",0,AFTER_SURFACE);
     METHOD(IDirect3DDevice8Vtbl,CopyRects,"d3d8.device",0,0);
@@ -521,16 +536,16 @@ static void object_ready(uint32_t slot,const uint32_t *argument,uint32_t *value)
                 if(code)*value=(uint32_t)code;
             }
             break;
-        case AFTER_DEVICE:case AFTER_SURFACE:case AFTER_INPUT_DEVICE:case AFTER_SOUND_BUFFER:
+        case AFTER_DEVICE:case AFTER_SURFACE:case AFTER_TARGET:case AFTER_INPUT_DEVICE:case AFTER_SOUND_BUFFER:
         case AFTER_TEXTURE:case AFTER_VERTICES:case AFTER_INDICES:case AFTER_INPUT:case AFTER_SOUND:
-            at=after[slot]==AFTER_DEVICE?6:after[slot]==AFTER_TEXTURE?7:after[slot]==AFTER_SURFACE?4:
+            at=after[slot]==AFTER_DEVICE||after[slot]==AFTER_TARGET?6:after[slot]==AFTER_TEXTURE?7:after[slot]==AFTER_SURFACE?4:
                after[slot]==AFTER_INPUT?3:after[slot]==AFTER_SOUND?1:
                after[slot]==AFTER_INPUT_DEVICE||after[slot]==AFTER_SOUND_BUFFER?2:5;
             if((int32_t)*value<0||!argument[at]||!*(void***)argument[at])break;
             table=**(void****)argument[at];
             switch(after[slot]){
                 case AFTER_DEVICE:device_table(table);report.state|=STATE_DEVICE_HOOKED;break;
-                case AFTER_SURFACE:surface_table(table);break;
+                case AFTER_SURFACE:case AFTER_TARGET:surface_table(table);break;
                 case AFTER_TEXTURE:METHOD(IDirect3DTexture8Vtbl,LockRect,"d3d8.texture",0,0);break;
                 case AFTER_VERTICES:METHOD(IDirect3DVertexBuffer8Vtbl,Lock,"d3d8.vertices",0,0);break;
                 case AFTER_INDICES:METHOD(IDirect3DIndexBuffer8Vtbl,Lock,"d3d8.indices",0,0);break;
@@ -608,6 +623,7 @@ static void measure_frame_rate(void){
     void **wait=rate?(void**)(void*)GetProcAddress(rate,"LsbFrameRateWait"):NULL;
     if(!wait||!executable(*wait))return;
     at_60=(const volatile uint32_t*)(void*)GetProcAddress(rate,"LsbFrameRateFast");
+    comparing=(const volatile uint32_t*)(void*)GetProcAddress(rate,"LsbFrameRatePart");
     if(at_60)report.stall_ms|=FP_STALL_60_MS<<16;
     int slot=new_slot(MODULE_OTHER,"frame-rate.dll","Sleep",0,*wait);
     if(slot>=0)redirect_later(wait,thunk((uint32_t)slot));

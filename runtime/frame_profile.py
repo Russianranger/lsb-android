@@ -26,33 +26,35 @@ import threading
 import time
 import zlib
 
-SIZE = 496912
-MAGIC, VERSION = 0x31505346, 1
-SLOTS, SITES, STALLS, FRAMES, HISTOGRAM, CALLS, GAPS, OTHERS = 1024, 2048, 512, 16384, 128, 5, 3, 1024
-HEADER = struct.Struct('<8I7Q18Q10I')
+SIZE = 530712
+MAGIC, VERSION = 0x31505346, 2
+SLOTS, SITES, STALLS, FRAMES, HISTOGRAM, CALLS, GAPS, OTHERS, APARTS = 1024, 2048, 512, 16384, 128, 5, 3, 1024, 64
+HEADER = struct.Struct('<8I7Q18Q12I')
 FIELDS = ('magic version size sequence process thread state errors tsc_start qpc_start tsc_now qpc_now qpc_frequency ticks_per_second calls '
           'normal_frames normal_whole normal_call normal_sleep normal_wait normal_present '
           'stall_frames stall_whole stall_call stall_sleep stall_wait stall_present '
           'long_frames long_whole long_call long_sleep long_wait long_present '
-          'slots sites frames stalls lost_sites lost_depth muted stall_ms long_ms others').split()
+          'slots sites frames stalls lost_sites lost_depth muted stall_ms long_ms others compared aparts').split()
 SLOT = struct.Struct('<4BI20s44s')
-SITE = struct.Struct('<4I6Q3IH2B4sI')
+SITE = struct.Struct('<4I8Q3IH2B4sI')
 STALL = struct.Struct('<2IQ4I')
 CALL = struct.Struct('<8I')
 GAP = struct.Struct('<6I')
 OTHER = struct.Struct('<4IQIH2B4sI')
+APART = struct.Struct('<2Q')
 TIMES_AT = HEADER.size + HISTOGRAM * 8
 SLOTS_AT = TIMES_AT + FRAMES * 4
 SITES_AT = SLOTS_AT + SLOTS * SLOT.size
 STALLS_AT = SITES_AT + SITES * SITE.size
 STALL_SIZE = STALL.size + CALLS * CALL.size + GAPS * GAP.size
 OTHERS_AT = STALLS_AT + STALLS * STALL_SIZE
-assert len(FIELDS) == 43 and HEADER.size == 272 and OTHERS_AT + OTHERS * OTHER.size == SIZE
+APARTS_AT = OTHERS_AT + OTHERS * OTHER.size
+assert len(FIELDS) == 45 and HEADER.size == 280 and APARTS_AT + APARTS * APART.size == SIZE
 
 MODULES = ('other', 'FFXiMain', 'FFXi', 'polcore')
 STATES = ('loaded', 'main_imports', 'core_imports', 'device', 'input', 'sound', 'finished')
-# Calls that may take long only because they wait for somebody else.
-WAITS = re.compile(r'!(Sleep|SleepEx|EnterCriticalSection|(Msg)?WaitFor\w+|WSAWait\w+|GetMessage[AW]|select|recv|recvfrom|accept|WSARecv\w*)$')
+# Calls that may take long only because they wait for somebody else. A surface waits for the graphics chip.
+WAITS = re.compile(r'^d3d8\.surface!LockRect$|!(Sleep|SleepEx|EnterCriticalSection|(Msg)?WaitFor\w+|WSAWait\w+|GetMessage[AW]|select|recv|recvfrom|accept|WSARecv\w*)$')
 NAME = re.compile(r'[A-Za-z0-9_.@?$#-]{1,43}')
 ORDINALS = {
     'ws2_32.dll': {1: 'accept', 2: 'bind', 3: 'closesocket', 4: 'connect', 5: 'getpeername', 6: 'getsockname', 7: 'getsockopt',
@@ -125,14 +127,15 @@ class Decoder:
         rows, limit = [], self.head['tsc_now'] - self.head['tsc_start']
         normal, stalled_frames = max(1, self.head['normal_frames']), max(1, self.head['stall_frames'])
         for i in range(SITES):
-            (slot, where, count, slow, total, longest, usual, stalled, _last, interval, intervals, stalls,
+            (slot, where, count, slow, total, longest, usual, stalled, _last, interval, own, own_stalled, intervals, stalls,
              shape, length, drive, folders, extension, level) = SITE.unpack_from(self.data, SITES_AT + i * SITE.size)
             # The game keeps counting during a copy, so ignore a value torn in half.
-            if not count or slot >= len(self.names) or max(total, longest, usual, stalled) > limit:
+            if not count or slot >= len(self.names) or max(total, longest, usual, stalled, own, own_stalled) > limit:
                 continue
             row = dict(call=self.call(slot), caller=self.where(where), calls=count, total_ms=self.ms(total), max_ms=self.ms(longest),
                        slow_calls=slow, slow_in_stalls=stalls, usual_ms_per_frame=self.ms(usual) / normal,
-                       ms_per_stall=self.ms(stalled) / stalled_frames if self.head['stall_frames'] else 0.0, level=level)
+                       ms_per_stall=self.ms(stalled) / stalled_frames if self.head['stall_frames'] else 0.0, level=level,
+                       code_ms_per_frame=self.ms(own) / normal, code_ms_per_stall=self.ms(own_stalled) / stalled_frames if self.head['stall_frames'] else 0.0)
             row['waits'] = bool(WAITS.search(row['call']))
             row['added_ms_per_stall'] = row['ms_per_stall'] - row['usual_ms_per_frame'] if self.head['stall_frames'] else 0.0
             if intervals:
@@ -201,6 +204,11 @@ class Decoder:
             row['code'].sort(key=lambda g: -g['ms'])
             rows.append(row)
         return rows
+
+    def aparts(self):
+        """Stretches in which the frame rate control went without a speed-up, to compare."""
+        rows = [APART.unpack_from(self.data, APARTS_AT + i * APART.size) for i in range(min(self.head['aparts'], APARTS))]
+        return [(self.clock(start), self.clock(end)) for start, end in rows if self.head['tsc_start'] < start < end]
 
     def frame_times(self):
         """(whole frame, work) pairs in 10 us units, oldest first."""
@@ -272,6 +280,8 @@ def analyse(data, sampler=None):
                   stalled_frames=head['stall_frames'], loading_frames=head['long_frames'], stall_ms=[limit, head['long_ms']],
                   measured_calls=head['calls'], functions=len(d.names), muted=[n['call'] for n in d.names if n['muted']][:32],
                   errors=head['errors'], lost=dict(sites=head['lost_sites'], depth=head['lost_depth']))
+    if head['compared']:  # in no other number here: frame-rate.json says what they showed
+        result['frames_left_out_to_compare'] = head['compared']
     if limit_at_60:  # with the frame rate control, a stall at 60 is a shorter one
         result['stall_ms_at_60'] = limit_at_60
     played = head['normal_frames'] + head['stall_frames']
@@ -322,13 +332,18 @@ def analyse(data, sampler=None):
         result['finding'] = dict(cause='no_stalls', note='No frame in play took longer than %d ms%s.' % (limit, ', or %d ms at 60 FPS' % limit_at_60 if limit_at_60 else ''))
     if sampler is not None:
         window = lambda s: (d.clock(s['start']), d.clock(s['start']) + s['ms'] / 1000)
-        result['kernel'] = sampler.explain([window(s) for s in short], [window(s) for s in stalls if s['ms'] > head['long_ms']])
+        result['kernel'] = sampler.explain([window(s) for s in short], [window(s) for s in stalls if s['ms'] > head['long_ms']] + d.aparts())
         # A wait is only half an answer. Name who was working in the meantime.
         busy = [r for r in result['kernel'].get('busier_during_stalls', []) if r['name'] != 'game main thread' and r['busier_by'] >= 20]
         if result['finding'].get('waits') and busy:
             result['finding']['busy_meanwhile'] = [r['name'] for r in busy[:3]]
     result['slowest_calls'] = sorted(sites, key=lambda r: -r['max_ms'])[:24]
     result['busiest_calls'] = sorted(sites, key=lambda r: -r['usual_ms_per_frame'])[:24]
+    # The game's own code, by the measured call that came before it. The code that moves the
+    # characters, for example, follows the last lock of the buffer that it writes to.
+    most = {id(r): r for key in ('code_ms_per_frame', 'code_ms_per_stall') for r in sorted(sites, key=lambda r: -r[key])[:12] if r[key] >= .02}
+    result['busiest_code'] = [dict(after=r['call'] + ' ' + r['caller'], times=r['calls'], ms_per_frame=r['code_ms_per_frame'], ms_per_stall=r['code_ms_per_stall'])
+                              for r in sorted(most.values(), key=lambda r: -max(r['code_ms_per_frame'], r['code_ms_per_stall']))]
     return rounded(result)
 
 
@@ -624,10 +639,12 @@ class Sampler(threading.Thread):
             states = Counter(chr(self.state[i]) for i in chosen)
             calls = Counter(self.label(self.call[i]) for i in chosen if self.call[i] >= 0)
             waits = Counter(self.names[self.wait_name[i]] for i in chosen if self.wait_name[i])
+            # Outside a system call, a stop is a signal: PRoot sees every one before the game does.
+            stops = Counter(self.label(self.call[i]) if self.call[i] >= 0 else 'signal' for i in chosen if self.state[i] == ord('t'))
             row = dict(samples=len(chosen), running_percent=100 * running / wall, waiting_for_cpu_percent=100 * queued / wall,
                        blocked_percent=max(0.0, 100 * (wall - running - queued) / wall),
                        # 't' is a ptrace stop: PRoot was handling one of its system calls.
-                       stopped_by_proot_percent=100 * states.get('t', 0) / len(chosen),
+                       stopped_by_proot_percent=100 * states.get('t', 0) / len(chosen), stopped_in=dict(stops.most_common(8)),
                        disk_wait_percent=100 * states.get('D', 0) / len(chosen),
                        system_calls={k: v for k, v in calls.most_common(8)}, kernel_waits={k: v for k, v in waits.most_common(8)},
                        cpus={str(k): v for k, v in Counter(self.cpu[i] for i in chosen).most_common(8)})
