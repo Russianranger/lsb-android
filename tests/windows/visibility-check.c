@@ -24,11 +24,12 @@ static uint32_t count(const D3DLOCKED_RECT *area){
     return n*4;
 }
 /* Copy, read and count, with the object in one of the registers that a function must keep.
- * The others hold what is easily mistaken for it. */
+ * The others hold what is easily mistaken for it. The client's own function passes the same
+ * things: one part that is the whole picture, for the copy and for the reading. */
 #define READER(name,object) \
     ".p2align 4\n" name ":\n\tpushl %ebx\n\tpushl %ebp\n\tpushl %esi\n\tpushl %edi\n\tsubl $16,%esp\n" \
     "\tmovl model_decoy,%ebx\n\tmovl model_decoy,%esi\n\tmovl $12345,%edi\n\tmovl %esp,%ebp\n\tmovl %ecx," object "\n" \
-    "\tpushl $0\n\tpushl 4(" object ")\n\tpushl $0\n\tpushl $0\n\tpushl (" object ")\n\tmovl model_device,%eax\n\tpushl %eax\n\tmovl (%eax),%eax\n\tcall *112(%eax)\n" \
+    "\tpushl $0\n\tpushl 4(" object ")\n\tpushl $1\n\tpushl $model_whole\n\tpushl (" object ")\n\tmovl model_device,%eax\n\tpushl %eax\n\tmovl (%eax),%eax\n\tcall *112(%eax)\n" \
     "\tmovl %esp,%eax\n\tpushl $16\n\tpushl $model_whole\n\tpushl %eax\n\tmovl 4(" object "),%eax\n\tpushl %eax\n\tmovl (%eax),%eax\n\tcall *36(%eax)\n" \
     "\ttestl %eax,%eax\n\tjs 1f\n\tmovl %esp,%eax\n\tpushl %eax\n\tcall model_count\n\taddl $4,%esp\n\tmovl %eax,8(%esp)\n" \
     "\tmovl 4(" object "),%eax\n\tpushl %eax\n\tmovl (%eax),%eax\n\tcall *40(%eax)\n\tmovl 8(%esp),%eax\n\tjmp 2f\n1:\tmovl $-1,%eax\n" \
@@ -219,6 +220,14 @@ int wmain(int argc,WCHAR **wide){
             checked++;if(count(&area)!=n%3*128)wrong++;IDirect3DSurface8_UnlockRect(large[1]);next();
         }
         for(unsigned n=0;n<2;n++)IDirect3DSurface8_Release(large[n]);
+        /* A check that goes to one surface says nothing about another one that is read after it. */
+        IDirect3DSurface8 *second;CHECK(IDirect3DDevice8_CreateRenderTarget(device,16,16,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,TRUE,&second));
+        static Check aside;aside=(Check){drawn,second};draw(1);CHECK(IDirect3DDevice8_CopyRects(device,drawn,NULL,0,copy,NULL));
+        for(unsigned n=0;n<8;n++){
+            draw(n%2*2);uint32_t seen=in_ebp(&aside);
+            CHECK(IDirect3DSurface8_LockRect(copy,&area,&whole,D3DLOCK_READONLY));checked++;if(count(&area)!=128||(n<3&&seen!=256))wrong++;IDirect3DSurface8_UnlockRect(copy);next();
+        }
+        IDirect3DSurface8_Release(second);
         told("strangers");return 0;
     }
     if(!strcmp(what,"end")){

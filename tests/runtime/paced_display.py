@@ -7,9 +7,7 @@ visibility check runs with real pictures. No game files.
 """
 import json,mmap,os,re,socket,statistics,struct,threading,time
 from pathlib import Path
-from frame_rate import visibility
-from paced_frames import FrameRate,expect,session,visibility_case
-import visible_characters
+from paced_frames import FrameRate,expect,session,visibility,visibility_case,visible_characters
 
 SESSION,LOGS=Path('/session'),Path('/logs')
 # Milliseconds and shares that a shared CI machine can be held to; the numbers are in the log.

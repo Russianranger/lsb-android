@@ -27,7 +27,7 @@ def judge(case, text, sight, check):
               'switched off, the client waits as before, and it can be switched during play')
         check(sight['own_way'] == 820 and 1 < sight['own_way_ms'] < 60, 'the time of these waits is measured: %s ms each' % sight['own_way_ms'])
     elif case == 'strangers':
-        check(seen['twice']['waits'] == 10 and seen['shared']['waits'] >= 239 and seen['strangers']['waits'] == 28 and sight['unknown_character'] == 8,
+        check(seen['twice']['waits'] == 10 and seen['shared']['waits'] >= 239 and seen['strangers']['waits'] == 29 and sight['unknown_character'] == 9,
               'a second check in one frame, an object for everybody, other readings and other threads get their own picture')
     elif case == 'end':
         check(len(seen) == 3 and all(row['alive'] == 35 and row['left'] == row['after'] == row['waits'] == 0 for row in seen.values()),

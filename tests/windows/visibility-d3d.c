@@ -50,7 +50,9 @@ static HRESULT WINAPI new_target(Device *d,UINT width,UINT height,D3DFORMAT form
 }
 static HRESULT WINAPI new_image(Device *d,UINT width,UINT height,D3DFORMAT format,IDirect3DSurface8 **out){return surface_new(d,width,height,format,0,D3DPOOL_SYSTEMMEM,out);}
 static HRESULT WINAPI copy(Device *d,Surface *from,const RECT *parts,UINT count,Surface *to,const POINT *places){
-    if(!d||!from||!to||from==to||parts||count||places||from->locked||to->locked||from->kind.Width!=to->kind.Width)return D3DERR_INVALIDCALL;
+    /* A whole picture, either as nothing or as one part that is all of it. */
+    if(!d||!from||!to||from==to||from->locked||to->locked||from->kind.Width!=to->kind.Width||(!parts)!=(!count)||count>1||(places&&(places->x||places->y))||
+        (parts&&(parts->left||parts->top||parts->right!=(LONG)from->kind.Width||parts->bottom!=(LONG)from->kind.Height)))return D3DERR_INVALIDCALL;
     memcpy(to->coming,from->due?from->coming:from->pixel,sizeof(to->coming));to->due=frame+3;return D3D_OK;
 }
 static HRESULT WINAPI present(Device *d,const RECT *a,const RECT *b,HWND w,const RGNDATA *r){(void)d;(void)a;(void)b;(void)w;(void)r;frame++;return D3D_OK;}
