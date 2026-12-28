@@ -1,6 +1,6 @@
 # Busy places (0.11.0)
 
-**Where many characters stood, the game waited for the graphics chip again and again, and its main thread ran on a middle core. 0.11.0 ends both.** The changes are tested here and on ARM. What they bring on the Thor is an estimate until the next session there: 56 to 59 FPS from the first change, and close to a steady 60 with the second.
+**Where many characters stood, the game waited for the graphics chip again and again, and its main thread ran on a middle core. 0.11.0 ends both.** Both are tested on Windows and on ARM. What they bring on the Thor is an estimate until the next session there: 56 to 59 FPS from the first change, and close to a steady 60 with the second.
 
 ## Two sessions with 0.10.1, 27 December 2026
 
@@ -32,15 +32,15 @@ Both starts worked, no graphics test got stuck, and the recorder ran for five mi
 
 **What you can see of it:** somebody who steps out from behind a wall can appear a few frames late.
 
-**What it saves**, with the same model of the check:
+**What it saves**, on ARM with FEX and DXVK 2.7.1. A model of the check draws and reads real pictures there, and 2,880 of 2,880 answers are right in both columns:
 
 | | The client's own way | Now |
 |---|---|---|
-| One reading, DXVK 2.7.1 on a PC | 0.8 ms | 0.0002 ms |
-| A scene with eight checks per frame there | 9.8 ms | 3.1 ms |
-| Waits in 18,000 checks | one for each | none |
+| One reading | 1.03 ms | 0.001 ms |
+| A scene with eight checks per frame | 10.9 ms | 3.3 ms |
+| The same scene with Box64 | 11.6 ms | 3.4 ms |
 
-On the Thor, the pauses after these copies took 7.9 of 29.2 ms in the slow frames of the busy place. Only the three longest of each frame are in the report, so the real share is larger. With 25 to 35% less work, the 3,602 recorded frames of that place come to 56 to 59 FPS instead of 45. If the fastest core shortens the rest by 15%, they come to 59 to 60.
+On the Thor, the pauses after these copies took 7.9 of 29.2 ms in the slow frames of the busy place. Only the three longest of each frame are in the report, so the real share is larger. With 25 to 35% less work, the 3,602 recorded frames of that place come to 56 to 59 FPS instead of 45. If the fastest core shortens the rest by another 15%, which is only an assumption, they come to 59 to 60.
 
 ## 2. All cores for the game, the fastest for its main thread
 
@@ -54,8 +54,6 @@ On the Thor, the pauses after these copies took 7.9 of 29.2 ms in the slow frame
 - **A core that is held back is not the fastest.** If the system, or a power mode, limits its clock speed so far that another core is faster, the main thread goes back as well.
 - **A chip without one clearly faster core is left alone.** At most one other core may come within 5%.
 - **The server** leaves the three fastest cores to the game as before, but counts the sleeping ones now. Until now it could end up on three cores instead of five.
-
-Another project measured the same game thread on a Thor at the same 60 FPS: 72% busy on core 5, 56% on core 7.
 
 ## 3. A recorder that shows the gain
 
@@ -79,7 +77,7 @@ A launch with **the game's own timing** still loads nothing into the game. It ge
 - `tests/windows/visibility-check.c` is a model of the client's check with the character in each of the four registers in which it can be. The stand-in chip (`visibility-d3d.c`) runs two frames behind and counts every reading that comes too early. Every answer is compared with the picture that it must be. It runs on Windows, and on ARM with FEX inside PRoot.
 - `visibility-screen.exe` is the same model with real pictures: DXVK 2.7.1 with FEX and Box64 on ARM.
 - With the recorder on top, the same program checks the comparison from end to end: the game leaves a change out, the runtime takes the core away for that time, and the report shows the difference.
-- `tests/runtime/test_game_cores.py` runs the placement against an imitation of the kernel's files: heat, refusals, new threads, a system that takes the core back. `tests/runtime/paced_frames.py` does it with real programs inside PRoot.
+- `tests/runtime/test_game_cores.py` runs the placement against an imitation of the kernel's files: heat, refusals, new threads, a system that takes the core back. `tests/runtime/paced_frames.py` does it with a real program inside PRoot: its main thread stayed on the given core except for the seconds of the comparison, and Wine's server, the display and every other thread stayed off it.
 - `tests/runtime/launching.py` goes through whole launches with both changes on.
 
 ## Reading the support ZIP
@@ -89,7 +87,7 @@ A launch with **the game's own timing** still loads nothing into the game. It ge
 | Field | Meaning |
 |---|---|
 | `visibility.from_earlier` | Checks that were answered without a wait. `read_us` is what one took |
-| `visibility.own_way` | Checks that waited as before, with `own_way_ms` each. They belong to the comparison, or the switch was off |
+| `visibility.own_way` | Checks that waited as before, with `own_way_ms` each. They belong to a recording's comparison, or the switch was off |
 | `visibility.unknown_character` | Should be 0. Otherwise this client keeps its characters somewhere else, and nothing is gained |
 | `visibility.waited_anyway` | Answers that still took more than 0.3 ms. A few are fine |
 | `compared` | After a recording: work and FPS with and without each change, and `saves_ms` per frame |
