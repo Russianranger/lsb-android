@@ -65,6 +65,10 @@ public class FantasyTilesTest {
             rate.setSelection(FrameRateControl.CHOICES.indexOf("auto"));
             layout(settings,920);Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertEquals("auto",FrameRateControl.chosen(prefs));assertTrue(ClientSettingsEditors.displaySummary(activity).contains(" Auto FPS "));
+            for(String[] speedUp:new String[][]{{"quick-visibility",FrameRateControl.VISIBILITY},{"fast-core",FrameRateControl.FAST_CORE}}){
+                Switch control=settings.findViewWithTag(speedUp[0]);assertTrue(control.isChecked());control.performClick();
+                assertFalse(FrameRateControl.on(prefs,speedUp[1]));
+            }
             ((Switch)settings.findViewWithTag("borderless")).performClick();
             ((Switch)settings.findViewWithTag("staged-geometry")).performClick();
             ((Switch)settings.findViewWithTag("turnip-sysmem")).performClick();

@@ -24,6 +24,7 @@ final class RuntimePresets {
                 .putBoolean("dxvk_two_compilers",true).putBoolean("proot_acceleration",true)
                 .putBoolean("turnip_sysmem",false).putBoolean("dxvk_staged_buffers",false)
                 .putString("performance_trial","none").putInt("display_fps",60).putString(FrameRateControl.KEY,FrameRateControl.CLIENT)
+                .putBoolean(FrameRateControl.VISIBILITY,true).putBoolean(FrameRateControl.FAST_CORE,true)
                 .putString("display_profile","windowed720").putBoolean("borderless",true)
                 .putBoolean("startup_trace",false).putBoolean("dxvk_diagnostics",false).putBoolean("frame_profile",false);
         }else if("box64".equals(choice))e.putBoolean("fex",false);

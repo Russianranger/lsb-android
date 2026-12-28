@@ -21,7 +21,7 @@ final class HeatLog {
     private final String session;
     private final Source source;
     private final List<double[]> samples = new ArrayList<>();
-    private int seconds, every = 10, worst;
+    private int seconds, every = 10, worst, told = -1;
 
     HeatLog(File file, String session, Source source) {
         this.file = file;
@@ -54,6 +54,17 @@ final class HeatLog {
             if (samples.size() % 6 == 1) write();
         }
         return status;
+    }
+
+    /** For the runtime, which keeps the game on the fastest core only while the device is cool. */
+    void tell(File shared, int status) {
+        if (status == told) return;
+        try {
+            ClientRuntime.write(shared, status + "\n");
+            told = status;
+        } catch (java.io.IOException ignored) {
+            // The next second tries again.
+        }
     }
 
     private void sample(int status) {

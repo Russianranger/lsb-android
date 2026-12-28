@@ -109,6 +109,9 @@ public class RuntimeActivityTest {
         java.lang.reflect.Method open=RuntimeActivity.class.getDeclaredMethod("frameRate");open.setAccessible(true);open.invoke(viewer);
         return org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewWithTag("frame-rate-choices");
     }
+    private static android.widget.CheckBox quickBox(){
+        return org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewWithTag("quick-visibility");
+    }
     private static String rateText(){
         return ((android.widget.TextView)org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewWithTag("frame-rate-now")).getText().toString();
     }
@@ -121,11 +124,19 @@ public class RuntimeActivityTest {
             assertEquals("Stop client",game.getListView().getItemAtPosition(last));assertEquals("Frame rate",game.getListView().getItemAtPosition(last-1));game.dismiss();
             // A session with the game's own timing: only the next launch can change.
             android.widget.RadioGroup choices=rateDialog(viewer);assertTrue(rateText().contains("own timing"));assertEquals(1,choices.getCheckedRadioButtonId());
+            android.widget.CheckBox quick=quickBox();assertTrue(quick.isChecked());quick.setChecked(false);assertFalse(prefs.getBoolean("quick_visibility",true));assertTrue(rateText().startsWith("Applies at the next launch"));
             choices.check(3);assertEquals("60",FrameRateControl.chosen(prefs));assertEquals("Applies at the next launch.",rateText());
             // A session with the control: the running game reads the new choice. It started at a steady 30.
             byte[] shared=new byte[FrameRateControl.BYTES];shared[40]=31;File file=new File(runtime.run,"frame-rate.bin");Files.write(file.toPath(),shared);
             field(ClientRuntime.class,"frameRate").set(runtime,new FrameRateControl(runtime.run));
             choices=rateDialog(viewer);assertEquals(2,choices.getCheckedRadioButtonId());choices.check(4);
+            // The box shows what this game does, not what the next launch asks for.
+            quick=quickBox();assertFalse(quick.isChecked());String[] states={"on.","off.","on."};
+            for(int i=0;i<states.length;i++){
+                quick.setChecked(i%2==0);assertEquals("Quick visibility checks are "+states[i],rateText());assertEquals(i%2==0,prefs.getBoolean("quick_visibility",i%2!=0));
+                assertEquals(1-i%2,ByteBuffer.wrap(Files.readAllBytes(file.toPath())).order(ByteOrder.LITTLE_ENDIAN).getInt(45544));
+            }
+            choices=rateDialog(viewer);choices.check(2);choices.check(4);
             assertEquals("Changed to Auto FPS.",rateText());assertEquals("auto",FrameRateControl.chosen(prefs));
             assertEquals(2,ByteBuffer.wrap(Files.readAllBytes(file.toPath())).order(ByteOrder.LITTLE_ENDIAN).getInt(16));
             choices.check(1);assertEquals("Applies at the next launch.",rateText());assertEquals("client",FrameRateControl.chosen(prefs));
