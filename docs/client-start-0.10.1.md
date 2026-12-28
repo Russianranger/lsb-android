@@ -8,6 +8,8 @@
 | 20:14 | 60 FPS | Stopped before the game: "Syscall-filter baseline changed; disable Runtime syscall filtering and relaunch" |
 | 20:15 | 60 FPS and Find frame stalls | The game crashed about ten seconds after its first frame |
 
+**Confirmed on 27 December with 0.10.1:** two starts without a stuck graphics test, and five minutes with **Find frame stalls** without a crash. `fex_lost_wakeups` says that the app ended the test's lost wait after 50 ms, both times. [The sessions](busy-places-0.11.0.md#two-sessions-with-0101-27-december-2026)
+
 ## The start that got stuck
 
 **The message named the wrong thing.** No setting had changed. Before each start, the app draws eight test frames with DXVK 2.7.1. That test stood still for 45 seconds, the app fell back to DXVK 2.5.3, and faster file access is only cleared for use with 2.7.1.

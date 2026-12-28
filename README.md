@@ -1,5 +1,7 @@
 # LSB Android
 
+**0.11.0 (code 97)** is for places with many characters: the game no longer waits for the graphics chip to learn who is hidden, and its main thread gets the fastest core. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.11.0.md) · [Test route](docs/TESTING-0.11.0.md) · [How it works](docs/busy-places-0.11.0.md)
+
 **0.10.1 (code 96)** repairs two failed starts: a graphics test that could get stuck before the game, and a crash with the stall recorder on. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.1.md) · [Test route](docs/TESTING-0.10.1.md) · [What happened](docs/client-start-0.10.1.md)
 
 **0.10.0 (code 95)** lets you choose the frame rate: a steady 30, 60, or automatic, with the game world at its real speed. The game's own 30 FPS stays the default. The first session on the Thor ran at 57 FPS on average. No server rebuild. [Release notes](docs/RELEASE-NOTES-0.10.0.md) · [Test route](docs/TESTING-0.10.0.md) · [How it works](docs/frame-rate-0.10.0.md)

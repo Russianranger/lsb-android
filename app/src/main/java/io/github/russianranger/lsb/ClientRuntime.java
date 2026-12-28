@@ -397,7 +397,7 @@ final class ClientRuntime {
             if(action.equals("launch")||action.equals("probe"))applyGraphicsSettings(request);
             if(useFex)request.put("fex_x87",!updating&&runtimePreferences.getBoolean("fex_x87",false));
             String chosenRate=action.equals("launch")?FrameRateControl.chosen(runtimePreferences):FrameRateControl.CLIENT;
-            if(action.equals("launch"))FrameRateControl.request(request,chosenRate);
+            if(action.equals("launch")){FrameRateControl.request(request,chosenRate);FrameRateControl.speedUps(request,runtimePreferences);}
             if(action.equals("gamepad-config")){request.put("gamepad",true);try(RandomAccessFile pad=new RandomAccessFile(gamepadState(),"rw")){pad.setLength(64);}}
             write(new File(run,"request.json"),request.toString());
             write(new File(run,"status.json"),new JSONObject().put("format",1).put("session_id",sessionId).put("action",action).put("phase",initialize?"copying_client":"preparing_runtime").put("game_files_mounted",false).toString());
@@ -471,7 +471,7 @@ final class ClientRuntime {
             HeatLog heat=action.equals("launch")?new HeatLog(new File(logs,"heat.json"),sessionId,HeatLog.android(context.getSystemService(android.os.PowerManager.class))):null;
             FrameRateControl rate=chosenRate.equals(FrameRateControl.CLIENT)?null:new FrameRateControl(run);frameRate=rate;
             while(!process.waitFor(1,TimeUnit.SECONDS)){
-                if(heat!=null){int thermal=heat.tick();if(rate!=null)rate.tick(thermal);}
+                if(heat!=null){int thermal=heat.tick();heat.tell(new File(run,"heat"),thermal);if(rate!=null)rate.tick(thermal);}
                 File statusFile = new File(run,"status.json");
                 if(statusFile.isFile())try{
                     JSONObject receipt = new JSONObject(read(statusFile,131072));

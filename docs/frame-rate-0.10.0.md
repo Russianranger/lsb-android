@@ -117,7 +117,7 @@ The library is the one from Square Enix's public installer, driven by a small te
 | The library's questions about the network | 1,917 answered from memory. The longest real answer took 23 ms |
 | Locks, input, window size | 88,498 locks, 21,120 looks at the input and 31,629 sizes without a trip to Wine's server |
 
-The busy stretches and the step with the display are what is left to work on. For the two starts that failed afterwards, see [0.10.1](client-start-0.10.1.md).
+The busy stretches ([0.11.0](busy-places-0.11.0.md)) and the step with the display are what is left to work on. For the two starts that failed afterwards, see [0.10.1](client-start-0.10.1.md).
 
 ## Reading the support ZIP
 
@@ -133,6 +133,7 @@ The busy stretches and the step with the display are what is left to work on. Fo
 | `changes` | When automatic mode changed the rate, and why: `too_slow`, `heat`, `fits_again` |
 | `timeline` | The session in at most sixty steps: seconds, target, FPS, work, longest frame, late frames, loading |
 | `chores` | The calls that no longer go to Wine's server. Each part has `active`, how often it was asked and how often it was not. `network.slowest_ms` is the longest real answer |
+| `visibility`, `compared` | Since 0.11.0: [busy places](busy-places-0.11.0.md#reading-the-support-zip) |
 | `last_error` | Since 0.10.1: the last error in the game's process, as module and offset. It says why the game stopped only if it did stop |
 
 `runtime/heat.json` holds Android's throttling status every ten seconds, for every session. The native display report has three new values: `refresh_ms`, `post_before_deadline_ms` and `frames_in_step_percent`.
@@ -141,6 +142,6 @@ The busy stretches and the step with the display are what is left to work on. Fo
 
 ## What only the device can tell
 
-1. What fills the frames in the two busy stretches. A recording there with **Find frame stalls** shows it.
+1. What fills the frames in the two busy stretches. **Answered on 27 December:** the game waits for the graphics chip, and [0.11.0 ends that](busy-places-0.11.0.md).
 2. The heat after half an hour at 60.
 3. Why only 83% of the frames are in step with the display, where the simulation has 100.

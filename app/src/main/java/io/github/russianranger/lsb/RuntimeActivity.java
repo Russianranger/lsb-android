@@ -139,6 +139,13 @@ public final class RuntimeActivity extends Activity {
             now.setText(applied?"Changed to "+FrameRateControl.shortLabel(value)+".":"Applies at the next launch.");
         });
         content.addView(choices);
+        CheckBox quick=new CheckBox(this);quick.setTag("quick-visibility");quick.setText("Quick visibility checks · helps where many characters stand");quick.setMinHeight(Math.round(48*density));
+        quick.setChecked(running!=null&&running.live()?running.quickVisibility():FrameRateControl.on(prefs,FrameRateControl.VISIBILITY));
+        quick.setOnCheckedChangeListener((box,on)->{
+            prefs.edit().putBoolean(FrameRateControl.VISIBILITY,on).apply();
+            now.setText(running!=null&&running.quickVisibility(on)?"Quick visibility checks are "+(on?"on.":"off."):"Applies at the next launch, with one of the new frame rates.");
+        });
+        content.addView(quick);
         ScrollView page=new ScrollView(this);page.addView(content);
         new AlertDialog.Builder(this).setTitle("Frame rate").setView(page).setPositiveButton("Close",null).show();
     }

@@ -75,16 +75,20 @@ static unsigned direct3d(HWND window){
     IDirect3DDevice8 *device=NULL;D3DPRESENT_PARAMETERS mode={0};
     mode.Windowed=TRUE;mode.SwapEffect=D3DSWAPEFFECT_DISCARD;mode.BackBufferFormat=D3DFMT_X8R8G8B8;mode.BackBufferWidth=320;mode.BackBufferHeight=240;
     if(!d3d||FAILED(IDirect3D8_CreateDevice(d3d,0,D3DDEVTYPE_HAL,window,D3DCREATE_SOFTWARE_VERTEXPROCESSING,&mode,&device)))return 0;
-    IDirect3DTexture8 *texture=NULL;IDirect3DVertexBuffer8 *vertices=NULL;IDirect3DIndexBuffer8 *indices=NULL;IDirect3DSurface8 *surface=NULL;
+    IDirect3DTexture8 *texture=NULL;IDirect3DVertexBuffer8 *vertices=NULL;IDirect3DIndexBuffer8 *indices=NULL;IDirect3DSurface8 *surface=NULL,*target[2]={NULL,NULL};
     TRY(IDirect3DDevice8_CreateTexture(device,64,64,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&texture));
     TRY(IDirect3DDevice8_CreateVertexBuffer(device,1024,0,D3DFVF_XYZRHW|D3DFVF_DIFFUSE,D3DPOOL_MANAGED,&vertices));
     TRY(IDirect3DDevice8_CreateIndexBuffer(device,1024,0,D3DFMT_INDEX16,D3DPOOL_MANAGED,&indices));
     TRY(IDirect3DDevice8_CreateImageSurface(device,64,64,D3DFMT_A8R8G8B8,&surface));
+    /* As the client does before it draws a character: a small picture, its copy, and a look at that. */
+    for(unsigned n=0;n<2;n++)TRY(IDirect3DDevice8_CreateRenderTarget(device,16,16,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,TRUE,&target[n]));
     for(unsigned n=0;n<6;n++){
         static const struct {float x,y,z,w;DWORD color;} triangle[3]={{20,20,0,1,0xffff0000},{300,20,0,1,0xff00ff00},{160,220,0,1,0xff0000ff}};
         D3DLOCKED_RECT rect;BYTE *bytes;WORD order[3]={0,1,2};
         TRY(IDirect3DTexture8_LockRect(texture,0,&rect,NULL,0));memset(rect.pBits,(int)n,64*4);TRY(IDirect3DTexture8_UnlockRect(texture,0));
         TRY(IDirect3DSurface8_LockRect(surface,&rect,NULL,0));memset(rect.pBits,(int)n,64*4);TRY(IDirect3DSurface8_UnlockRect(surface));
+        TRY(IDirect3DDevice8_CopyRects(device,target[0],NULL,0,target[1],NULL));
+        TRY(IDirect3DSurface8_LockRect(target[1],&rect,NULL,D3DLOCK_READONLY));TRY(IDirect3DSurface8_UnlockRect(target[1]));
         TRY(IDirect3DVertexBuffer8_Lock(vertices,0,sizeof(triangle),&bytes,0));memcpy(bytes,triangle,sizeof(triangle));TRY(IDirect3DVertexBuffer8_Unlock(vertices));
         TRY(IDirect3DIndexBuffer8_Lock(indices,0,sizeof(order),&bytes,0));memcpy(bytes,order,sizeof(order));TRY(IDirect3DIndexBuffer8_Unlock(indices));
         TRY(IDirect3DDevice8_Clear(device,0,NULL,D3DCLEAR_TARGET,0xff202020,1,0));TRY(IDirect3DDevice8_BeginScene(device));
@@ -94,7 +98,7 @@ static unsigned direct3d(HWND window){
         TRY(IDirect3DDevice8_DrawIndexedPrimitive(device,D3DPT_TRIANGLELIST,0,3,0,1));
         TRY(IDirect3DDevice8_EndScene(device));TRY(IDirect3DDevice8_Present(device,NULL,NULL,NULL,NULL));Sleep(5);
     }
-    IDirect3DSurface8_Release(surface);IDirect3DTexture8_Release(texture);
+    IDirect3DSurface8_Release(surface);IDirect3DTexture8_Release(texture);for(unsigned n=0;n<2;n++)IDirect3DSurface8_Release(target[n]);
     IDirect3DDevice8_SetStreamSource(device,0,NULL,0);IDirect3DDevice8_SetIndices(device,NULL,0);
     IDirect3DVertexBuffer8_Release(vertices);IDirect3DIndexBuffer8_Release(indices);
     if(IDirect3DDevice8_Release(device)||IDirect3D8_Release(d3d))return 0x100u+__LINE__;

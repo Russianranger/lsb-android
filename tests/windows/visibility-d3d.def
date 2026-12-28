@@ -1,0 +1,8 @@
+LIBRARY visibility-d3d.dll
+EXPORTS
+ Direct3DCreate8@4
+ fake_draw@8
+ fake_waits DATA
+ fake_alive DATA
+ fake_locks DATA
+ fake_misuse DATA

@@ -64,8 +64,10 @@ public class SessionHistoryTest {
         assertEquals(900,exported(logs).get(first.getString("file")).getJSONObject("frame_profile").getInt("frames"));
         // The frame rate and the heat of a session are kept the same way.
         write(logs,"frame-rate.json",new JSONObject().put("session_id",id(1)).put("requested","auto"));
+        write(logs,"game-cores.json",new JSONObject().put("session_id",id(1)).put("fast_core",7));
         write(logs,"heat.json",new JSONObject().put("session_id",id(2)).put("worst_status",2));SessionHistory.capture(logs);
         JSONObject kept=exported(logs).get(first.getString("file"));assertEquals("auto",kept.getJSONObject("frame_rate").getString("requested"));
+        assertEquals(7,kept.getJSONObject("game_cores").getInt("fast_core"));
         assertFalse(kept.has("heat"));assertTrue(kept.getJSONArray("omitted").toString().contains("heat.json: different session"));
 
         android.content.SharedPreferences prefs=org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("runtime",0);

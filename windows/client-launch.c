@@ -11,7 +11,7 @@
 /* No window titles, arbitrary module paths or registry strings enter receipts. */
 static const WCHAR *module_names[]={L"polcore.dll",L"polcoreeu.dll",L"FFXi.dll",L"FFXiMain.dll",L"d3d8.dll",L"d3d9.dll"};
 static BOOL module_seen[6],game_window_seen,dialog_seen;
-static DWORD child_pid,samples,module_error,window_error;
+static DWORD child_pid,samples,module_error,window_error,cores_awake,cores_given;
 static ULONGLONG launched_at,last_sample_at,last_sample_ms,max_sample_ms,total_sample_ms;
 #include "display-config.h"
 #include "game-window.h"
@@ -94,7 +94,7 @@ static BOOL receipt(const char *phase,DWORD error,DWORD code){
     fprintf(f,"],\"policy\":\"startup_only\",\"complete\":%s,\"last_sample_elapsed_ms\":%llu,\"last_sample_duration_ms\":%llu,\"max_sample_duration_ms\":%llu,\"total_sample_duration_ms\":%llu}",
         game_window_seen?"true":"false",(unsigned long long)last_sample_at,(unsigned long long)last_sample_ms,
         (unsigned long long)max_sample_ms,(unsigned long long)total_sample_ms);
-    game_window_json(f);fputs("}\n",f);
+    game_window_json(f);fprintf(f,",\"cores\":{\"awake\":%lu,\"given\":%lu}}\n",(unsigned long)cores_awake,(unsigned long)cores_given);
     BOOL written=!ferror(f);if(fclose(f))written=FALSE;if(!written)return FALSE;
     return MoveFileExW(L"Z:\\session\\loader-process.new",L"Z:\\session\\loader-process.json",MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
 }
@@ -112,6 +112,17 @@ static BOOL line(WCHAR *out,unsigned capacity){
         if(!ReadFile(GetStdHandle(STD_INPUT_HANDLE),&c,1,&read,NULL)||read!=1)return FALSE;
         if(c=='\n'){out[n]=0;return n>0;}if(c<32||c>126||n+1>=capacity)return FALSE;out[n++]=(WCHAR)c;
     }
+}
+/* Android puts cores to sleep that have little to do, and the kernel leaves those out when
+ * Wine asks at the start of its first program which ones there are. Wine then holds every
+ * later thread to that answer, also when the others have long been awake again. Programs
+ * inherit it, so it is corrected here, before the loader starts: all cores, or the ones that
+ * the supervisor left for everything but the game's main thread. */
+static void wake_cores(void){
+    DWORD_PTR awake=0,all=0;WCHAR text[16];DWORD n=GetEnvironmentVariableW(L"LSB_GAME_CORES",text,16);
+    if(!GetProcessAffinityMask(GetCurrentProcess(),&awake,&all))return;
+    DWORD_PTR wanted=n&&n<16?(DWORD_PTR)wcstoul(text,NULL,16)&all:0;if(!wanted)wanted=all;
+    cores_awake=(DWORD)awake;cores_given=SetProcessAffinityMask(GetCurrentProcess(),wanted)?(DWORD)wanted:(DWORD)awake;
 }
 static int launch(int argc,WCHAR **argv){
     WCHAR dir[1024],magic[32],host[254],user[129],pass[129],command[8192]={0};
@@ -135,6 +146,7 @@ static int launch(int argc,WCHAR **argv){
     SECURITY_ATTRIBUTES sa={sizeof(sa),NULL,TRUE};HANDLE input=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,NULL);
     si.dwFlags=STARTF_USESTDHANDLES;si.hStdInput=input;si.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE);si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
     SetHandleInformation(si.hStdOutput,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);SetHandleInformation(si.hStdError,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);
+    wake_cores();
     /* lpApplicationName is explicit; a space-containing client path cannot select another EXE. */
     BOOL started=CreateProcessW(argv[2],command+1,NULL,NULL,TRUE,0,NULL,dir,&si,&pi);DWORD error=started?0:GetLastError();
     SecureZeroMemory(command,sizeof(command));SecureZeroMemory(user,sizeof(user));SecureZeroMemory(pass,sizeof(pass));if(input!=INVALID_HANDLE_VALUE)CloseHandle(input);

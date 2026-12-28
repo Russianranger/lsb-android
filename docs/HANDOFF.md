@@ -1,6 +1,28 @@
+# 0.11.0: busy places
+
+Work on `feature/busy-places`, which starts from `main` with 0.10.1.
+
+[What the recording showed, how both changes work, how to read the reports](busy-places-0.11.0.md) · [Release notes](RELEASE-NOTES-0.11.0.md) · [Test route](TESTING-0.11.0.md)
+
+**State.** Two changes and a recorder that measures them. `windows/visibility.h` answers the client's visibility checks with the picture of the last one. `runtime/game_cores.py` and `wake_cores()` in `windows/client-launch.c` give the game all cores, and its main thread the fastest. Tested here, on Windows, and on ARM with FEX and Box64. Not yet on the Thor.
+
+**First thing to read in the next support ZIP:** `compared` in `frame-rate.json`, then `visibility.unknown_character` (0 is right) and `on_fast_core_percent` in `game-cores.json`.
+
+**Rules for the visibility checks.** The client's own copy always comes first, and whatever does not look exactly like a check gets it. Never keep a picture in a second lockable render target, because DXVK waits for every reading of one. A picture is only read three frames after its copy: DXVK lets the chip fall two behind. Each picture holds the device, so `sight_released()` has to let go of them with the client's last reference. The recorder wraps the same methods, so an entry of a method table is taken once and never compared with itself.
+
+**Rules for the cores.** Never ask `sched_getaffinity` which cores there are: on Android it leaves out the sleeping ones. `Cpus_allowed_list` in `/proc/<id>/status` is the truth. Wine's server gives every new thread the cores of its process, so the environment variable `LSB_GAME_CORES` sets them once, before the loader starts. Only processes of the own session are moved.
+
+**Keep in step:** `windows/frame-rate.c`, `runtime/frame_rate.py` and `FrameRateControl.java` share one layout (version 2, 45,560 bytes), `windows/frame-profile.c` and `runtime/frame_profile.py` another (version 2). The tests compare all of them.
+
+**Left for later:** `d3d9.cachedDynamicBuffers` for moving geometry (there is a one-launch trial, **D · Cached geometry buffers**), what PRoot still stops the main thread for (`stopped_in` in the next recording), and the cost of opening files while an area loads.
+
+Android version 0.11.0, code 97. Server pin, client and solo format are unchanged. An APK for the owner's installation needs the original certificate, as described below for 0.9.0.
+
+---
+
 # 0.10.1: two failed starts
 
-Work on `fix/client-start`, which starts from `main` with 0.10.0.
+On `main` since PR #17, and published as the pre-release [v0.10.1](https://github.com/Russianranger/lsb-android/releases/tag/v0.10.1). [Two sessions on 27 December](busy-places-0.11.0.md#two-sessions-with-0101-27-december-2026) confirmed both repairs.
 
 [What happened, the evidence, how it is checked](client-start-0.10.1.md) · [Release notes](RELEASE-NOTES-0.10.1.md) · [Test route](TESTING-0.10.1.md)
 

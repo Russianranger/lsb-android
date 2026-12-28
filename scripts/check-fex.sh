@@ -81,6 +81,8 @@ assert 'TRASC PRoot: seccomp acceleration observed' in rows,'FEX integration did
 assert any(row.startswith('PASS: software cycle 2 PE32, registry, COM, D3D8 pixels, keyboard/mouse, PCM and clean exit') for row in rows)
 assert 'PASS: explicit stop closes Wine and its private display' in rows
 assert any(row.startswith('PASS: frame rate control keeps every register, an even 60') for row in rows)
+assert any(row.startswith('PASS: without a single wait for the graphics chip') for row in rows)
+assert any(row.startswith('PASS: everything else of the session stays off it') and 'wineserver' in row for row in rows)
 print('PASS: enabled PRoot filter preserves real FEX execution, frame pacing, D3D8 pixels, native capture, PCM, input and clean stop',flush=True)
 PY
 

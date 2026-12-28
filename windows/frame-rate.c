@@ -16,7 +16,8 @@
  * The client also waits for its worker threads with Sleep(1), which costs a
  * whole millisecond even when the worker is done at once. Those waits start
  * short here and grow to the original length. Other things that it asks Windows
- * for again and again are in game-chores.h.
+ * for again and again are in game-chores.h. How it stops waiting for the graphics
+ * chip is in visibility.h.
  *
  * What leaves the process: numbers, and the place in a module if the game stops by
  * itself (crash-note.h). Never addresses, input or text.
@@ -27,7 +28,7 @@
 #include <stddef.h>
 
 #define FR_MAGIC 0x31525346u /* "FSR1" */
-#define FR_VERSION 1u
+#define FR_VERSION 2u
 #define FR_WINDOWS 3600u     /* about one second each */
 #define FR_EVENTS 64u
 #define FR_BUCKETS 64u
@@ -35,6 +36,12 @@
 #define FR_STEPS 20u         /* the client's own limit for one frame */
 #define FR_FRAME_NS 16666667u
 #define FR_TRIES 300u
+/* A recording compares: in each half minute, the game goes without the one speed-up for some
+ * seconds, and later without the other. The seconds before and after show what it brings at
+ * the same place. */
+#define FR_COMPARE_S 30u
+#define FR_COMPARE_FROM 9u
+#define FR_COMPARE_LONG 6u
 
 /* The client's frame object, relative to the pointer the pacer works with. */
 #define AT_STEP 0x28u        /* float: sixtieths that this frame moves the world by */
@@ -46,8 +53,10 @@ enum {STATE_LOADED=1,STATE_ATTACHED=2,STATE_WORLD_KNOWN=4,STATE_SHORT_WAITS=8,ST
 enum {OK,NO_MODULE,NO_PACER,NO_CONSTANT,NO_DIVISOR,NO_ACCESS,NO_OBJECT,NO_CLOCK};
 enum {HOLD_NONE,HOLD_CHOSEN,HOLD_LOBBY,HOLD_SLOW,HOLD_HEAT}; /* why the target is 30 */
 enum {AT_30,AT_60,TARGETS};
+enum {OPTION_VISIBILITY=1,OPTION_COMPARE_VISIBILITY=2,OPTION_COMPARE_CORE=4}; /* what the launcher asks for */
+enum {PART_ALL,PART_NO_VISIBILITY,PART_NO_CORE}; /* the speed-up that the game goes without right now */
 
-typedef struct {uint16_t span_ms,work,longest;uint8_t frames,late,target,hold,steps,loading;} Window; /* times in 10 us */
+typedef struct {uint16_t span_ms,work,longest;uint8_t frames,late,target,hold,steps,loading;} Window; /* times in 10 us; loading holds the part as well, from bit 1 on */
 typedef struct {uint32_t window;uint8_t target,hold;uint16_t fps10,work,unused;} Event;
 /* What game-chores.h saved: questions that went to Windows, and those that did not have to. */
 typedef struct {
@@ -55,6 +64,12 @@ typedef struct {
     uint32_t metric_asked,metric_kept,metric_slowest_us,input_asked,input_kept;
     uint32_t locks,lock_kernel,lock_quick,lock_shared,unused[2];
 } Chores;
+/* What visibility.h did: checks that got an earlier picture, those that had none yet, and those
+ * that went the client's own way, with the time that this took. */
+typedef struct {
+    uint32_t state,checks,answered,first,held,exact,exact_us,nobody;
+    uint32_t twice,characters,answer_us,slowest_us,slow,lost,unused[2];
+} Sight;
 typedef struct {
     uint32_t magic,version,size,sequence;
     /* Written by the launcher, read once per frame. */
@@ -64,18 +79,21 @@ typedef struct {
     uint32_t target,hold,world,first_divisor;
     uint32_t windows,events,loads,repaired; /* repaired: frames whose step the client would have got wrong */
     uint32_t late[TARGETS],short_waits,full_waits;
-    uint32_t margin_ns,oversleep_ns,failures,unused;
+    uint32_t margin_ns,oversleep_ns,failures,part;
     uint64_t ticks_per_second,played,moved;  /* ticks in play, and the world's ticks in the same time */
     uint64_t frames_at[TARGETS],time_at[TARGETS],work_at[TARGETS];
     uint32_t work_half_ms[TARGETS][FR_BUCKETS],frame_ms[TARGETS][FR_BUCKETS];
     Window window[FR_WINDOWS];
     Event event[FR_EVENTS];
     Chores chores;
+    Sight sight;
     CrashNote crash; /* written by crash-note.h alone, straight into the shared copy */
+    uint32_t options,reserved[3]; /* written by the launcher, read once per frame */
 } Report;
 _Static_assert(sizeof(Window)==12&&sizeof(Event)==12,"layout");
 _Static_assert(offsetof(Report,mode)==16&&offsetof(Report,process)==32&&offsetof(Report,ticks_per_second)==112,"layout");
-_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&offsetof(Report,chores)==45176&&offsetof(Report,crash)==45240&&sizeof(Report)==45480,"layout");
+_Static_assert(offsetof(Report,work_half_ms)==184&&offsetof(Report,window)==1208&&offsetof(Report,event)==44408&&offsetof(Report,chores)==45176&&offsetof(Report,sight)==45240&&offsetof(Report,crash)==45304&&offsetof(Report,options)==45544&&sizeof(Report)==45560,"layout");
+_Static_assert(offsetof(Report,part)==108&&sizeof(Sight)==64,"layout");
 
 static Report report;
 static Report *shared;
@@ -87,7 +105,7 @@ static uint64_t second;                      /* clock ticks in one second */
 static uint64_t started,next_q8,published;   /* the current frame, the next deadline in 1/256 ticks */
 static int64_t balance_q8;                   /* world time not yet handed out */
 static uint64_t margin;                      /* the last part of a wait is not slept */
-static struct {uint64_t start,work,longest;uint32_t frames,late,steps,loading;} current;
+static struct {uint64_t start,work,longest;uint32_t frames,late,steps,loading,part;} current;
 static struct {BOOL fast;uint32_t slow,good,wait,pause,settle,hold;} judge={TRUE,0,0,0,0,3,HOLD_NONE};
 
 /* The frame path uses integer registers only, so that the caller's floating point
@@ -98,6 +116,8 @@ NTSYSAPI NTSTATUS NTAPI NtDelayExecution(BOOLEAN,const LARGE_INTEGER*);
 __declspec(dllexport) NTSTATUS (NTAPI *LsbFrameRateWait)(BOOLEAN,const LARGE_INTEGER*)=NtDelayExecution;
 /* 1 while the target is 60. A shorter frame is a stall for the profile then. */
 __declspec(dllexport) volatile uint32_t LsbFrameRateFast;
+/* Not zero while a speed-up is left out to compare. Those frames say nothing about stalls. */
+__declspec(dllexport) volatile uint32_t LsbFrameRatePart;
 static INTEGER uint64_t clock_now(void){LARGE_INTEGER value;QueryPerformanceCounter(&value);return (uint64_t)value.QuadPart;}
 static INTEGER uint64_t from_us(uint32_t us){return second*us/1000000u;}
 static INTEGER uint32_t to_ns(uint64_t ticks){uint64_t ns=ticks*1000000000ull/second;return ns>0xffffffffu?0xffffffffu:(uint32_t)ns;}
@@ -108,6 +128,7 @@ static INTEGER void sleep_ticks(uint64_t ticks){
 
 static void game_failed(void){report.failures++;}
 #include "game-chores.h"
+#include "visibility.h"
 
 static INTEGER void copy_words(uint32_t *to,const uint32_t *from,size_t count){
     __asm__ volatile("rep movsl":"+D"(to),"+S"(from),"+c"(count)::"memory");
@@ -189,18 +210,28 @@ static INTEGER void decide(uint32_t mode,uint32_t heat,uint32_t fps10,uint16_t w
     else if(work<=2000){judge.fast=TRUE;judge.hold=HOLD_NONE;judge.slow=judge.good=0;judge.settle=1;} /* 20 ms at 30 FPS, where the cores run slower */
     if(before!=judge.fast)note(judge.fast?AT_60:AT_30,judge.hold,fps10,work);
 }
-static INTEGER void close_window(uint64_t now,uint32_t mode,BOOL world){
+static INTEGER void close_window(uint64_t now,uint32_t mode,BOOL world,BOOL early){
     uint64_t span=now-current.start;
-    if(span<second)return;
+    if((span<second&&!early)||!span)return;
     uint32_t fps10=(uint32_t)(current.frames*10ull*second/span);
     uint16_t work=to_10us(current.frames?current.work/current.frames:0);
     Window *w=&report.window[report.windows++%FR_WINDOWS];uint64_t ms=span*1000/second;
     w->span_ms=ms>65535?65535:(uint16_t)ms;w->work=work;w->longest=to_10us(current.longest);
     w->frames=current.frames>255?255:(uint8_t)current.frames;w->late=current.late>255?255:(uint8_t)current.late;
     w->target=(uint8_t)(report.target==AT_60?60:30);w->hold=(uint8_t)report.hold;
-    w->steps=current.steps>255?255:(uint8_t)current.steps;w->loading=(uint8_t)(current.loading!=0);
-    decide(mode,shared->heat,fps10,work,world&&!current.loading);
-    memset(&current,0,sizeof(current));current.start=now;
+    w->steps=current.steps>255?255:(uint8_t)current.steps;w->loading=(uint8_t)((current.loading!=0)|current.part<<1);
+    decide(mode,shared->heat,fps10,work,world&&!current.loading&&!early&&!current.part);
+    memset(&current,0,sizeof(current));current.start=now;current.part=report.part;
+}
+
+/* Which speed-up to leave out now, if the launcher asked for a comparison. */
+static INTEGER uint32_t part_of(uint64_t now,uint32_t options,BOOL world){
+    static uint64_t begun;
+    if(!world||!(options&(OPTION_COMPARE_VISIBILITY|OPTION_COMPARE_CORE))){begun=0;return PART_ALL;}
+    if(!begun)begun=now;
+    uint32_t at=(uint32_t)((now-begun)/second%FR_COMPARE_S),half=at/(FR_COMPARE_S/2),in=at%(FR_COMPARE_S/2);
+    if(in<FR_COMPARE_FROM||in>=FR_COMPARE_FROM+FR_COMPARE_LONG)return PART_ALL;
+    return half?options&OPTION_COMPARE_CORE?PART_NO_CORE:PART_ALL:options&OPTION_COMPARE_VISIBILITY?PART_NO_VISIBILITY:PART_ALL;
 }
 
 /* The float values of 1 to 20, so that no floating point is needed. */
@@ -261,9 +292,11 @@ static INTEGER void fr_frame(uint8_t *object){
         if((elapsed<<8)*2>(report.target==AT_60?unit:unit*2)*3){report.late[report.target]++;current.late++;}
         current.frames++;current.work+=work;current.steps+=steps;if(elapsed>current.longest)current.longest=elapsed;
     }
-    report.target=target;report.hold=hold;report.world=world;
-    close_window(now,mode,world);
-    if(now-published>=second/4)publish(now);
+    uint32_t options=shared->options,part=part_of(now,options,world);BOOL turn=part!=report.part;
+    report.target=target;report.hold=hold;report.world=world;report.part=part;LsbFrameRatePart=part;
+    sight_next_frame(options&OPTION_VISIBILITY&&part!=PART_NO_VISIBILITY);
+    close_window(now,mode,world,turn);
+    if(turn||now-published>=second/4)publish(now);
 }
 /* The replaced instruction is `fld dword [60.0]`, with the frame object in esi.
  * Everything else is given back exactly as it was. Windows calls may use the SSE
@@ -348,7 +381,7 @@ static void game_ready(HMODULE main,HMODULE core,HMODULE entry){
     crash_main_thread=GetCurrentThreadId();
     if(!second)report.unavailable=NO_CLOCK;
     else{
-        if((report.unavailable=attach(main))==OK)report.state|=STATE_ATTACHED;
+        if((report.unavailable=attach(main))==OK){report.state|=STATE_ATTACHED;sight_ready(main);}
         /* These do not depend on the version of the client. */
         if(core&&under_wine())chores_ready(main,core,GetModuleHandleW(L"dinput8.dll"),net_module());
     }

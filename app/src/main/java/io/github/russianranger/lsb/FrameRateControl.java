@@ -18,14 +18,16 @@ import org.json.JSONObject;
  * the layout; runtime/frame_rate.py creates the file at each launch and removes it. */
 final class FrameRateControl {
     static final String KEY = "frame_rate", CLIENT = "client";
+    /** Two speed-ups beside the frame rate. Both are on unless somebody switched them off. */
+    static final String VISIBILITY = "quick_visibility", FAST_CORE = "fast_core";
     /** The first choice leaves the game's own pacing alone and loads nothing. */
     static final List<String> CHOICES = Arrays.asList(CLIENT, "30", "60", "auto");
     static final String[] LABELS = {"30 FPS · the game's own timing", "30 FPS steady", "60 FPS", "Automatic · 60, or 30 when needed"};
     private static final String[] SHORT = {"30 FPS", "30 FPS steady", "60 FPS", "Auto FPS"};
-    static final int BYTES = 45480, WINDOWS_KEPT = 3600;
+    static final int BYTES = 45560, WINDOWS_KEPT = 3600;
     private static final int MODE = 16, HEAT = 20, FRAME_NS = 24, STEER_NS = 28, STATE = 40, UNAVAILABLE = 44,
-        TARGET = 48, HOLD = 52, WINDOWS = 64, WINDOW = 1208, WINDOW_BYTES = 12;
-    private static final int PACING = 16;
+        TARGET = 48, HOLD = 52, WINDOWS = 64, WINDOW = 1208, OPTIONS = 45544, WINDOW_BYTES = 12;
+    private static final int PACING = 16, QUICK = 1;
 
     private final File file;
     private MappedByteBuffer shared;
@@ -51,6 +53,14 @@ final class FrameRateControl {
         if (choice.equals(CLIENT)) return;
         launch.put("display_fps", 60);
         if ("fex".equals(launch.optString("engine"))) launch.put("fex_x87", true);
+    }
+
+    static boolean on(SharedPreferences preferences, String speedUp) {
+        return preferences.getBoolean(speedUp, true);
+    }
+
+    static void speedUps(JSONObject launch, SharedPreferences preferences) throws JSONException {
+        launch.put(VISIBILITY, on(preferences, VISIBILITY)).put(FAST_CORE, on(preferences, FAST_CORE));
     }
 
     /** Android reports severe throttling from 3. Wait until it is back at light before trying 60 again. */
@@ -91,6 +101,19 @@ final class FrameRateControl {
         int mode = CHOICES.indexOf(choice) - 1;
         if (mode < 0 || !live()) return false;
         shared.putInt(MODE, mode);
+        return true;
+    }
+
+    /** Whether the running game learns who is hidden without waiting for the graphics chip. */
+    synchronized boolean quickVisibility() {
+        return open() && (shared.getInt(OPTIONS) & QUICK) != 0;
+    }
+
+    /** Changes that from the next frame on. False if this session cannot. */
+    synchronized boolean quickVisibility(boolean on) {
+        if (!live()) return false;
+        int options = shared.getInt(OPTIONS);
+        shared.putInt(OPTIONS, on ? options | QUICK : options & ~QUICK);
         return true;
     }
 

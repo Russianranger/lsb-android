@@ -33,6 +33,20 @@ PROFILE={'profile':False,'profile-with-trace':True}
 # and whether both recorders run in the same launch. Without the control, the
 # last case shows what that pacer does by itself.
 RATE={'rate-60':('60',True),'rate-auto':('auto',False),'rate-30':('30',True),'rate-client':('client',False),'rate-crash':('60',True)}
+# These ask for the two speed-ups as well. With a recorder, the first comparison
+# starts after nine seconds in the world, so the last two seconds belong to it.
+FASTER=('rate-60','rate-auto')
+
+
+def check_cores(case,request,report):
+    """Every launch hands all cores to the game, and says where the game was."""
+    placed=json.loads((LOGS/'game-cores.json').read_text())
+    if 'process' in report: # a stop can come before the first of these
+        cores=report['process']['cores'];assert cores['awake'] and cores['given'] and (placed['state']=='placed' or not cores['awake']&~cores['given']),(cores,placed)
+    assert placed['session_id']==request['session_id'] and placed['policy']=='fixed_metadata_only' and placed['requested']==(case in FASTER),placed
+    # Test machines have equal cores, where the system already chooses well.
+    assert placed['state'] in (('left_to_system','placed') if case in FASTER else ('switched_off',)) and not placed['refused'] and placed['cores'],placed
+    if case in RATE:print(case,json.dumps(placed),flush=True);assert placed['looks']>3 and sum(placed['main_thread_percent'].values())>99,placed
 
 
 def check_rate(case,request,report):
@@ -70,6 +84,8 @@ def check_rate(case,request,report):
         assert any(c['call']=='frame-rate.dll!Sleep' and c['waits'] for c in frames['busiest_calls']),frames['busiest_calls']
         assert report['startup_trace']['policy']=='temporary_import_copy',report
         assert frames['normal_frame_ms']['sleep']>5 and frames['normal_frame_ms']['own_code']<8,frames['normal_frame_ms']
+        # The seconds of a comparison stay out of the recorder's numbers, and nothing is compared without a speed-up.
+        assert (frames.get('frames_left_out_to_compare',0)>20)==(case in FASTER),frames
     (LOGS/('launch-'+case+'-rate.json')).write_text(json.dumps(dict(rate,fixture=seen),indent=2))
 
 
@@ -140,6 +156,7 @@ def main():
             (CLIENT/'startup-result').write_text('p')
         if case in RATE:
             request.update(frame_rate=RATE[case][0],frame_profile=RATE[case][1],startup_trace=RATE[case][1])
+            if case in FASTER:request.update(quick_visibility=True,fast_core=True)
             (CLIENT/'startup-result').write_text('k' if case=='rate-crash' else 'r')
         if case=='version-repair':shutil.copyfile(SESSION/'version-fixture.bin',CLIENT/'FINAL FANTASY XI'/'patch.ver')
         (SESSION/'request.json').write_text(json.dumps(request))
@@ -331,6 +348,7 @@ def main():
         assert hashlib.sha256(loader.read_bytes()).hexdigest()==manifest['key_files'][manifest['loader']]
         assert not list(loader.parent.glob('lsb-startup-*.exe')),'temporary diagnostic copy was not removed'
         if case not in ('missing-dependency','check-only'):
+            check_cores(case,request,report)
             diagnostics=report['startup_diagnostics']
             assert diagnostics['policy']=='fixed_metadata_only' and len(diagnostics['records'])<=64,diagnostics
         for path in [*LOGS.glob('*'),*SESSION.glob('*.json')]:

@@ -1,14 +1,17 @@
 """The frame rate control inside a translated program: every register is kept, a model
 of the client's pacer runs at an even 60 with its world at real speed, and waits for a
 worker thread are short. What the client keeps asking Windows for no longer costs a trip to
-another process each time. A step of a live session, or a session of its own.
+another process each time, and it learns which characters are hidden without a wait. Its
+main thread stays on the core that it was given. A step of a live session, or a session of
+its own.
 
 PRoot without its syscall filter handles every system call itself. LSB_TEST_PACING=loose
 asks for the same behavior there and leaves more room in the numbers."""
-import contextlib,json,os,re,signal,sys,uuid
+import contextlib,json,os,re,signal,sys,time,uuid
 from pathlib import Path
 sys.path.insert(0,'/opt/lsb')
-from frame_rate import FrameRate,analyse,chores,snapshot
+import frame_profile,game_cores,visible_characters
+from frame_rate import FrameRate,analyse,chores,snapshot,visibility
 
 
 class Ready(Exception):pass
@@ -55,6 +58,60 @@ def check(s):
             assert waited[50]<(3000 if loose else 900) and 30000<=waited[30000]<(45000 if loose else 34000),waited
     print('PASS: frame rate control keeps every register, an even 60, the speed of the world and short waits'+(' (compatibility mode)' if loose else ''),flush=True)
     check_chores(s)
+    check_visibility(s)
+
+
+def visibility_case(s,case,program='visibility-check.exe',limit=150,cores=None):
+    """One case of the visibility test: what the program says, its two reports, and nothing left behind."""
+    rate=FrameRate(s.req['session_id'],'60');shared=rate.prepare()['LSB_FRAME_RATE'];frames=Path(str(rate.path)+'.frames')
+    frames.write_bytes(bytes(frame_profile.SIZE))
+    process=s.spawn(s.wine_command('Z:\\fixtures\\'+program,shared,case),'visibility-check.log')
+    if cores is not None: # as client_launch.py does while the game runs
+        cores.started(program)
+        while process.poll() is None:cores.poll();time.sleep(.3)
+    s.wait(process,limit,'Visibility checks');s.logs[-1].thread.join(3)
+    text='\n'.join(re.findall(r'^LSB_SIGHT .*$',Path('/logs/visibility-check.log').read_text(errors='replace'),re.M));print(text,flush=True)
+    data,recorded=snapshot(rate.path),frame_profile.snapshot(frames);rate.finish();frames.unlink()
+    return text,data,recorded
+
+
+def expect(condition,message):
+    assert condition,message
+    print('PASS:',message,flush=True)
+
+
+def check_visibility(s):
+    """With the graphics chip of tests/windows/visibility-d3d.c. paced_display.py has a real Direct3D 8."""
+    for case in visible_characters.CASES:
+        text,data,_=visibility_case(s,case);visible_characters.judge(case,text,visibility(data),expect)
+    cores=main_core(s);text,data,recorded=visibility_case(s,'compare',cores=cores)
+    visible_characters.judge_comparison(text,analyse(data)['compared'],frame_profile.analyse(recorded),expect)
+    cores.finish();report=json.loads(Path('/logs/game-cores.json').read_text());print(json.dumps(report),flush=True)
+    # Two of the five changes are part of the comparison: away from the core for six seconds, and back.
+    expect(report['state']=='placed' and report['placed']==5 and not report['refused'] and not report['undone_by_system'] and 65<report['on_fast_core_percent']<90,
+           'the main thread keeps the fastest core, and gives it back for the comparison')
+    expect('Xtigervnc' in cores.others and not cores.strays,'everything else of the session stays off it: '+', '.join(sorted(cores.others)))
+
+
+def main_core(s):
+    """The cores of this machine, one of them made up to be faster than the others. The kernel
+    does the rest for real."""
+    cores=sorted(game_cores.allowed());folder=Path('/session/cpu')
+    for core in cores:
+        one=folder/('cpu%d'%core);one.mkdir(parents=True,exist_ok=True);(one/'cpu_capacity').write_text('1024' if core==cores[-1] else '400')
+    class Cores(game_cores.GameCores):
+        """Looks after each round where everything else may run now."""
+        others,strays=set(),[]
+        def everything_else(self):
+            super().everything_else()
+            for process in map(int,filter(str.isdigit,os.listdir('/proc'))):
+                try:name=Path('/proc/%d/comm'%process).read_text().strip()
+                except OSError:continue
+                if process!=self.pid and name not in game_cores.AROUND:continue
+                may=[game_cores.allowed(t) for t in self.threads(process) if t!=self.pid]
+                self.others|={name} if may else set();self.strays+=[(name,m) for m in may if m not in (None,self.rest)]
+    if len(cores)<4:game_cores.fastest=lambda speed:max(speed) # a small machine for tests; a phone has eight
+    return Cores(s.req['session_id'],cpu=folder)
 
 
 def check_chores(s):

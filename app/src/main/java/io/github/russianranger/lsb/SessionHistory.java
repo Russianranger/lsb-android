@@ -13,9 +13,9 @@ import io.github.russianranger.lsb.core.SafeZip;
 final class SessionHistory {
     static final int LIMIT=6, INPUT_LIMIT=1_048_576, ARCHIVE_LIMIT=4_194_304;
     private static final String ID="[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
-    private static final String[] SOURCES={"runtime-state.json","client-launch.json","native-display-performance.json","display-performance.json","proot-acceleration.json","frame-profile.json","frame-rate.json","heat.json"};
-    private static final String[] KEYS={"runtime","client_launch","native_display","display","proot_acceleration","frame_profile","frame_rate","heat"};
-    private static final List<String> OPTIONAL=Arrays.asList("frame_profile","frame_rate","heat");
+    private static final String[] SOURCES={"runtime-state.json","client-launch.json","native-display-performance.json","display-performance.json","proot-acceleration.json","frame-profile.json","frame-rate.json","game-cores.json","heat.json"};
+    private static final String[] KEYS={"runtime","client_launch","native_display","display","proot_acceleration","frame_profile","frame_rate","game_cores","heat"};
+    private static final List<String> OPTIONAL=Arrays.asList("frame_profile","frame_rate","game_cores","heat");
     private static JSONObject read(File file,int limit)throws Exception {
         if(Files.isSymbolicLink(file.toPath())||!file.isFile()||file.length()>limit)throw new IOException("Missing or oversized session receipt");
         return new JSONObject(new String(Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8));

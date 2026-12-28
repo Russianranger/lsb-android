@@ -40,6 +40,11 @@ if args.tests:
     build('tests/windows/frame-profile-check.c', tests/'frame-profile-check.exe', ['-mconsole'])
     build('windows/frame-rate.c', tests/'frame-rate.dll', ['-shared', '-Wl,--kill-at', '-O2', '-lntdll'])
     build('tests/windows/frame-rate-check.c', tests/'frame-rate-check.exe', ['-mconsole', '-lwinmm'])
+    build('tests/windows/visibility-d3d.c', tests/'visibility-d3d.dll', ['-shared', '-Wl,--kill-at'])
+    # The import table has to hold the plain name of Direct3DCreate8, as the client's does.
+    subprocess.run([cc.replace('-gcc-posix', '-gcc').removesuffix('gcc')+'dlltool', '-k', '-d', str(root/'tests/windows/visibility-d3d.def'), '-l', str(tests/'libvisibility.a')], check=True)
+    build('tests/windows/visibility-check.c', tests/'visibility-check.exe', ['-mconsole', '-lwinmm', '-L'+str(tests), '-lvisibility'])
+    build('tests/windows/visibility-check.c', tests/'visibility-screen.exe', ['-mconsole', '-lwinmm', '-ld3d8', '-DREAL_DEVICE'])
     build('tests/windows/game-chores-check.c', tests/'game-chores-check.exe', ['-mconsole', '-lwinmm', '-ldinput8', '-ldxguid', '-Wno-unused-function'])
     build('tests/windows/game-chores-check.c', tests/'game-input-check.exe', ['-mconsole', '-lwinmm', '-ldinput8', '-ldxguid', '-Wno-unused-function', '-DLSB_INPUT_CHECK'])
     build('tests/windows/register-stub.c', tests/'register-stub.dll', ['-shared', '-Wl,--kill-at'])

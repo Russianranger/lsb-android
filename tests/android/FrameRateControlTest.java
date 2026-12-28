@@ -72,6 +72,40 @@ public class FrameRateControlTest {
         }
     }
 
+    @Test public void bothSpeedUpsAreOnUnlessSomebodySwitchedThemOff() throws Exception {
+        for (boolean quick : new boolean[]{true, false}) for (boolean fast : new boolean[]{true, false}) {
+            if (!quick) prefs.edit().putBoolean("quick_visibility", false).commit();
+            if (!fast) prefs.edit().putBoolean("fast_core", false).commit();
+            JSONObject launch = new JSONObject();
+            FrameRateControl.speedUps(launch, prefs);
+            assertEquals(quick, launch.getBoolean("quick_visibility"));
+            assertEquals(fast, launch.getBoolean("fast_core"));
+            prefs.edit().clear().commit();
+        }
+    }
+
+    @Test public void theVisibilityChecksCanChangeDuringPlay() throws Exception {
+        File folder = folder(), shared = new File(folder, "frame-rate.bin");
+        FrameRateControl rate = new FrameRateControl(folder);
+        assertFalse(rate.quickVisibility());
+        assertFalse(rate.quickVisibility(true));
+        assertFalse(shared.exists());
+        game(folder, 3, 0, 0, 0, 0, 0, 0);
+        assertFalse("The game has no frames yet", rate.quickVisibility(true));
+        game(folder, 31, 0, 1, 0, 5, 60, 912);
+        // A recording has more bits there, which stay as they are.
+        try (RandomAccessFile file = new RandomAccessFile(shared, "rw")) {
+            file.seek(45544);
+            file.write(new byte[]{6, 0, 0, 0});
+        }
+        for (boolean on : new boolean[]{true, false, true}) {
+            assertTrue(rate.quickVisibility(on));
+            assertEquals(on, rate.quickVisibility());
+            assertEquals(on ? 7 : 6, ByteBuffer.wrap(Files.readAllBytes(shared.toPath())).order(ByteOrder.LITTLE_ENDIAN).getInt(45544));
+        }
+        assertArrayEquals(new int[]{0, 0, 0, 0}, controls(folder));
+    }
+
     @Test public void aRunningGameTakesANewRateAndTheHeat() throws Exception {
         File folder = folder();
         FrameRateControl rate = new FrameRateControl(folder);
@@ -125,6 +159,25 @@ public class FrameRateControlTest {
         FrameRateControl wrong = new FrameRateControl(other);
         wrong.tick(5);
         assertArrayEquals(new byte[100], Files.readAllBytes(new File(other, "frame-rate.bin").toPath()));
+    }
+
+    @Test public void theRuntimeIsToldOnlyWhenTheHeatChanges() throws Exception {
+        File shared = new File(folder(), "heat");
+        HeatLog log = new HeatLog(new File(shared.getParentFile(), "heat.json"), "session", null);
+        for (int status : new int[]{0, 2, 3, 0}) {
+            log.tell(shared, status);
+            assertEquals(status + "\n", ClientRuntime.read(shared, 16));
+            assertTrue(shared.delete());
+            log.tell(shared, status);
+            assertFalse("The same status is written once", shared.exists());
+        }
+        // A folder that is gone for a moment only delays the news.
+        File late = new File(new File(shared.getParentFile(), "file"), "heat");
+        Files.write(late.getParentFile().toPath(), new byte[1]);
+        log.tell(late, 4);
+        assertTrue(late.getParentFile().delete());
+        log.tell(late, 4);
+        assertEquals("4\n", ClientRuntime.read(late, 16));
     }
 
     @Test public void heatIsRecordedForTheWholeSession() throws Exception {

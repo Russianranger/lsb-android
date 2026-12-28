@@ -130,7 +130,12 @@ final class ClientSettingsEditors {
         e.choice("frame-rate", "Game frame rate", "FPS 30 60 frame rate unlock steady automatic smooth speed", FrameRateControl.KEY,
             FrameRateControl.CHOICES.toArray(new String[0]), FrameRateControl.LABELS,
             "Applies at the next game launch, and can be changed in the game menu. The new timings hold the frame rate, keep the world at its real speed "
-            + "and remove the short stop once a second. They have not been tested on a device yet. 60 FPS creates more heat.");
+            + "and remove the short stop once a second. 60 FPS creates more heat.");
+        e.toggle("quick-visibility", "Quick visibility checks", "FPS speed performance busy town crowd hidden characters occlusion", FrameRateControl.VISIBILITY, true,
+            "The game stops waiting for the graphics chip to learn which characters are hidden. This helps most where many characters stand. "
+            + "One can appear a few frames late. Needs one of the new frame rates, and can be changed in the game menu.");
+        e.toggle("fast-core", "Fastest core for the game", "FPS speed performance processor CPU prime core affinity heat", FrameRateControl.FAST_CORE, true,
+            "Keeps the game on the fastest processor core and other work off it. The app lets go of it while Android reports heat. Applies at the next game launch.");
         e.add("refresh-rate", "Display refresh cap", "Hz FPS 30 60 display rate", (p, id, title) ->
             SettingsRows.choice(p, id, title, "Limits display updates for the next session. Only used with the game's own timing; the other frame rates use 60 Hz.",
                 new String[]{"30 Hz", "60 Hz"}, e.prefs.getInt("display_fps", 30) == 60 ? 1 : 0, true,
@@ -229,7 +234,8 @@ final class ClientSettingsEditors {
     static LauncherSettings.Group diagnostics(MainActivity activity) {
         ClientSettingsEditors e = new ClientSettingsEditors(activity);
         e.toggle("frame-profile", "Find frame stalls", "FPS stutter hitch slow frame profile timing 30 60 troubleshooting recording",
-            "frame_profile", false, "Records what holds up slow frames in the next game session, then switches itself off. Play for two minutes, close the game and export a support ZIP.");
+            "frame_profile", false, "Records what holds up slow frames in the next game session, then switches itself off. Every 15 seconds it goes without one of the speed-ups for six seconds, "
+            + "to measure what they bring, so the game is less smooth for that time. Play for five minutes where it is busy, close the game and export a support ZIP.");
         e.toggle("startup-trace", "Capture FFXI startup and graphics", "client startup trace logging recording troubleshooting",
             "startup_trace", false, "Records the next game launch for graphics troubleshooting. Capture can affect FPS.");
         e.toggle("stutter-diagnostics", "Show stutter diagnostics", "DXVK shader activity FPS overlay frame timing",
