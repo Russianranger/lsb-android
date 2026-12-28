@@ -75,7 +75,8 @@ A launch with **the game's own timing** still loads nothing into the game. It ge
 
 ## How it is checked
 
-- `tests/windows/visibility-check.c` is a model of the client's check with the character in each of the four registers in which it can be. Its graphics chip (`visibility-d3d.c`) runs two frames behind and counts every reading that comes too early. Every answer is compared with the picture that it must be. It runs on Windows, and on ARM with FEX inside PRoot.
+- **The client's own function** ran from its first to its last instruction in the app's runtime on ARM, with FEX, against a stand-in graphics chip. It came from the official main module of December 2018 in Square Enix's public installer, which is not part of this repository. In its own way: 800 checks, 800 waits. With earlier pictures: 2,400 checks, no wait, no wrong answer, and every character recognised.
+- `tests/windows/visibility-check.c` is a model of the client's check with the character in each of the four registers in which it can be. The stand-in chip (`visibility-d3d.c`) runs two frames behind and counts every reading that comes too early. Every answer is compared with the picture that it must be. It runs on Windows, and on ARM with FEX inside PRoot.
 - `visibility-screen.exe` is the same model with real pictures: DXVK 2.7.1 with FEX and Box64 on ARM.
 - With the recorder on top, the same program checks the comparison from end to end: the game leaves a change out, the runtime takes the core away for that time, and the report shows the difference.
 - `tests/runtime/test_game_cores.py` runs the placement against an imitation of the kernel's files: heat, refusals, new threads, a system that takes the core back. `tests/runtime/paced_frames.py` does it with real programs inside PRoot.
